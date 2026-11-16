@@ -4,7 +4,9 @@
 
 Same view the workflow used to compute with jq (env incl. secret refs, resource limits, concurrency,
 timeout, service account, maxScale), with ONE deliberate change for index rollouts: the
-``INDEX_BUILD_ID`` env var is excluded from the env diff and asserted separately.
+``INDEX_BUILD_ID`` env var is excluded from the env diff and asserted separately. The
+``DISABLE_API_DOCS`` env var (#152) is likewise excluded and must be the literal ``true`` on the new
+revision.
 
 * ordinary code deploy (no ``--expect-index-build-id``): the new revision's pin must EQUAL the
   serving revision's pin (an unset pin on both counts as equal): the pin was inherited, not changed;
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 PIN_ENV = "INDEX_BUILD_ID"
+FLAG_ENV = "DISABLE_API_DOCS"  # #152: allowlisted in the env diff, asserted separately (literal "true")
 BUILD_ID_RE = re.compile(r"\d{8}T\d{6}Z", re.ASCII)  # same pattern as src/retrieval/index_reload.py
 
 
@@ -52,7 +55,7 @@ def view(doc: dict[str, Any]) -> dict[str, Any]:
     """The fields that must not change between two revisions of one service."""
     spec = _spec(doc)
     container = spec["containers"][0]
-    env = [e for e in (container.get("env") or []) if e.get("name") != PIN_ENV]
+    env = [e for e in (container.get("env") or []) if e.get("name") not in (PIN_ENV, FLAG_ENV)]
     return {
         "env": sorted(env, key=lambda e: str(e.get("name"))),
         "limits": (container.get("resources") or {}).get("limits"),
@@ -76,6 +79,9 @@ def problems(prev: dict[str, Any], new: dict[str, Any], expect_id: str | None) -
             "new revision differs from the serving revision in env/secrets/cpu/memory/"
             f"concurrency/timeout/maxScale/SA:\n{diff}"
         )
+    flags = [e for e in (_spec(new)["containers"][0].get("env") or []) if e.get("name") == FLAG_ENV]
+    if len(flags) != 1 or flags[0].get("value") != "true" or "valueFrom" in flags[0]:
+        out.append(f"new revision must carry {FLAG_ENV}=true as a literal value exactly once; got {flags}")
     prev_pin, new_pin = pin(prev), pin(new)
     if expect_id is None:
         if new_pin != prev_pin:

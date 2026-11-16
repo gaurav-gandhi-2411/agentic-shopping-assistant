@@ -24,6 +24,7 @@ def rev(pin: str | None = OLD, **over: Any) -> dict[str, Any]:
         {"name": "ZED", "value": "z"},
         {"name": "GROQ_API_KEY", "valueFrom": {"secretKeyRef": {"name": "groq", "key": "latest"}}},
         {"name": "INDEX_STORE_URI", "value": "gs://asa-demo-indices-stylemaitri-prod"},
+        {"name": "DISABLE_API_DOCS", "value": "true"},
     ]
     if pin:
         env.append({"name": "INDEX_BUILD_ID", "value": pin})
@@ -97,6 +98,31 @@ def test_view_equals_the_old_jq_shape_minus_the_pin() -> None:
     v = cp.view(rev())
     assert set(v) == {"env", "limits", "concurrency", "timeout", "serviceAccount", "maxScale"}
     assert [e["name"] for e in v["env"]] == ["GROQ_API_KEY", "INDEX_STORE_URI", "ZED"]
+
+
+def _set_flag(doc: dict[str, Any], entries: list[dict[str, Any]]) -> dict[str, Any]:
+    env = doc["spec"]["containers"][0]["env"]
+    env[:] = [e for e in env if e["name"] != "DISABLE_API_DOCS"] + entries
+    return doc
+
+
+def test_flag_may_be_absent_on_the_serving_revision() -> None:
+    assert cp.problems(_set_flag(rev(), []), rev(), None) == []
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [],
+        [{"name": "DISABLE_API_DOCS", "value": "false"}],
+        [{"name": "DISABLE_API_DOCS", "value": "TRUE"}],
+        [{"name": "DISABLE_API_DOCS", "valueFrom": {"secretKeyRef": {"name": "s", "key": "1"}}}],
+        [{"name": "DISABLE_API_DOCS", "value": "true"}] * 2,
+    ],
+)
+def test_new_revision_must_carry_the_docs_flag_as_literal_true(bad: list[dict[str, Any]]) -> None:
+    out = cp.problems(rev(), _set_flag(rev(), bad), None)
+    assert any("DISABLE_API_DOCS=true" in p for p in out)
 
 
 def test_cli_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
