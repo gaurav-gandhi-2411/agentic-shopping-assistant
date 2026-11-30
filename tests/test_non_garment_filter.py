@@ -78,6 +78,19 @@ GARMENTS: list[tuple[str, str]] = [
     ("dupatta", "Gift Pink Banarasi Dupatta"),
     ("bag", "Beige Embroided Box Clutch"),
     ("bag", "Beige Brocade Box Clutch with Sling (8 X 2 X 4.5)"),
+    # Amendment 1: verifier-found false positives, a bag-typed row wins over a box/basket head.
+    ("bag", "White Zardozi Clutch Box"),
+    ("bag", "Half Basket with Lid – Nautical Compact Tote"),
+    ("bag", "Black & White Half Basket with Lid – Monochrome Modern Tote"),
+    ("bag", "Trendy Picnic Half Basket with Lid – Chic Outdoor Tote"),
+]
+
+# The bag exception must not open a hole: packaging nouns and non-box heads typed bag stay dropped.
+STILL_NON_GARMENTS_TYPED_BAG: list[tuple[str, str]] = [
+    ("bag", "Saree Organiser"),
+    ("bag", "Bridal Trousseau Trunk Box"),
+    ("bag", "Birthday Gift Card"),
+    ("bag", "Aromatic Woody Perfume, 50 Ml"),
 ]
 
 
@@ -101,6 +114,10 @@ class TestClassifier:
     @pytest.mark.parametrize(("ptype", "title"), GARMENTS)
     def test_garment_not_flagged(self, ptype: str, title: str) -> None:
         assert not is_non_fashion_item(ptype, title), (ptype, title)
+
+    @pytest.mark.parametrize(("ptype", "title"), STILL_NON_GARMENTS_TYPED_BAG)
+    def test_bag_exception_is_narrow(self, ptype: str, title: str) -> None:
+        assert is_non_fashion_item(ptype, title), (ptype, title)
 
     def test_corpus_sizes_meet_pre_registration(self) -> None:
         assert len(NON_GARMENTS) >= 17  # two incident titles + >= 15 invented

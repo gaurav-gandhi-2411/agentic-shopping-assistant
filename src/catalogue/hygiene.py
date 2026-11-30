@@ -179,7 +179,8 @@ def derive_category(product_type: object, title: object) -> CategoryResult:
 
     Precedence:
       1. The title's head noun is non-fashion (box, trunk, hamper, gift card, ...): non_fashion,
-         whatever the product type says ("Lehenga Box" typed lehenga).
+         whatever the product type says ("Lehenga Box" typed lehenga). Exception: a box/basket
+         head on a row the merchant types as a bag is an accessory (see the branch below).
       2. A specific product type decides category and garment_type (the merchant's own taxonomy).
          If the title head disagrees on garment-vs-not-garment the item is quarantined.
       3. A generic/unknown product type: the title head decides.
@@ -196,6 +197,15 @@ def derive_category(product_type: object, title: object) -> CategoryResult:
             # are dropped. Keyed on the word "hamper" in the type, not on the lexicon group, because
             # 'giftables' shares that group yet is typed on empty daivik jewellery boxes.
             return CategoryResult(_A, "hamper", "type")
+        if (
+            typ is not None
+            and typ[0] == "bag"
+            and head[0] in ("box", "decor")
+            and _PACKAGING_ONLY.search(_norm(title)) is None
+        ):
+            # A listing the merchant types as a bag is a bag even when the title ends in a
+            # box/basket noun ("White Zardozi Clutch Box", "Half Basket with Lid - Tote").
+            return CategoryResult(_A, "bag", "type")
         return CategoryResult(_NF, head[0], "title")
     if typ is not None:
         gtype, cat = typ
@@ -241,6 +251,7 @@ def _is_non_fashion_cached(product_type: str, title: str) -> bool:
     if _NF_ANY.search(_norm(title)) is None and _NF_ANY.search(_norm(product_type)) is None:
         return False
     return derive_category(product_type, title).category == _NF
+
 
 def _txt(value: object) -> str:
     """Null-safe string (None / NaN -> '')."""
