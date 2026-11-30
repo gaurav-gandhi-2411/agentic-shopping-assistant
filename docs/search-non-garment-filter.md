@@ -62,6 +62,37 @@ A5. Mutation checks (each must make a named test fail): remove the filter; widen
     garment ("Box Fit Shirt") is flagged; break the refill (stop backfilling after a drop).
 A6. ruff clean, mypy ratchet clean, full test suite green in CI.
 
+## Amendment 1 (2026-11-30, after verifier review of #153; written before the code change)
+
+Verifier findings that change the pre-registered rules:
+
+* A1 was too strong ("0 false positives"). Of the 267 flagged distinct titles, 4 rows are
+  accessories, not non-garments: ishhaara "White Zardozi Clutch Box" (type `bag`, INR 7336) and
+  three kalapuri woven baskets typed `bag` and sold as totes ("Half Basket with Lid - Nautical
+  Compact Tote", "Black & White Half Basket with Lid - Monochrome Modern Tote", "Trendy Picnic
+  Half Basket with Lid - Chic Outdoor Tote", INR 1199). They are hidden from every search.
+* Rule change (shared classifier, `derive_category`): when the title head is a `box`/`decor`
+  noun and the merchant product type itself resolves to `bag`, the product type wins
+  (category accessory, garment_type bag), unless the title says packaging-only (organiser, trunk,
+  trousseau, storage, empty). Nothing else changes. Gift cards, beauty, idols, gift boxes and
+  boxes typed anything other than `bag` are still dropped.
+* A1 is re-counted on the same catalogue (before: 272 flagged rows / 267 distinct titles;
+  expected after: 268 / 263) and reported as "4 reviewed false positives fixed, none known
+  remaining", not as "0 false positives": an exhaustive hand audit of 112k rows is not possible,
+  the audit covers the flagged titles and the risk-token kept titles only.
+* A2 recall: the 24-title non-garment corpus must still be 24/24. The four titles above are added
+  as keep-tests.
+* Known false NEGATIVE, deliberately left: "Jewelry Organizer Case For Easy Travelling" (ishhaara)
+  is classed jewellery because the trailing word "case" makes `organizer` a modifier under the
+  head-noun rule (`_is_tail_ok`). One row; widening the tail rule also changes index builds.
+* The CI `eval` job (scripts/eval_gate.py --max-unlabeled 3, min strict P@5 0.70) is part of the
+  acceptance. The offline guard replays captured pools through `select_results` only; it does not
+  exercise the retriever mask that changes the fetch window, so "nDCG unchanged" there is a
+  lower-fidelity statement. The strict gold eval runs the real retriever and is the measurement of
+  the retriever effect. Neither threshold is loosened; strict-gold items that the filter's
+  different top-5 surfaces are labelled on the existing rubric (single rater, marked pending
+  consensus relabel).
+
 ## Part B (gender mix on gender-unspecified chips), diagnosed in the same PR, fixed only if small
 
 Observed: "Haldi kurta set", "Office wear under INR 1,500" show 1 woman of 5. Metric: for a
