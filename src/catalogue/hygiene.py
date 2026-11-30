@@ -29,10 +29,13 @@ CSVs carry no ``tags`` column, so tags cannot be used; ``detail_desc`` is delibe
 
 from __future__ import annotations
 
+import functools
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 from src.catalogue.hygiene_lexicon import GENERIC_TYPES, LEXICON
@@ -210,6 +213,73 @@ def derive_category(product_type: object, title: object) -> CategoryResult:
     if head is not None:
         return CategoryResult(head[1], head[0], "title")
     return CategoryResult("unknown", None, "none")
+
+
+NON_FASHION_FILTER_ENV = "NON_FASHION_FILTER"
+
+
+def non_fashion_filter_enabled() -> bool:
+    """Kill switch for the query-time non-fashion filter: ``NON_FASHION_FILTER=0`` turns it off."""
+    return os.environ.get(NON_FASHION_FILTER_ENV, "1").strip().lower() not in {
+        "0",
+        "false",
+        "off",
+        "no",
+    }
+
+
+# A row can only be non-fashion if some non-fashion lexicon pattern occurs in its title or its
+# product type, so this union is an exact (not heuristic) pre-check; it skips the full derivation
+# for the ~99.8% of rows with no such word (derive_category costs ~160 us/row: ~18 s over 112k).
+_NF_ANY = re.compile(
+    r"\b(?:" + "|".join(f"(?:{pat})" for _, cat, pat in LEXICON if cat == _NF) + r")\b"
+)
+
+
+@functools.lru_cache(maxsize=131072)
+def _is_non_fashion_cached(product_type: str, title: str) -> bool:
+    if _NF_ANY.search(_norm(title)) is None and _NF_ANY.search(_norm(product_type)) is None:
+        return False
+    return derive_category(product_type, title).category == _NF
+
+def _txt(value: object) -> str:
+    """Null-safe string (None / NaN -> '')."""
+    if value is None or (isinstance(value, float) and pd.isna(value)):
+        return ""
+    return str(value)
+
+
+def is_non_fashion_item(product_type: object, title: object) -> bool:
+    """True when the item is a non-garment (box, trunk, organiser, gift card, decor, beauty).
+
+    The single query-time entry point for the build-time hygiene classifier (#130): the same
+    :func:`derive_category` that drops these rows when an index is built, applied to retrieval
+    candidates so an index built before #130 cannot surface them. A merchant-typed hamper is an
+    accessory there, not non-fashion, so it stays searchable.
+    """
+    return _is_non_fashion_cached(_txt(product_type), _txt(title))
+
+
+def non_fashion_mask(df: pd.DataFrame) -> np.ndarray:
+    """Boolean array aligned with *df*: True where the row is non-fashion.
+
+    Uses the ``category`` column when the index already carries it (rebuilt index), otherwise
+    derives it from ``product_type_name`` and ``prod_name`` once per distinct pair.
+    """
+    if "category" in df.columns:
+        return (df["category"] == _NF).to_numpy(dtype=bool)
+    if "prod_name" not in df.columns:
+        return np.zeros(len(df), dtype=bool)
+    pts = (
+        df["product_type_name"]
+        if "product_type_name" in df.columns
+        else pd.Series("", index=df.index)
+    )
+    return np.fromiter(
+        (is_non_fashion_item(p, n) for p, n in zip(pts, df["prod_name"], strict=True)),
+        dtype=bool,
+        count=len(df),
+    )
 
 
 def is_garment_type_name(product_type_name: object) -> bool:

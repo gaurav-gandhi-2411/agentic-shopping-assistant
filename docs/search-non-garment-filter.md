@@ -16,7 +16,7 @@ the same chip returned 5 real lehengas.
 * It runs only at BUILD time: `scripts/build_unified_index.py:261` (`apply_hygiene`). Nothing under
   `src/` (retrieval, search_postprocess, outfit composer) calls it. The deployed index was built
   before #130, so it still holds the rows (the local unified catalogue has no `category` column
-  and holds 544 non-fashion rows = 267 distinct titles, mostly ishhaara/tjori/voylla/virgio).
+  and holds 272 non-fashion rows of 112,425 = 267 distinct titles, mostly ishhaara/tjori/voylla/virgio).
 * #145 (per-store cap 3, wider candidate pool, dedupe) makes the next candidates behind capped
   5-elements/tjori cards surface, and those include the boxes. That is why the symptom appeared
   after #145, not because #145 added them.
@@ -42,7 +42,7 @@ A merchant-typed hamper stays searchable (derive_category returns accessory for 
 A1. False positives: 0 of the garment-title corpus flagged. Corpus = every distinct title in the
     local catalogue (all stores, `data/processed/*/catalogue.parquet`, read-only) that the
     classifier does not flag but that contains a risk token (box, boxy, trunk(s), gift, hamper,
-    organiser, storage, cover, bottle, ...; 828 distinct titles measured on the unified
+    organiser, storage, cover, bottle, ...; 828 distinct titles, measured on the local unified
     catalogue, includes "Box Fit", "Boxy", "Box Pleated" garments and "Box Clutch" bags), PLUS
     every title the classifier DOES flag (267 distinct) read by hand: none may be a garment.
 A2. Recall: 100% of a non-garment corpus flagged = the two incident titles verbatim + >= 15
