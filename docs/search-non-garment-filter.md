@@ -93,6 +93,20 @@ Verifier findings that change the pre-registered rules:
   different top-5 surfaces are labelled on the existing rubric (single rater, marked pending
   consensus relabel).
 
+## Amendment 2 (2026-11-30, from the CI `eval` job of this PR)
+
+The strict-gold step of `eval_gate.py` passes once the 6 surfaced items are labelled (Batch 11).
+The next step, `pytest -m eval_statistical`, then failed on
+`test_bridal_wedding_look_has_a_real_shot_at_jewellery` (jewellery wins 0/30). Measured on the
+local index with the filter off/on over the same 30 public seeds: off = 2 wins, on = 0 wins, and
+both "wins" off were ishhaara "Red Orange Velvet Embroidered Bangle Box" (a box typed jewellery),
+so the test passed on master because of the very rows this PR removes. Real jewellery winning the
+public bridal accessory slot is 0/30 on master too. Rule: the test counts only non-box items as
+jewellery wins and is marked `xfail(strict=True)` with this reason (known composer gap, not fixed
+in this PR, which is a search-filter change); strict so it fails loudly when the composer is fixed.
+This is a finding that contradicts a prior shipped conclusion (the test's "real shot" claim) and
+is reported to the coordinator, not absorbed.
+
 ## Part B (gender mix on gender-unspecified chips), diagnosed in the same PR, fixed only if small
 
 Observed: "Haldi kurta set", "Office wear under INR 1,500" show 1 woman of 5. Metric: for a
