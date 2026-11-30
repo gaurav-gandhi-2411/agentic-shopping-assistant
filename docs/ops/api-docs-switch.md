@@ -5,7 +5,23 @@ creates the FastAPI app with `docs_url`, `redoc_url` and `openapi_url` all `None
 routes return 404. **Default: unset = OFF = docs stay enabled (behaviour unchanged).** Every other
 route, including `/ping`, `/readyz` and the API, is unaffected either way (`tests/test_disable_api_docs.py`).
 
-## Why it stays OFF at merge
+## Acceptance rules for setting it through the deploy config (pre-registered)
+
+Written before the implementation; the tests and mutation checks are judged against these.
+
+1. `deploy.yml` passes `--update-env-vars DISABLE_API_DOCS=true` to `gcloud run deploy`.
+2. Parity: the env diff against the serving revision excludes exactly the name `DISABLE_API_DOCS`
+   and nothing else. Any other env difference (name, value, secret ref, added or removed) fails.
+3. Separately, the new revision must carry `DISABLE_API_DOCS` as a literal value `true`
+   (exactly once). Missing, `false`, empty or a secret reference fails with a clear error.
+4. On the tag URL, after the smoke test and before any traffic shift: `/openapi.json`, `/docs`,
+   `/redoc` must return 404, and `/ping`, `/readyz` must return 200. Any other status, or an
+   unreachable URL, fails (fail closed).
+5. Rules 2-4 live in stdlib Python scripts under `scripts/ops/` with unit tests on fixture JSON;
+   each rule is mutation-checked (remove the allowlist, allow any env, skip the assertion).
+6. The app default stays OFF (`api/main.py` unchanged).
+
+## Why it stayed OFF at the original merge
 
 The Cloud Scheduler keep-warm job `asa-keepwarm-healthz` currently does `GET /openapi.json`. Turning
 the switch on before the job is repointed would make that job get 404s and stop keeping the
