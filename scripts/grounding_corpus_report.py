@@ -33,48 +33,40 @@ def _chunks(text: str, size: int) -> list[str]:
     return [text[i : i + size] for i in range(0, len(text), size)]
 
 
-def evaluate_stream() -> dict[str, Any]:
-    """Amendment 1 rules (f)/(h): StreamGrounder over both corpora, plus per-feed timing."""
+def _stream_mode_stats(hold_sentences: bool) -> dict[str, Any]:
+    """One StreamGrounder mode over both corpora (7-character chunks) plus per-call timing."""
     from src.agents.grounded_stream import StreamGrounder
 
     items = corpus.ITEMS
-    survivors: list[str] = []
-    with_fragment: list[str] = []
-    for c in corpus.adversarial():
-        g = StreamGrounder(items, user_text=c["user_text"])
+
+    def run(c: dict[str, Any]) -> StreamGrounder:
+        g = StreamGrounder(items, user_text=c["user_text"], hold_sentences=hold_sentences)
         for ch in _chunks(c["reply"], STREAM_CHUNK_CHARS):
             g.feed(ch)
         g.finish()
-        out = g.text
+        return g
+
+    survivors: list[str] = []
+    fragments: list[str] = []
+    mismatch: list[str] = []  # sentence mode must equal the batch validator's output
+    for c in corpus.adversarial():
+        g = run(c)
         if (
-            [b for b in c["bad_spans"] if b in out]
-            or check(out, items, user_text=c["user_text"])
-            or [k for k in c["must_keep"] if k not in out]
+            [b for b in c["bad_spans"] if b in g.text]
+            or check(g.text, items, user_text=c["user_text"])
+            or [k for k in c["must_keep"] if k not in g.text]
         ):
             survivors.append(c["id"])
         if g.fragments:
-            with_fragment.append(c["id"])
-    hold_bad: list[str] = []  # amendment 2: sentence mode must equal the batch output, 0 fragments
-    for c in corpus.adversarial() + corpus.clean():
-        g = StreamGrounder(items, user_text=c["user_text"], hold_sentences=True)
-        for ch in _chunks(c["reply"], STREAM_CHUNK_CHARS):
-            g.feed(ch)
-        g.finish()
+            fragments.append(c["id"])
         batch = ground_reply(c["reply"], items, user_text=c["user_text"]).text
-        if g.text.split() != batch.split() or g.fragments:
-            hold_bad.append(c["id"])
-    changed: list[str] = []
-    for c in corpus.clean():
-        g = StreamGrounder(items, user_text=c["user_text"])
-        for ch in _chunks(c["reply"], STREAM_CHUNK_CHARS):
-            g.feed(ch)
-        g.finish()
-        if g.text != c["expected"]:
-            changed.append(c["id"])
+        if hold_sentences and g.text.split() != batch.split():
+            mismatch.append(c["id"])
+    changed = [c["id"] for c in corpus.clean() if run(c).text != c["expected"]]
     times: list[float] = []
     for _ in range(3):
         for c in corpus.adversarial() + corpus.clean():
-            g = StreamGrounder(items, user_text=c["user_text"])
+            g = StreamGrounder(items, user_text=c["user_text"], hold_sentences=hold_sentences)
             for ch in _chunks(c["reply"], STREAM_CHUNK_CHARS):
                 t0 = time.perf_counter()
                 g.feed(ch)
@@ -85,19 +77,35 @@ def evaluate_stream() -> dict[str, Any]:
     times.sort()
     p95 = times[int(0.95 * len(times)) - 1]
     return {
-        "stream_chunk_chars": STREAM_CHUNK_CHARS,
-        "stream_adversarial_survivors": len(survivors),
-        "stream_survivor_ids": survivors,
-        "stream_clean_changed": len(changed),
-        "stream_clean_changed_ids": changed,
-        "stream_adversarial_with_leadin_fragment": len(with_fragment),
-        "stream_sentence_mode_mismatch_or_fragment": len(hold_bad),
-        "stream_call_samples": len(times),
-        "stream_call_ms_p50": round(times[len(times) // 2], 3),
-        "stream_call_ms_p95": round(p95, 3),
-        "stream_call_ms_max": round(times[-1], 3),
-        "stream_ok": not survivors and not changed and not hold_bad and p95 < P95_BUDGET_MS,
+        "adversarial_survivors": len(survivors),
+        "survivor_ids": survivors,
+        "clean_changed": len(changed),
+        "clean_changed_ids": changed,
+        "adversarial_with_leadin_fragment": len(fragments),
+        "batch_mismatch": len(mismatch),
+        "call_samples": len(times),
+        "call_ms_p50": round(times[len(times) // 2], 3),
+        "call_ms_p95": round(p95, 3),
+        "call_ms_max": round(times[-1], 3),
+        "ok": not survivors and not changed and not mismatch and p95 < P95_BUDGET_MS,
     }
+
+
+def evaluate_stream() -> dict[str, Any]:
+    """Amendments 1-4: the default (sentence) mode and the optional token mode."""
+    default = _stream_mode_stats(hold_sentences=True)  # AMENDMENT 4: sentence is the default
+    token = _stream_mode_stats(hold_sentences=False)
+    out: dict[str, Any] = {
+        "stream_chunk_chars": STREAM_CHUNK_CHARS,
+        "stream_default_mode": "sentence",
+    }
+    out |= {f"stream_default_{k}": v for k, v in default.items()}
+    out |= {f"stream_token_{k}": v for k, v in token.items()}
+    # the default mode must have no fragment at all; token mode only has to stay claim-safe
+    out["stream_ok"] = bool(
+        default["ok"] and default["adversarial_with_leadin_fragment"] == 0 and token["ok"]
+    )
+    return out
 
 
 def evaluate() -> dict[str, Any]:

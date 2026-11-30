@@ -689,12 +689,13 @@ async def run_chat_turn(
         _grounder: StreamGrounder | None = None
         if _ground:  # built only with the switch on; the constructor does nothing that can raise
             _ground_items = list(result.get("retrieved_items", []))[:5]
-            # GROUNDED_STREAM_MODE=sentence: whole judged sentences only (no lead-in fragments).
+            # AMENDMENT 4: sentence mode is the default (whole judged sentences only, no lead-in
+            # fragments); GROUNDED_STREAM_MODE=token selects live word streaming (G2 applies).
             _grounder = StreamGrounder(
                 _ground_items,
                 user_text=message,
-                hold_sentences=os.environ.get("GROUNDED_STREAM_MODE", "token").strip().lower()
-                == "sentence",
+                hold_sentences=os.environ.get("GROUNDED_STREAM_MODE", "sentence").strip().lower()
+                != "token",
             )
         chunks: list[str] = []
         async for tok in _iter_tokens(llm, plan["prompt"]):

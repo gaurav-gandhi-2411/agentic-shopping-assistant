@@ -359,17 +359,61 @@ def _ws_turn(llm: _LLM) -> tuple[list[str], str]:
 
 
 @pytest.mark.usefixtures("_ws")
-def test_ws_stream_is_rendered_and_a_trigger_first_sentence_is_dropped() -> None:
+def test_ws_default_stream_is_rendered_and_a_trigger_first_sentence_is_dropped() -> None:
+    llm = _LLM("", chunks=["Love [item:1] ", "at [price:1]. ", "Half price today."])
+    frames, final = _ws_turn(llm)
+    assert final.strip() == "Love Test Jacket (Blue) at ₹1,999."
+    assert "".join(frames) == final and "Half price" not in final
+
+
+@pytest.mark.usefixtures("_ws")
+def test_ws_token_mode_streams_word_by_word(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GROUNDED_STREAM_MODE", "token")
     llm = _LLM("", chunks=["Love [item:1] ", "at [price:1]. ", "Half price today."])
     frames, final = _ws_turn(llm)
     assert final.strip() == "Love Test Jacket (Blue) at ₹1,999."
     assert "".join(frames) == final and "Half price" not in final and len(frames) > 1
+    frames2, final2 = _ws_turn(_LLM("", chunks=["Lovely ", "jacket."]))
+    assert frames2 == ["Lovely", " jacket."] and final2 == "Lovely jacket."
 
 
 @pytest.mark.usefixtures("_ws")
-def test_ws_clean_stream_keeps_streaming_frame_by_frame() -> None:
-    frames, final = _ws_turn(_LLM("", chunks=["Lovely ", "jacket."]))
-    assert frames == ["Lovely", " jacket."] and final == "Lovely jacket."
+def test_ws_default_emits_whole_sentences_as_frames() -> None:
+    frames, final = _ws_turn(_LLM("", chunks=["Lovely ", "jacket. ", "Pair it ", "with jeans."]))
+    assert frames == ["Lovely jacket.", " Pair it with jeans."] and final == "".join(frames)
+
+
+@pytest.mark.usefixtures("_ws")
+@pytest.mark.parametrize(
+    ("env", "hold"),
+    [
+        (None, True),
+        ("", True),
+        ("sentence", True),
+        ("bogus", True),
+        ("token", False),
+        (" TOKEN ", False),
+    ],
+)
+def test_stream_mode_default_is_sentence_and_token_stays_selectable(
+    monkeypatch: pytest.MonkeyPatch, env: str | None, hold: bool
+) -> None:
+    import api.routes.chat as chat_mod
+
+    seen: list[bool] = []
+    real = chat_mod.StreamGrounder
+
+    def recording(*a: Any, **k: Any) -> Any:
+        seen.append(k["hold_sentences"])
+        return real(*a, **k)
+
+    monkeypatch.setattr(chat_mod, "StreamGrounder", recording)
+    if env is None:
+        monkeypatch.delenv("GROUNDED_STREAM_MODE", raising=False)
+    else:
+        monkeypatch.setenv("GROUNDED_STREAM_MODE", env)
+    _ws_turn(_LLM("", chunks=["Lovely jacket."]))
+    assert seen == [hold]
 
 
 @pytest.mark.usefixtures("_ws")
@@ -397,9 +441,10 @@ def test_ws_kill_switch_off_never_constructs_the_stream_grounder(
 @pytest.mark.usefixtures("_ws")
 def test_ws_sentence_mode_never_leaves_a_lead_in_fragment(monkeypatch: pytest.MonkeyPatch) -> None:
     chunks = ["Love [item:1] ", "at [price:1]. ", "It is in stock."]
+    monkeypatch.setenv("GROUNDED_STREAM_MODE", "token")
     _, token_mode = _ws_turn(_LLM("", chunks=chunks))
     assert token_mode.startswith("Love Test Jacket (Blue) at ₹1,999. It is")  # lead-in residual
-    monkeypatch.setenv("GROUNDED_STREAM_MODE", "sentence")
+    monkeypatch.delenv("GROUNDED_STREAM_MODE")  # the default is sentence mode
     frames, final = _ws_turn(_LLM("", chunks=chunks))
     assert final == "Love Test Jacket (Blue) at ₹1,999."
     assert "".join(frames) == final
@@ -412,24 +457,29 @@ def test_ws_unknown_id_everywhere_serves_the_grounded_template() -> None:
     assert "424242" not in final and "".join(frames) == final
 
 
-class _GatedLLM(_LLM):
-    """Streams one sentence, then withholds the rest until the client has seen a token frame."""
+_GATE_CHUNKS = ["Lovely jacket for brunch. ", "Pair ", "it with ", "jeans. ", "Add ", "a belt."]
 
-    def __init__(self) -> None:
+
+class _GatedLLM(_LLM):
+    """Withholds chunk number `gate_before` (and everything after) until the client has seen a
+    token frame. `timed_out` stays False only if a frame arrived before that chunk was released,
+    so `gate_before` is the number of chunks the model had delivered when the first frame left."""
+
+    def __init__(self, gate_before: int) -> None:
         super().__init__("", None)
         self.gate = threading.Event()
+        self.gate_before = gate_before
         self.timed_out = False
 
     def generate_stream(self, prompt: str, system: str | None = None, **kw: Any) -> Iterator[str]:
-        yield "Lovely jacket for brunch. "
-        if not self.gate.wait(timeout=5):  # a buffering implementation never opens the gate
-            self.timed_out = True
-        yield "Pair it with jeans."
+        for i, chunk in enumerate(_GATE_CHUNKS):
+            if i == self.gate_before and not self.gate.wait(timeout=3):
+                self.timed_out = True  # a stream that buffers until the end never opens the gate
+            yield chunk
 
 
-@pytest.mark.usefixtures("_ws")
-def test_ws_first_token_frame_arrives_before_the_stream_ends() -> None:
-    llm = _GatedLLM()
+def _gated_first_frame_ok(gate_before: int) -> tuple[bool, list[str], str]:
+    llm = _GatedLLM(gate_before)
     deps._llm = llm
     client = TestClient(app, raise_server_exceptions=True)
     frames: list[str] = []
@@ -441,11 +491,32 @@ def test_ws_first_token_frame_arrives_before_the_stream_ends() -> None:
                 frames.append(msg["text"])
                 llm.gate.set()  # the client has its first frame: let the model continue
             elif msg["type"] == "done":
-                final = msg["final_state"]["response"]
-                break
-    assert not llm.timed_out, "first token frame only arrived after the stream ended"
+                return not llm.timed_out, frames, msg["final_state"]["response"]
+
+
+@pytest.mark.usefixtures("_ws")
+def test_ws_token_mode_first_frame_arrives_after_one_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GROUNDED_STREAM_MODE", "token")
+    ok, frames, final = _gated_first_frame_ok(gate_before=1)  # frame out after 1 of 6 chunks
+    assert ok, "first token frame only arrived after the stream ended"
     assert frames[0].startswith("Lovely") and "".join(frames) == final
-    assert final == "Lovely jacket for brunch. Pair it with jeans."
+    assert final == "Lovely jacket for brunch. Pair it with jeans. Add a belt."
+
+
+@pytest.mark.usefixtures("_ws")
+def test_ws_default_first_text_arrives_once_the_second_sentence_starts() -> None:
+    """Sentence mode measured offline: the first frame is the whole first sentence and leaves
+    after chunk 2 of 6 (the first word of sentence 2), never before the sentence is complete and
+    never only at the end. Live UI feel is not verified."""
+    ok, frames, final = _gated_first_frame_ok(gate_before=2)
+    assert ok, "first text did not arrive before the model finished"
+    assert frames[0] == "Lovely jacket for brunch."
+    assert final == "Lovely jacket for brunch. Pair it with jeans. Add a belt."
+    assert "".join(frames) == final
+    # with the gate before chunk 1 nothing can be judged yet (the sentence is not known to be
+    # complete): the first frame cannot precede that chunk, so the gate times out
+    ok_early, _, _ = _gated_first_frame_ok(gate_before=1)
+    assert not ok_early
 
 
 @pytest.mark.usefixtures("_ws")
