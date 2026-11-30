@@ -426,7 +426,9 @@ class HybridRetriever:
             self._not_nonfashion_mask = ~nf
             self._nonfashion_ids = frozenset(str(a) for a in self.catalogue_df.index[nf])
             logger.info(
-                json.dumps({"event": "nonfashion_index_scan", "rows": len(nf), "count": int(nf.sum())})
+                json.dumps(
+                    {"event": "nonfashion_index_scan", "rows": len(nf), "count": int(nf.sum())}
+                )
             )
 
         # article_id -> position-in-FAISS-index lookup, precomputed once (mirrors
