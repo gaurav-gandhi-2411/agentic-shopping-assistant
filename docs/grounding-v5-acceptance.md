@@ -201,3 +201,28 @@ Skirt is only" is visible damage, a second mode is added as an option, not a rep
 5. Construction (LOW). `StreamGrounder` is built only when the switch is on, and its constructor
    does no work that can raise (the id lookup is lazy inside the guarded paths), so it cannot break
    the kill-switch-off path. Acceptance (n): a test for the digit/currency trigger (mutant caught).
+
+## AMENDMENT 4 (2026-11-30, architect decision; registered before the code): sentence mode is the default
+
+Decision: `GROUNDED_STREAM_MODE` now defaults to `sentence`. Amendment 2 left the default open;
+the architect chose correctness over smoother streaming. Measured reason: in token mode 80 of the 89
+adversarial replies leave a claim-free lead-in fragment on screen (guarantee G2), and no trigger can
+prevent the ones where the claim sits mid-sentence.
+
+- Default (env unset, empty, or any value other than `token`): `StreamGrounder(hold_sentences=True)`.
+  Each sentence is emitted only after it has been judged, so G2 does not exist: 0 fragments, and the
+  output equals the batch validator's. Token frames are sentence-sized; the first text appears when
+  the first sentence is complete (a sentence is complete when the next one starts or the stream
+  ends), not after the first word.
+- `GROUNDED_STREAM_MODE=token` keeps the amendment 1 behaviour (live words, G2 applies). Read per turn.
+- G1 is unchanged and holds in both modes. Hard cap, error template, triggers and the kill switch
+  (`GROUNDED_RENDERING=0` still forwards raw live tokens) are unchanged.
+- Acceptance (o): a test shows the default is sentence mode (no lead-in on a failing sentence, whole
+  sentences as frames) and that `token` still streams word by word; the mutant "default back to
+  token" is caught. (p): the corpus report's default-mode numbers: adversarial survivors 0, clean
+  unchanged, fragments 0, per-call p95 under 5 ms. (q): first-text latency is measured offline with
+  the gated fake stream (frames before the second half of the stream is released), UI feel is NOT
+  verified live.
+- Live eval: the ON arm is now sentence mode (default); the OFF arm is `GROUNDED_RENDERING=0`; an
+  optional third arm is `GROUNDED_STREAM_MODE=token`. Amendment 2's "default not decided" line is
+  superseded by this amendment.
