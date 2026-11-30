@@ -39,7 +39,8 @@ are copied from it). Status is given only where a repo file evidences it.
 ## C. Related items this PR touches
 
 - `/ping` is the liveness/keep-warm route; `/healthz` is intercepted by Cloud Run's front end
-  (404) and works only in-container. `DISABLE_API_DOCS` stays OFF until the keep-warm job is
-  repointed: `docs/ops/api-docs-switch.md`.
+  (404) and works only in-container. The keep-warm job targets `/ping`; the deploy workflow now
+  sets `DISABLE_API_DOCS=true` (app default stays OFF) and gates on `/openapi.json`, `/docs`,
+  `/redoc` returning 404 on the tag URL before the traffic shift: `docs/ops/api-docs-switch.md`.
 - The daily WS canary asserts every landing chip returns >= 4 cards and a warm turn < 8 s:
   `scripts/ops/canary.py` (module docstring).
