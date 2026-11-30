@@ -180,7 +180,7 @@ jobs:
       # the retired revision 00005, and a bare image deploy would inherit it (idle min-instance
       # billing, or always-on CPU). --cpu-boost enables startup CPU boost. cpu / memory / maxScale
       # / env / secrets are deliberately NOT passed (except DISABLE_API_DOCS=true, the one allowlisted
-# env difference); the step after this one asserts they match
+      # env difference); the step after this one asserts they match
       # the previously serving revision rather than trusting inheritance.
       - name: Deploy no-traffic tagged revision
         id: deploy

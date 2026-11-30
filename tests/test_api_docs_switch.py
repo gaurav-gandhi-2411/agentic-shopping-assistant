@@ -77,6 +77,38 @@ def test_non_env_difference_fails() -> None:
         ads.check_parity(_rev(BASE_ENV), new)
 
 
+def _mut_max_scale(r: dict) -> None:
+    r["metadata"]["annotations"]["autoscaling.knative.dev/maxScale"] = "2"
+
+
+def _mut_concurrency(r: dict) -> None:
+    r["spec"]["containerConcurrency"] = 80
+
+
+def _mut_timeout(r: dict) -> None:
+    r["spec"]["timeoutSeconds"] = 900
+
+
+def _mut_sa(r: dict) -> None:
+    r["spec"]["serviceAccountName"] = "other@example.iam"
+
+
+@pytest.mark.parametrize(
+    ("mutate", "field"),
+    [
+        (_mut_max_scale, "maxScale"),
+        (_mut_concurrency, "concurrency"),
+        (_mut_timeout, "timeout"),
+        (_mut_sa, "serviceAccount"),
+    ],
+)
+def test_single_non_env_field_difference_fails(mutate, field: str) -> None:
+    new = _rev([*BASE_ENV, FLAG_ENV])
+    mutate(new)
+    with pytest.raises(ads.GateFailure, match=field):
+        ads.check_parity(_rev(BASE_ENV), new)
+
+
 @pytest.mark.parametrize(
     "bad",
     [
@@ -85,6 +117,7 @@ def test_non_env_difference_fails() -> None:
         [{"name": "DISABLE_API_DOCS", "value": ""}],
         [{"name": "DISABLE_API_DOCS", "valueFrom": {"secretKeyRef": {"name": "s", "key": "1"}}}],
         [FLAG_ENV, FLAG_ENV],
+        [{"name": "DISABLE_API_DOCS", "value": "TRUE"}],  # literal lowercase "true" only
     ],
 )
 def test_flag_missing_or_not_literal_true_fails(bad: list[dict]) -> None:
@@ -124,6 +157,18 @@ def test_routes_ok() -> None:
 def test_routes_wrong_status_fails(over: dict[str, int]) -> None:
     with pytest.raises(ads.GateFailure):
         ads.check_routes("https://t.example", _fetch(over))
+
+
+def test_fetch_status_closed_port_is_0_and_routes_fail() -> None:
+    import socket
+
+    with socket.socket() as s:  # bind then close: a localhost port nothing listens on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    base = f"http://127.0.0.1:{port}"
+    assert ads.fetch_status(base + "/ping") == 0
+    with pytest.raises(ads.GateFailure):
+        ads.check_routes(base)
 
 
 def test_routes_unreachable_fails_closed() -> None:
