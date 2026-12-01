@@ -4,22 +4,13 @@
   "docs": "https://github.com/gaurav-gandhi-2411/gg-portfolio#autonomous-metric-refresh",
   "metrics": [
     {
-      "id": "style-maitri:intent-accuracy",
-      "label": "Intent-parse exact-match (rule-based parser, own fixtures)",
-      "value": "93.8% (n=211)",
-      "source_file": "reports/final_scorecard_2026-07-12.txt",
-      "source_line": 109,
-      "commit_sha": "db4a6edf4e1d45ac6f075c44f17f6aad47db5c78",
-      "measured_at": "2026-07-12"
-    },
-    {
       "id": "style-maitri:catalogue-size",
       "label": "Cross-store catalogue",
-      "value": "~52K items across 8 stores",
-      "source_file": "reports/soldout_filter_fix_2026-07-12.txt",
-      "source_line": 28,
-      "commit_sha": "db4a6edf4e1d45ac6f075c44f17f6aad47db5c78",
-      "measured_at": "2026-07-12"
+      "value": "89,407 items across 38 stores",
+      "source_file": "reports/served_index_2026-12-01.md",
+      "source_line": 79,
+      "commit_sha": "760030bb217b69b25d92032285210153ff535eb8",
+      "measured_at": "2026-12-01"
     }
   ]
 }
