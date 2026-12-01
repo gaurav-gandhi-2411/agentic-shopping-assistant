@@ -100,7 +100,8 @@ export default function PdpDemoIndexPage() {
             {`<script src="https://stylemaitri.vercel.app/widget.js" data-brand="snitch" async></script>`}
           </code>
           <p className="text-xs text-gray-400 mt-3">
-            One line. No CORS changes. No iframe config. The stylist experience loads instantly.
+            One line. No CORS changes. No iframe config. Prices and discounts on the demo pages are
+            illustrative demo data.
           </p>
         </div>
       </div>
