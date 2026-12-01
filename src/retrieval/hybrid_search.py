@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import logging
 import math
 import re
 
@@ -8,11 +10,14 @@ import numpy as np
 import pandas as pd
 
 from src.catalogue.cleaning import is_fabric_bolt_text, is_kids_item
+from src.catalogue.hygiene import non_fashion_filter_enabled, non_fashion_mask
 from src.config.store_registry import include_non_public, public_stores
 from src.config.stores import get_inactive_stores
 
 from .dense_search import DenseRetriever
 from .sparse_search import SparseRetriever
+
+logger = logging.getLogger(__name__)
 
 _CATEGORY_SUFFIXES = frozenset(
     {
@@ -410,6 +415,22 @@ class HybridRetriever:
             )
             self._not_kids_mask = (~kids_mask).values
 
+        # Non-garment rows (boxes, trunks, organisers, gift cards, decor) the deployed index may
+        # still hold because it was built before the build-time hygiene (#130); same classifier,
+        # applied at query time. Precomputed once (distinct title/type pairs only); the kill
+        # switch NON_FASHION_FILTER=0 is read per search().
+        self._not_nonfashion_mask: np.ndarray | None = None
+        self._nonfashion_ids: frozenset[str] = frozenset()
+        if "prod_name" in self.catalogue_df.columns:
+            nf = non_fashion_mask(self.catalogue_df)
+            self._not_nonfashion_mask = ~nf
+            self._nonfashion_ids = frozenset(str(a) for a in self.catalogue_df.index[nf])
+            logger.info(
+                json.dumps(
+                    {"event": "nonfashion_index_scan", "rows": len(nf), "count": int(nf.sum())}
+                )
+            )
+
         # article_id -> position-in-FAISS-index lookup, precomputed once (mirrors
         # SparseRetriever's own _id_to_pos pattern) so the gender/colour/price
         # pushdown mask (see search()) can be translated into a faiss.IDSelectorArray
@@ -500,8 +521,12 @@ class HybridRetriever:
                 combined = combined & m
             return combined
 
+        _nonfashion_on = non_fashion_filter_enabled()
         _exclusion_mask = _combine_masks(
-            _not_fabric_mask, _not_inactive_store_mask, _not_kids_mask
+            _not_fabric_mask,
+            _not_inactive_store_mask,
+            _not_kids_mask,
+            self._not_nonfashion_mask if _nonfashion_on else None,
         )
 
         # Extract optional store + gender filters BEFORE fetching (hoisted up from
@@ -638,6 +663,8 @@ class HybridRetriever:
                 continue  # skip noise; ranked is not guaranteed sorted so use continue not break
             if article_id not in self.catalogue_df.index:
                 continue
+            if _nonfashion_on and str(article_id) in self._nonfashion_ids:
+                continue  # belt-and-suspenders on top of the pre-fetch mask (dense window)
             row = self.catalogue_df.loc[article_id]
             facets = row["facets"] if isinstance(row["facets"], dict) else {}
 
