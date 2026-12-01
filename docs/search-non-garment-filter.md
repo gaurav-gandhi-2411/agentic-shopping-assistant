@@ -114,3 +114,51 @@ gender-unspecified chip, number of women's and men's cards in the shown top-5 wh
 pool (and the reranker picks) hold >= 2 relevant candidates of each gender. Target: >= 2 of each.
 No change is made to the nDCG guard (A4 stays as written). If the root cause needs more than a
 few lines or touches the reranker, it is reported and not fixed here.
+
+## Amendment 3 (2026-12-01, after live gate pass 1 on revision 00063-jup; written before the code)
+
+Observed live: "lehenga for sangeet" still returned ishhaara "Lehenga Box Velvet Maroon" (type
+lehenga, INR 14250). The served index scan flagged 268 of 89,407 rows.
+
+Root cause (read from the code, to be confirmed by the tests): in `_last_match`
+(src/catalogue/hygiene.py) a non-fashion noun counts as the head only when it ENDS the title
+phrase (`_is_tail_ok`: only size/count/1-2 character words may follow). In "Lehenga Box Velvet
+Maroon" the words "Velvet Maroon" follow "Box", so `box` is treated as a modifier and the last
+lexicon word is `lehenga` (garment). Same for "Ishhaara Gift Box - Large/Small".
+
+Survey (local catalogue data/processed/unified/catalogue.parquet, 112,425 rows, read-only):
+the rows still unflagged whose title carries box/trunk/hamper/organiser/case/chest/tray/basket/
+gift/kit/pouch/storage tokens were listed and stratified by store and product type (460 distinct
+titles in the container-word family plus 833 gift/wrap/bag titles, read by hand). The non-garments
+among them that are box variants: "Lehenga Box Velvet Maroon", "Ishhaara Gift Box - Large",
+"Ishhaara Gift Box - Small". Also non-garment but not box variants: "Packing Tray For Lehangas",
+"Jewelry Organizer Case For Easy Travelling" (the known false negative). Everything else in the
+family is a garment, bag, clutch, jewellery or a merchant-typed hamper (kept by design).
+
+Rule change (shared classifier, `hygiene.py`):
+1. For the `box` and `gift_box` lexicon groups only, a non-fashion noun is still the head when
+   every following word is a colour, size or material descriptor (red, maroon, velvet, large, ...)
+   or a SKU-like word as before. Not extended to other groups (decor/beauty), because "Bottle
+   Green" and "Cushion Cover Red" show those nouns double as colour modifiers.
+2. `case` is a SKU-like tail word (fixes "Jewelry Organizer Case").
+3. `tray`/`trays` join the `box` group ("Packing Tray For Lehangas").
+Explicitly NOT changed, reported only: phone cases/pouches, ishhaara gift items (bouquets,
+magnets, rakhi gift combos), "Travel Kit", "Bridal Kit", merchant-typed hampers.
+
+Acceptance (all must hold; numbers are re-measured and reported in the PR body):
+* B1 recall: 100% of a corpus that includes "Lehenga Box Velvet Maroon" verbatim and the other box
+  variants found by the survey and invented ones ("Saree Box Maroon", "Bangle Box Velvet Red
+  Large", "Gift Box - Medium", "Jewellery Box Brocade", "Lehenga Trunk Box Golden", ...), plus the
+  24-title Amendment-1 corpus, is flagged (>= 40 titles in total).
+* B2 false positives: 0 of the hand-read keep list flagged: all "Box Pleated", "Boxy", "Box Fit",
+  "Box Print", "Box Clutch", "Box Sling", "Box Chain", "Box Necklace", "Box Anklets", "Box Set"
+  (jewellery), "Box Shaped" jewellery rows, "Men Trunks" swimwear, "Gilded Trousseau Achkan",
+  "Trunk Necklace Set", merchant-typed hampers and the Amendment-1 keep list, plus a catalogue
+  diff: every title newly flagged versus the current classifier is listed and hand-read, and each
+  must be a non-garment.
+* B3 offline guard: paired nDCG@5 difference >= -0.03 on the 60 pools (n=53), cards shown not lower
+  by more than 0.1; the `eval_gate.py` strict-gold step passes with unlabeled <= 3 (new unlabeled
+  items, if any, are labelled single-rater and disclosed, thresholds untouched).
+* B4 mutation checks: remove the descriptor rule; widen the descriptor set so that "Box Fit
+  Shirt"/"Box Pleated Top" are flagged; revert `case`/`tray`: named tests fail each time.
+* B5 kill switch NON_FASHION_FILTER=0 unchanged; rollback revision asa-stylist-api-00063-jup.
