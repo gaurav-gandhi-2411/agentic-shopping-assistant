@@ -93,6 +93,64 @@ STILL_NON_GARMENTS_TYPED_BAG: list[tuple[str, str]] = [
     ("bag", "Aromatic Woody Perfume, 50 Ml"),
 ]
 
+# Amendment 3 recall: box variants where the container noun is followed by colour/size/material
+# words (the head-noun rule used to read "Box" as a modifier there). First four are catalogue rows
+# verbatim (ishhaara), the rest are invented realistic variants.
+BOX_VARIANTS: list[tuple[str, str]] = [
+    ("lehenga", "Lehenga Box Velvet Maroon"),  # the live incident, 2026-12-01
+    ("Fashion", "Ishhaara Gift Box - Large"),
+    ("Fashion", "Ishhaara Gift Box - Small"),
+    ("Fashion", "Packing Tray For Lehangas"),
+    ("Fashion", "Jewelry Organizer Case For Easy Travelling"),
+    ("saree", "Saree Box Maroon"),
+    ("lehenga", "Lehenga Box Brocade Gold"),
+    ("lehenga", "Bridal Lehenga Box Velvet Red Large"),
+    ("Fashion", "Bangle Box Velvet Red Large"),
+    ("Fashion", "Gift Box - Medium"),
+    ("Fashion", "Jewellery Box Brocade"),
+    ("Fashion", "Lehenga Trunk Box Golden"),
+    ("lehenga", "Trousseau Box Navy Blue"),
+    ("saree", "Saree Box Silk Ivory"),
+    ("kurta", "Kurta Box Wooden Brown"),
+    ("Fashion", "Chooda Box Satin Pink Mini"),
+    ("Fashion", "Wedding Gift Box Cream XL"),
+    ("Fashion", "Packing Tray Velvet Black"),
+    ("Fashion", "Cosmetic Organizer Case"),
+]
+
+# Amendment 3 keep list: box/trunk/tray words that are part of a garment, jewellery or bag title,
+# and colour words after a non-box non-fashion noun ("Bottle Green") must not start a flag.
+KEEP_AFTER_AMENDMENT_3: list[tuple[str, str]] = [
+    ("kurta", "Kurta Set Bottle Green"),
+    ("kurta", "Anarkali Set Cushion Cover Red"),
+    ("top", "Cloud Box Pleated Korean Pant"),
+    ("skirt", "Denim Box-Pleated Mini Skirt"),
+    ("kurta", "GEOMETRIC BOX PRINT KURTA"),
+    ("tunic", "Cara Floral Chintz Box Plated Tunic"),
+    ("shirt", "Men's Blue And White Check Box Printed Short Sleeve Shirt"),
+    ("Fashion", "Jacquard Printed Box Sling"),
+    ("Fashion", "Pink Solid Party Box Clutches With Attractive Brass Handle"),
+    ("bag", "Drop Box Clutch Bag"),
+    ("necklace", "Simple Rose gold Box Necklace with earrings"),
+    ("ANKLETS", "Simple Ghungroo Box Anklets"),
+    ("Accessories", "Black Octagon Pendant Box Chain"),
+    ("Bangles", "Box Shaped Pearl Studded Meenakari Bangle"),
+    ("Box Sets", "Sparkling Essentials Green Round Cut Zircon Box Set"),
+    ("Achkan", "THE GILDED TROUSSEAU ACHKAN"),
+    ("Necklace", "Kundan Pendant Trunk Necklace Set"),
+    ("swimwear", "Men Trunks"),
+    # titles where the style word after "Box" is the ONLY thing following it: must stay garments
+    ("shirt", "Cotton Box Fit"),
+    ("top", "Maroon Box Pleated"),
+    ("kurta", "Geometric Box Print"),
+    ("top", "Linen Box Printed"),
+    ("jewellery", "Gold Box Shaped"),
+    ("shirt", "Black Box Fit Shirt Maroon"),
+    ("top", "Maroon Boxy Fit Velvet Top"),
+    ("dress", "Navy Tray Print Velvet Dress"),
+    ("kurta", "Men's Green Digital Print Kurta Rakhi Gift Box for Brother | Includes Rakhi"),
+]
+
 
 def _it(aid: str, store: str, title: str, ptype: str = "lehenga", price: float = 5000.0) -> dict:
     return {
@@ -115,6 +173,18 @@ class TestClassifier:
     def test_garment_not_flagged(self, ptype: str, title: str) -> None:
         assert not is_non_fashion_item(ptype, title), (ptype, title)
 
+    @pytest.mark.parametrize(("ptype", "title"), BOX_VARIANTS)
+    def test_box_variants_with_descriptor_tail_are_flagged(self, ptype: str, title: str) -> None:
+        assert is_non_fashion_item(ptype, title), (ptype, title)
+
+    @pytest.mark.parametrize(("ptype", "title"), KEEP_AFTER_AMENDMENT_3)
+    def test_amendment_3_keeps_garments_jewellery_bags(self, ptype: str, title: str) -> None:
+        assert not is_non_fashion_item(ptype, title), (ptype, title)
+
+    def test_recall_corpus_meets_amendment_3_size(self) -> None:
+        corpus = {t for _, t in NON_GARMENTS} | {t for _, t in BOX_VARIANTS}
+        assert len(corpus) >= 40
+
     @pytest.mark.parametrize(("ptype", "title"), STILL_NON_GARMENTS_TYPED_BAG)
     def test_bag_exception_is_narrow(self, ptype: str, title: str) -> None:
         assert is_non_fashion_item(ptype, title), (ptype, title)
@@ -136,7 +206,8 @@ class TestClassifier:
                 if is_non_fashion_item(it.get("product_type"), it.get("prod_name")):
                     flagged.add(it["prod_name"])
         assert total > 100
-        assert flagged == {t for _, t, _ in INCIDENT}
+        # chip07 holds the two 2026-11-30 rows and, since Amendment 3, the 2026-12-01 row
+        assert flagged == {t for _, t, _ in INCIDENT} | {"Lehenga Box Velvet Maroon"}
 
 
 class TestMask:
@@ -189,6 +260,17 @@ class TestSelectResults:
         assert rep["removed"]["non_fashion"] == 2
         assert rep["non_fashion_stores"] == {"ishhaara": 2}
         assert _ids(out)[:3] == ["g1", "g2", "g3"]  # garments keep their rank order
+
+    def test_live_incident_2026_12_01_velvet_maroon_box_is_dropped_and_refilled(self) -> None:
+        pool = [
+            _it("g1", "5-elements", "Mustard Sangeet Lehenga"),
+            _it("b3", "ishhaara", "Lehenga Box Velvet Maroon", price=14250.0),
+            _it("g2", "tjori", "Pink Mirror Work Lehenga"),
+        ] + [_it(f"d{i}", f"store{i}", f"Designer Lehenga Look {i}") for i in range(4)]
+        out, rep = pp.select_results(pool, 5)
+        assert "b3" not in _ids(out)
+        assert len(out) == 5
+        assert rep["removed"]["non_fashion"] == 1
 
     def test_boxes_do_not_consume_the_store_cap(self) -> None:
         pool = [_it("b1", "ishhaara", INCIDENT[0][1]), _it("b2", "ishhaara", INCIDENT[1][1])]
