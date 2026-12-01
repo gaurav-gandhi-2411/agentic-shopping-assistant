@@ -44,7 +44,7 @@ describe("WakingSkeleton", () => {
     render(<WakingSkeleton />)
     const region = screen.getByRole("status")
     expect(region.textContent).toContain("waking up")
-    expect(region.textContent).toContain("about a minute")
+    expect(region.textContent).toContain("up to ~90 s")
   })
 
   it("blocks use a visible token fill and respect prefers-reduced-motion", () => {

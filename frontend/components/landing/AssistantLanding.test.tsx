@@ -113,7 +113,7 @@ describe("landing: slow start (cold API)", () => {
     })
     const status = screen.getByTestId("waking-skeleton")
     expect(status.textContent).toMatch(/waking up/i)
-    expect(status.textContent).toMatch(/about a minute/i)
+    expect(status.textContent).toMatch(/up to ~90 s/i)
     act(() => {
       vi.advanceTimersByTime(66_000)
     })
