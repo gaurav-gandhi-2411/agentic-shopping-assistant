@@ -3,7 +3,7 @@
 [![Python 3.11](https://img.shields.io/badge/Python-3.11-blue)](https://python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
-> **Product:** [StyleMaitri](https://stylemaitri.vercel.app) — this repo predates the product rebrand. The deployed frontend (`stylemaitri` Vercel project) and Cloud Run backend (`asa-stylist-api`, project `iconic-reactor-496423-m4`) are both built from this repo's `frontend/` and API code respectively.
+> **Product:** [StyleMaitri](https://stylemaitri.vercel.app) — this repo predates the product rebrand. The deployed frontend (`stylemaitri` Vercel project) and Cloud Run backend (`asa-stylist-api`, project `stylemaitri-prod-260813`) are both built from this repo's `frontend/` and API code respectively.
 
 White-label conversational shopping assistant for Indian D2C fashion brands. Point `BRAND=snitch`
 at a catalogue, deploy one Docker container to Cloud Run, and shoppers get a natural-language
@@ -34,17 +34,20 @@ real PDP on the brand's own site.
 
 | Brand | `BRAND=` | Source | Items | Price range | Demo query |
 |---|---|---|---|---|---|
-| **H&M** | `hm` | Kaggle dataset | ~20 K | SEK | `Black slim fit jeans` |
-| **Sample IN** | `sample_in` | Bundled sample | 200 | ₹499–₹4,999 | `Casual kurtas for office` |
-| **Myntra** | `myntra` | Kaggle dataset | 14 K | ₹169–₹47,999 | `Black kurtas under ₹1500` |
-| **Flipkart** | `flipkart` | Kaggle dataset | 15 K | ₹99–₹7,799 | `Winter jackets for men` |
-| **Snitch** | `snitch` | Live Shopify | 7,040 | ₹219–₹5,699 | `Oversized streetwear shirts` |
-| **Powerlook** | `powerlook` | Live Shopify | 963 | ₹399–₹2,599 | `Formal shirts for office` |
-| **Fashor** | `fashor` | Live Shopify | 2,343 | ₹499–₹7,799 | `Ethnic kurta sets for wedding` |
-| **Virgio** | `virgio` | Live Shopify | 1,615 | ₹359–₹6,298 | `Sustainable linen dresses` |
+| **H&M** | `hm` | Kaggle dataset | local development only (not in the live product) | SEK | `Black slim fit jeans` |
+| **Sample IN** | `sample_in` | Bundled sample | 200 | ₹299–₹4,999 | `Casual kurtas for office` |
+| **Myntra** | `myntra` | Kaggle dataset | local development only (not in the live product) | n/a | `Black kurtas under ₹1500` |
+| **Flipkart** | `flipkart` | Kaggle dataset | local development only (not in the live product) | n/a | `Winter jackets for men` |
+| **Snitch** | `snitch` | Live Shopify | 7,040 | ₹279–₹5,699 | `Oversized streetwear shirts` |
+| **Powerlook** | `powerlook` | Live Shopify | 963 | ₹399–₹2,499 | `Formal shirts for office` |
+| **Fashor** | `fashor` | Live Shopify | 2,343 | ₹499–₹7,399 | `Ethnic kurta sets for wedding` |
+| **Virgio** | `virgio` | Live Shopify | 1,615 | ₹359–₹4,999 | `Sustainable linen dresses` |
 
-Shopify-store item counts are the in-stock items kept after the 2026-07-12 re-sync
-(`reports/soldout_filter_fix_2026-07-12.txt`). Other rows are unaudited build-time figures.
+The live product serves 89,407 items from 38 stores (as of 2026-12-01). The served index is the
+legacy flat layout, so there is no build manifest or build id: the counts and the price ranges for
+the Shopify rows come from the served `catalogue.parquet`, filtered to public stores, and match
+the live `/readyz` total (`reports/served_index_2026-12-01.md`). The live index also carries
+stores that are not listed in this demo table; Myntra, Flipkart and H&M are not served.
 
 See **[BRANDS.md](BRANDS.md)** for the full reference sheet including Buy-CTA URL verification and
 instructions for adding any new Shopify brand.
@@ -158,7 +161,7 @@ LangGraph StateGraph
        │                                        │
        ▼                                        ▼
 HybridRetriever                            Groq LLM
-(FAISS IndexFlatIP + BM25Okapi / RRF)  (gpt-oss-20b + fallbacks)
+(FAISS IndexFlatIP + BM25Okapi / RRF)  (model set in config.yaml)
        │
 ConversationMemory (6-turn rolling window, Postgres-backed)
 ```
@@ -175,7 +178,7 @@ eliminating 6-iteration loops without relying on prompt instructions.
 | Dense retrieval | FAISS `IndexFlatIP` + `sentence-transformers/all-MiniLM-L6-v2` (384-dim) |
 | Sparse retrieval | `rank_bm25` (BM25Okapi) |
 | Fusion | Reciprocal Rank Fusion (k=60) |
-| LLM | Groq `openai/gpt-oss-20b` with fallback models (see `config.yaml`; Ollama supported for local dev) |
+| LLM | Groq; model set in `config.yaml` (currently `openai/gpt-oss-20b`, as of 2026-12-01), with fallback models; Ollama supported for local dev |
 | API | FastAPI + uvicorn, streaming WebSocket |
 | Frontend | Next.js 15, TanStack Query, Tailwind CSS |
 | Auth | Supabase RS256 JWT (bypassable in dev via `JWT_VERIFICATION_DISABLED=true`) |
@@ -194,8 +197,13 @@ pytest -m "not requires_ollama"
 
 Tests that need pre-built index files skip automatically on a fresh checkout. Run
 `python scripts/01_build_retrieval.py --brand snitch --sample 0` first to un-skip them.
-Last recorded full-suite run against the rebuilt index (2026-07-12): 1,325 passed, 0 failed,
-31 skipped (`reports/soldout_filter_fix_2026-07-12.txt`); counts drift as tests are added.
+The full test suite runs in CI on every PR.
+
+**Reranker result (2026-11-26):** nDCG@5 0.890 for the production reranker vs 0.864 for the eval-C
+variant (diff +0.026, paired bootstrap 95% CI [-0.007, +0.076], 10,000 resamples, seed 42). The
+gate ran on 53 queries; 49 have a defined nDCG@5 and enter the paired analysis. Relevance labels
+are LLM-consensus (three model families: gpt-oss-120b, qwen3.8-27b, claude), not human ground
+truth. Source: [`reports/rerank_gate_2026-11-26/gate_live.md`](reports/rerank_gate_2026-11-26/gate_live.md).
 
 **Reference eval harness:** the committed baseline is 32 queries, 31/32 pass (April 2026, Groq;
 `reports/eval_baseline_groq.md`). Later quality gates live in `scripts/eval_gate.py` (see
@@ -241,4 +249,4 @@ Per-product numeric performance budgets (rule 15e) — measured baseline and art
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
