@@ -1,0 +1,412 @@
+# Fashion allowlist (data, version 1). Consumed by src/catalogue/fashion_allowlist.py; design and
+# gate in docs/fashion-allowlist.md. Keys are merchant product_type values as they appear in the
+# unified catalogue (lower-cased; the loader normalises punctuation the same way as the lookup).
+# Anything NOT listed here and not decided by tags or the title head noun is EXCLUDED (fail closed).
+# Regenerate the per-store / per-type report with scripts/fashion_allowlist_report.py.
+version: 1
+
+fashion_types:
+  garment:
+    - kurta
+    - kurti
+    - kurtas
+    - men kurtas
+    - top
+    - shirt
+    - shirts
+    - t-shirts
+    - vest
+    - overshirt
+    - skivvy
+    - modal_tee
+    - tops & blouson
+    - sports_bra
+    - blouse
+    - saree
+    - lehenga
+    - lacha
+    - dress
+    - frock
+    - coord
+    - co-ords set
+    - jumpsuit
+    - jumpsuits & playsuits
+    - indowestern
+    - kids indo side cut
+    - sherwani
+    - jodhpuri
+    - jodhpuri_suit
+    - jodhpuri set
+    - open jodhpuri set
+    - bandhgala
+    - achkan
+    - pathani suit
+    - kids pathani suit
+    - suits
+    - suit sets
+    - suit set
+    - suit & sets
+    - designer suit
+    - business plain suit
+    - kids db suit
+    - kids tuxido
+    - tuxedo
+    - tuxedos
+    - anarkali
+    - sharara
+    - salwar
+    - blazer
+    - blazers, waistcoats and suits
+    - waistcoat
+    - printed waistcoat
+    - embroidered waistcoat
+    - sadri
+    - breeches
+    - tunic
+    - kaftan
+    - kaftans
+    - phiran
+    - outerwear
+    - jackets
+    - jackets & coats
+    - shacket
+    - shacket & jackets
+    - ponchu & capes
+    - capes & overlays
+    - knitwear
+    - pullover
+    - pullovers
+    - sweaters
+    - shrugs
+    - winter shrug
+    - winter m shrug
+    - trousers
+    - pant
+    - pant style
+    - wide leg
+    - bottomwear
+    - bottom wear
+    - bottoms
+    - bottom
+    - kids bottomwear
+    - palazzo
+    - palazzos
+    - lowers & plazzos
+    - lower
+    - lowers
+    - leggings
+    - jeggings
+    - jeans
+    - joggers
+    - joggers & trackpants
+    - track_pants
+    - tracksuits
+    - w track suit
+    - cargo
+    - cargo_pants
+    - culottes
+    - capri
+    - capris
+    - heram
+    - dhoti
+    - dhoti uparna readymade
+    - kurtas, ethnic sets and bottoms
+    - shorts
+    - skirt
+    - skirts
+    - skort
+    - skorts
+    - w briefs
+    - nightwear
+    - night suit
+    - sleepwear
+    - lounge wear
+    - men loungers
+    - jompers men pajamas
+    - swimwear
+    - innerwear
+    - underwear
+  footwear:
+    - footwear
+    - 1 pair of chappals
+    - jutti
+    - juttie
+    - jutties
+    - women jutti
+    - women's jutti
+    - punjabi jutti
+    - men - jutti
+    - kolhapuri
+    - leather kolhapuri
+    - faux kolhapuri
+    - soft leather kolhapuri
+    - kolhapuri wedges
+    - kolhapuri chappals
+    - mens kolhapuri
+    - men's kolhapuri
+    - women's kolhapuri
+    - women kolhapuri
+    - wedges
+    - mules
+    - suede leather mules
+    - women's mule
+    - men's mule
+    - loafers
+    - women's loafers
+    - men's loafer
+    - ballerinas
+    - mary janes
+    - women's clogs
+    - flip flop
+    - men flip flops & slides
+    - women flip flops & slides
+    - kids flip flops & slides
+    - slider
+    - sliders
+    - sliers
+    - women's slider
+    - snip cut slides
+  jewellery:
+    - jewellery
+    - jewelry
+    - jewellery set
+    - jewellery sets
+    - jewelry sets
+    - imitation jewerllery
+    - men's jewellery
+    - head jewellery
+    - body jewelry
+    - box sets
+    - earrings
+    - earring
+    - earrings sets
+    - drop earrings
+    - jhumka
+    - jhumkas
+    - jhumkis
+    - chandbalis
+    - stud
+    - studs
+    - ear chain
+    - earchains
+    - earring & maangtikka
+    - earring & neklace set
+    - earrings and teeka combo
+    - earrings , necklace
+    - 1 necklace & 1 earrings pair
+    - necklace
+    - necklaces
+    - neklace
+    - nacklaces & chokers
+    - chokers & necklaces
+    - chokers
+    - necklace set
+    - necklace sets
+    - combo necklace set
+    - pendant
+    - pendants
+    - pendant set
+    - pendants combos
+    - pandent
+    - mala
+    - mangalsutra
+    - manglasutra
+    - neck piece
+    - neckpiece
+    - chains
+    - maangtikka
+    - maangteeka
+    - maangtika
+    - maang tika
+    - maang tikka
+    - maang tika sets
+    - mangtika
+    - mang teeka
+    - mathapatti
+    - matha patti
+    - hair maatal
+    - borla
+    - kalangi
+    - kundan polki kalangi
+    - kaleera
+    - passa
+    - passa/jhoomer
+    - bangles
+    - bangle
+    - bangel
+    - bangles + bracelet
+    - bangles & bracelets
+    - paired bangle
+    - kada
+    - hand cuff
+    - bracelets
+    - bracelet
+    - bascelet
+    - hathphool
+    - armlets
+    - bajuband
+    - vanki/ arm belt
+    - oddiyanam/hip belts
+    - hipbelts
+    - hip belts
+    - kamarband
+    - rings
+    - ring
+    - toe rings
+    - toe ring
+    - noserings
+    - nose ring
+    - nosepin
+    - nose pin
+    - nath
+    - anklets
+    - anklets / payal
+    - anklet
+    - payal
+    - oxidized
+  accessory:
+    - dupatta
+    - stole
+    - shawls
+    - muffler
+    - scraf
+    - bag
+    - bags
+    - potli
+    - potlis
+    - clutches
+    - backpack
+    - wallet
+    - wallets
+    - card holder
+    - belt
+    - belts
+    - waist belts
+    - hair accessories
+    - hair accessory
+    - jada/ hair accessories
+    - hairband
+    - hair band
+    - hairbuns
+    - reusable flowers
+    - judo
+    - parandi
+    - brooch
+    - brooches
+    - cufflinks
+    - jewelled cufflinks
+    - pocket square
+    - pocket squares
+    - bow
+    - bow tie
+    - ties
+    - tie set
+    - socks
+    - sunglasses
+    - watches
+    - pagri
+    - topi signature
+    - topi classic
+    - topi essential
+    - pheta fabric stripes
+    - bib
+    - rakhi
+    - silver rakhi
+
+# Feed catch-alls and collection names that carry no category: tags, then the title head noun decide.
+generic_types:
+  - ""
+  - fashion
+  - others
+  - other
+  - all products
+  - all product
+  - accessories
+  - clothing accessories
+  - clothing
+  - clothing set
+  - sets
+  - set
+  - combo
+  - bundle
+  - article
+  - winter wear
+  - other essentials
+  - diwali sale 2025
+  - n a
+  - none
+  - nan
+  - basic women
+  - vintage women
+  - elegant women
+  - chic women
+  - basic - women
+  - vintage - women
+  - elegant - women
+  - chic - women
+  - men - bantu
+  - bridal collection s
+  - bridal collection's
+  - bandhini
+  - neck
+  - suede leather
+  # Typed "key chains" on a row titled "... Dangle Earrings": the merchant type is not trusted.
+  - key chains
+
+# product_type -> why it is not a fashion item. One line each.
+excluded_types:
+  covers: cushion covers, home textile
+  décor: home decor
+  decor: home decor
+  jute basket: storage basket
+  1 basket + 1 lid: storage basket
+  rug: home decor
+  idols: religious idol, home decor
+  options_hidden_product: hidden add-on product (gift wrap)
+  gift card: voucher
+  gift cards: voucher
+  gift-card: voucher
+  gift box: packaging
+  gift wrap: packaging
+  box: packaging
+  jewelry box: jewellery storage box
+  gift hamper: hamper (architect decision 2026-12-01, hampers excluded)
+  rakhi gift hamper: hamper (architect decision 2026-12-01, hampers excluded)
+  rakhi hamper: hamper (architect decision 2026-12-01, hampers excluded)
+  hampers: hamper (architect decision 2026-12-01, hampers excluded)
+  giftables: hamper / empty gift boxes (architect decision 2026-12-01)
+  fragrance: beauty
+  perfume: beauty
+  perfumes: beauty
+  face pack: beauty
+  face serum: beauty
+  face cream: beauty
+  face gel: beauty
+  gel: beauty
+  scrub: beauty
+  skin pack: beauty
+  fg insoles: shoe insole, not a wearable fashion item
+
+# Title fallback (generic / unknown product_type): the head noun of the title, from the keyword
+# lexicon in src/catalogue/hygiene_lexicon.py, must belong to one of these categories.
+title_fallback:
+  fashion_categories: [garment, jewellery, footwear, accessory]
+  excluded_groups: [hamper]
+  # Positive nouns the keyword lexicon lacks (regional names, misspellings, items the lexicon never
+  # needed because a product_type decided them). Consulted ONLY when the lexicon finds no word in the
+  # title, so they can never override a non-fashion head noun. Found by reading the rows the first
+  # cut excluded (scripts/fashion_allowlist_report.py); adding a noun here can only ADMIT items.
+  extra_nouns:
+    garment: [jumper, gilet, unitard, hot pants, hotpants, attire, pavadai, pavda, aligadhi, quarter zip, skrit, plyasuit, ponchoshrug, indo wetsern, chudidar]
+    footwear: [kapashi, moja, mojari]
+    jewellery: [teeka, teekas, tika, paranda, parandi, hasli, husli, haaram, kamarbandh, kamrband, kamar bhand, hipchain, hip chain, kalira, chotti, chhoti, kangan, kadda, jumka, jhumkha, jumkha, jhumar, jhumka, attigai, kilangi, chocker, neckalace, necklacce, earing, earings, jwellery, jwellrery, jwelery, huggies, hoops, hoop, ear clip, ear clips, ear hook, ear hooks, chudi, sheeshpatti, judaa, billai, maatil, kanchain, wristwatch, bindi, bindis, bindiya]
+    accessory: [handkerchief, hanky, cravat, fedora, bandana, peds, footie, knee high, leg warmer, hair broach, hair cage, bun cage, bun accessories, bun accesseries, hair braid, hair braids, hairbraid, hairbraids, hair crown, hair vine, hair clip, hairclip, head band, bobby pins, veil, dupattaa, jadai, latkan]
+
+# Tag fallback (rows that carry tags; the local catalogue has none). Normalised exact match on one
+# tag. `excluded` wins over any fashion class.
+tag_rules:
+  excluded: [gift card, hamper, gift hamper, home decor, perfume, skincare, gift box, packaging]
+  garment: [kurta, kurta set, saree, lehenga, dress, top, shirt, trousers, jeans, sherwani, blazer]
+  footwear: [footwear, shoes, jutti, juttis, kolhapuri, sandals]
+  jewellery: [jewellery, jewelry, earrings, necklace, bangles, bracelet, ring]
+  accessory: [dupatta, stole, bag, clutch, belt, potli, hair accessories]
