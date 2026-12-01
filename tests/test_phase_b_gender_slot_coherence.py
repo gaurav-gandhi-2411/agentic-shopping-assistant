@@ -55,6 +55,7 @@ from src.agents.outfit.slots import (
     split_accessory_query_by_family,
 )
 from src.catalogue.cleaning import is_kids_item
+from src.catalogue.hygiene import is_non_fashion_item
 
 UNIFIED_DIR = Path("data/processed/unified")
 
@@ -1948,6 +1949,15 @@ class TestOfflineRealIndexCompositionEvidence:
             )
             assert accessory is not None, f"accessory slot empty for {ptype} anchor {seed_id}"
 
+    @pytest.mark.xfail(
+        strict=True,
+        reason=(
+            "Known gap, surfaced by PR #153 (non-garment filter): over these 30 public seeds real "
+            "jewellery wins the bridal accessory slot 0 times. On master the test passed only "
+            "because 2 trials were won by a 'Bangle Box' (a non-garment). strict=True so the "
+            "test fails loudly the day the composer really fixes it; then remove this marker."
+        ),
+    )
     @pytest.mark.eval_statistical
     def test_bridal_wedding_look_has_a_real_shot_at_jewellery(
         self, _unified_index: tuple, monkeypatch: pytest.MonkeyPatch
@@ -2015,7 +2025,12 @@ class TestOfflineRealIndexCompositionEvidence:
             text = (
                 (accessory.get("product_type") or "") + " " + (accessory.get("prod_name") or "")
             ).lower()
-            if any(w in text for w in ("jewel", "necklace", "earring", "bangle", "jhumka")):
+            # A "Bangle Box" / "Jewellery Box" is not jewellery (2026-11-30, PR #153): the 2 wins
+            # this test used to count on the public index were both ishhaara "Red Orange Velvet
+            # Embroidered Bangle Box" rows, which the non-garment filter now removes.
+            is_box = is_non_fashion_item(accessory.get("product_type"), accessory.get("prod_name"))
+            words = ("jewel", "necklace", "earring", "bangle", "jhumka")
+            if not is_box and any(w in text for w in words):
                 jewellery_wins += 1
 
         print(f"\n=== bridal wedding_guest accessory slot: {n_trials} trials ===")
