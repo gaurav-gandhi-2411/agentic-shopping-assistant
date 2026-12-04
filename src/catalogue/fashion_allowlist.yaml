@@ -398,6 +398,7 @@ store_type_defaults:
   5-elements: {bandhini: garment, clothing: garment, combo: accessory}  # bandhani sets, kurta/pant sets; combo = footwear + potli pairs
   globalrepublic: {sets: garment}   # "Velvet-Lined Winter Set", "Printed Viscose Set": co-ords
   vastramay: {clothing set: garment}   # girl's ethnic / kalamkari sets
+  blissclub: {fashion: garment}   # activewear brand ("The Cloud Tracks" = track pants); Amendment 3
   daivik: {bridal collection s: jewellery}   # bridal necklace sets and combos
 
 # Title fallback (generic / unknown product_type): the head noun of the title, from the keyword
@@ -425,7 +426,9 @@ title_fallback:
   # palki, garland, kit, hamper) never end in "set" and are excluded by their own nouns.
   store_extra_nouns:
     ishhaara:
-      jewellery: [set]
+      jewellery: [set, pearls, diamond balls, kundan stone, agate beads, agate]  # Amendment 3: panel-found jewellery
+    rathore:
+      garment: [classic set]  # menswear; "BUTTONS SET" stays excluded by the title veto words
 
 # Tag fallback (rows that carry tags; the local catalogue has none). Normalised exact match on one
 # tag. `excluded` wins over any fashion class.

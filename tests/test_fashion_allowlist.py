@@ -169,6 +169,7 @@ class TestStoreContext:
             ("globalrepublic", "Sets", "Black Velvet-Lined Winter Set", "garment"),
             ("vastramay", "Clothing Set", "Girl's Red Cotton Clothing Set With Kalamkari Print", "garment"),
             ("daivik", "Bridal Collection s", "Simple Flower Pearl Combo", "jewellery"),
+            ("blissclub", "Fashion", "The Cloud Tracks", "garment"),
         ],
     )
     def test_store_default_admits_a_generic_typed_row_no_noun_placed(
@@ -207,11 +208,28 @@ class TestStoreContext:
 
     @pytest.mark.parametrize(
         "title",
-        ["Springtime Serenade Set", "Rajwada Regal Ruby Set", "Moissanite Kundan Wedding Set"],
+        [
+            "Springtime Serenade Set",
+            "Rajwada Regal Ruby Set",
+            "Moissanite Kundan Wedding Set",
+            "Shell Pearls With 3 Diamond Balls",  # Amendment 3 (panel-found)
+            "Antique Premium Finish Brass Metal Kundan Stone With Agate Beads",
+        ],
     )
     def test_ishhaara_sets_are_jewellery_only_for_ishhaara(self, title: str) -> None:
         assert classify_fashion("Fashion", title, store="ishhaara").fashion_class == "jewellery"
         assert not is_fashion_item("Fashion", title, store="rathore")
+
+    def test_ishhaara_pearl_cues_never_beat_a_veto_word(self) -> None:
+        assert not is_fashion_item("Fashion", "Pearls Gift Hamper", store="ishhaara")
+        assert not is_fashion_item("Fashion", "Pearl Studded Phone Case", store="ishhaara")
+        assert not is_fashion_item("Fashion", "Round Heart Metal Pearl Buttons", store="ishhaara")
+
+    def test_rathore_classic_set_is_a_garment_but_buttons_sets_are_not(self) -> None:
+        v = classify_fashion("Fashion", "ASH GREY CLASSIC SET", store="rathore")
+        assert v.eligible and v.fashion_class == "garment"
+        assert not is_fashion_item("Fashion", "CLASSIC HERITAGE BUTTONS SET", store="rathore")
+        assert not is_fashion_item("Fashion", "ASH GREY CLASSIC SET", store="voylla")
 
     @pytest.mark.parametrize(
         ("ptype", "title"),
