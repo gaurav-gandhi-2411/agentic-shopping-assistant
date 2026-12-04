@@ -286,6 +286,167 @@ class TestStoreContext:
         assert [i["article_id"] for i in pp.select_results(pool, 5)[0]] == ["a"]
 
 
+class TestAmendment4Hardening:
+    """Amendment 4: vetoes run BEFORE the lexicon for generic/unknown types; the store default is
+    fail-closed. Every title below is a real catalogue row unless marked synthetic."""
+
+    # (store, product_type, title): the verifier's rows, verbatim.
+    VETOED_ROWS = [
+        ("rathore", "Fashion", "TIMELESS ACHKAN BUTTONS SET"),
+        ("rathore", "Fashion", "EMERALD NOIR ACHKAN BUTTONS SET"),
+        ("ishhaara", "Fashion", "Rakhi Gift Combo For Brother Bhaiya And Bhabhi"),
+        ("ishhaara", "Fashion", "Rakhi Gift For Brother And Bhabhi"),
+        ("ishhaara", "Fashion", "Magnet With Rakhi Gift Combo For Brother"),
+        ("ishhaara", "Fashion", "Kids Rakhi With Fridge Magnet For Fridge Door Decor"),
+        ("ishhaara", "Fashion", "Ferrero Rakhi Chocolate Gift Pack For Brother And Bhabhi"),
+        ("ishhaara", "Fashion", "Artificial Garland For Bride Groom Varmala"),
+        ("ishhaara", "Fashion", "Silver Kundan Handmade Wedding Phone Case With Hand Sling"),
+        ("ishhaara", "Fashion", "Small Sized Keychain Katar"),
+        ("ishhaara", "Fashion", "Elaichi Keychain"),
+        ("voylla", "Others", "Gift of Blessings Lord Lakshmi Charan Paduka Showpiece"),
+        # adversarial, synthetic: a lexicon noun (saree, set) next to a veto word
+        ("ishhaara", "zzz new feed type", "Silk Saree Gift Hamper"),
+        ("ishhaara", "Fashion", "Silk Saree Gift Box"),
+        ("ishhaara", "Fashion", "Phone Case Pearl Set"),
+    ]
+
+    @pytest.mark.parametrize(("store", "ptype", "title"), VETOED_ROWS)
+    def test_a_veto_word_beats_a_lexicon_noun_for_generic_and_unknown_types(
+        self, store: str, ptype: str, title: str
+    ) -> None:
+        v = classify_fashion(ptype, title, store=store)
+        assert not v.eligible, (title, v)
+        assert v.source == "title" and "veto word" in v.reason, v
+
+    @pytest.mark.parametrize(
+        ("group", "title"),
+        [
+            ("buttons set", "TIMELESS ACHKAN BUTTONS SET"),
+            ("rakhi gift", "Rakhi Gift For Brother And Bhabhi"),
+            ("rakhi chocolate", "Ferrero Rakhi Chocolate Gift Pack"),
+            ("fridge magnet", "Kids Rakhi With Fridge Magnet"),
+            ("magnet with", "Magnet With Rakhi Combo"),
+            ("garland", "Artificial Garland For Bride Groom Varmala"),
+            ("phone case", "Wedding Phone Case With Hand Sling"),
+            ("keychain", "Elaichi Keychain"),
+            ("showpiece", "Lord Lakshmi Charan Paduka Showpiece"),
+            ("katar", "Small Sized Keychain Katar"),
+        ],
+    )
+    def test_each_new_veto_group_is_present_and_decisive(self, group: str, title: str) -> None:
+        al = load_allowlist()
+        assert al.title_veto is not None and al.title_veto.search(group) is not None
+        # the lexicon alone would place at least some of these rows: with the veto it cannot
+        assert not is_fashion_item("Fashion", title, store="ishhaara")
+        assert not is_fashion_item("Fashion", title, store="rathore")
+
+    def test_the_order_is_veto_then_lexicon_then_nouns_then_store_default(self) -> None:
+        # lexicon noun "achkan" alone is a garment; with "buttons set" the veto wins
+        assert classify_fashion("Fashion", "Black Achkan", store="rathore").source == "title"
+        assert classify_fashion("Fashion", "Black Achkan", store="rathore").eligible
+        assert not is_fashion_item("Fashion", "Black Achkan Buttons Set", store="rathore")
+
+    @pytest.mark.parametrize(
+        ("store", "ptype", "title"),
+        [
+            ("blissclub", "Fashion", "Water Bottle Black"),
+            ("blissclub", "Fashion", "Yoga Mat Black"),
+            ("blissclub", "Fashion", "Duffel Black"),
+            ("globalrepublic", "Sets", "Tea Set"),
+            ("globalrepublic", "Sets", "Kitchen Towel Set"),
+            ("daivik", "Bridal Collection s", "Pooja Thali Set"),
+            ("chappers", "Fashion", "Rana Brown Insoles"),
+            ("chappers", "Fashion", "Rana Coffee Mug"),
+        ],
+    )
+    def test_store_default_is_fail_closed_for_non_garment_nouns(
+        self, store: str, ptype: str, title: str
+    ) -> None:
+        assert not is_fashion_item(ptype, title, store=store), title
+
+    def test_store_default_block_is_what_stops_unknown_nouns_not_the_veto_list(self) -> None:
+        v = classify_fashion("Fashion", "Water Bottle Black", store="blissclub")
+        assert v.source == "none" and "store default blocked" in v.reason, v
+
+    def test_store_default_block_words_do_not_hit_colours_or_real_rows(self) -> None:
+        # "Bottle Green" is a colour; the default still admits the real rows it was declared for
+        assert is_fashion_item("Fashion", "Bottle Green Tracks", store="blissclub")
+        for store, ptype, title in [
+            ("chappers", "Fashion", "Rana - Brown"),
+            ("blissclub", "Fashion", "The Cloud Tracks"),
+            ("globalrepublic", "Sets", "Black Velvet-Lined Winter Set"),
+        ]:
+            assert is_fashion_item(ptype, title, store=store), title
+
+    @pytest.mark.parametrize(
+        ("store", "ptype", "title"),
+        [
+            ("rathore", "Fashion", "ASH GREY CLASSIC SET"),
+            ("blissclub", "Fashion", "The Cloud Tracks"),
+            ("chappers", "Fashion", "Rana - Brown"),
+            ("ishhaara", "Fashion", "Shell Pearls With 3 Diamond Balls"),
+            ("ishhaara", "Fashion", "Bridal Dolly Designed Fabric Envelope Clutches"),
+            ("ishhaara", "Fashion", "Flower Bouquet Golden Ring"),
+            ("ishhaara", "Fashion", "Money Magnet Bracelet"),
+            ("ishhaara", "Fashion", "Palki Oxidized Designer Adjustable Finger Ring"),
+            ("ishhaara", "Fashion", "Gold Tone Kundan Studded Hairband And Rakhi Combo"),
+            ("zzz", "zzz new feed type", "Box Pleated Skirt"),
+            ("zzz", "Fashion", "Men Navy Swim Trunks"),
+            ("zzz", "Fashion", "Printed Cotton Dupatta"),
+            ("zzz", "Fashion", "Pink Faux Fur Stole"),
+            ("zzz", "Fashion", "Green Buckle Reversible Webbing Belt"),
+            ("zzz", "Fashion", "Ruhaniya Potli Bag"),
+            ("zzz", "Fashion", "Antique Gold Mirror Gota Work Paranda"),
+            ("zzz", "Fashion", "Kundan Necklace Set"),
+        ],
+    )
+    def test_positives_stay_eligible_after_the_reorder(
+        self, store: str, ptype: str, title: str
+    ) -> None:
+        assert is_fashion_item(ptype, title, store=store), title
+
+    def test_veto_words_do_not_override_a_fashion_typed_row(self) -> None:
+        # Amendment 4: only generic/unknown types see the new veto words ("Gift Pink Banarasi
+        # Dupatta" is typed dupatta; a bag keeps its bag even with "phone"-style words)
+        assert is_fashion_item("dupatta", "Gift Pink Banarasi Dupatta")
+        assert is_fashion_item("bag", "Gear Up Silver Oxidised Bag Charm Keychain")
+        assert is_fashion_item("kurta", "Men's Bottle Green Digital Print Kurta Rakhi Gift Box")
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            "Bridal Gift Hamper",  # hamper head
+            "Happy Birthday : Gift Card",  # gift card head
+            "Bridal Trousseau Gift Box Set",  # gift box head: not covered by the bag box exemption
+        ],
+    )
+    def test_a_bag_typed_row_with_a_hamper_or_gift_head_is_still_excluded(self, title: str) -> None:
+        v = classify_fashion("bag", title)
+        assert not v.eligible and v.source == "veto", v
+
+    def test_a_bag_typed_box_head_still_keeps_the_bag(self) -> None:
+        assert is_fashion_item("bag", "Beige Embroided Box Clutch")
+
+    def test_store_default_block_words_load_from_the_yaml(self) -> None:
+        raw = {
+            "version": 1,
+            "fashion_types": {"garment": ["kurta"]},
+            "generic_types": ["fashion"],
+            "excluded_types": {},
+            "title_fallback": {
+                "fashion_categories": [],
+                "excluded_groups": [],
+                "store_default_block_words": ["Water Bottle"],
+            },
+            "tag_rules": {},
+        }
+        al = fa._build(raw)
+        assert al.store_default_block is not None
+        assert al.store_default_block.search("water bottle black") is not None
+        raw["title_fallback"]["store_default_block_words"] = []  # type: ignore[index]
+        assert fa._build(raw).store_default_block is None
+
+
 class TestTags:
     def test_tags_place_a_row_the_type_and_title_cannot(self) -> None:
         v = classify_fashion("zzz", "Aristocrat Adorn", "Jewellery, Women")
