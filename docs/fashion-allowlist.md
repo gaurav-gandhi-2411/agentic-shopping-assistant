@@ -126,3 +126,25 @@ changed is the DATA the rule reads, plus three data-driven hooks in the loader t
   rule the gate-(a) sample is that whole pool, which includes the rows the data was tuned on; the
   point-estimate bar is therefore error rate <= 1% of n (<= 1 of 168), Wilson upper bound reported,
   and it is NOT an independent estimate. The eligible side (gate b) is a fresh seed-43 draw of 200.
+
+## Amendment 2 (2026-12-04, architect): gate (a) is a census; startup, latency and hamper decision
+
+Recorded BEFORE any new run or draw.
+
+* Gate (a) is a CENSUS, not a sample: ALL public served rows whose eligibility changes (eligible under
+  the #156 filter, excluded by the final allowlist) are judged blind by the 3-family panel
+  (title, store, product_type only; no verdict). Reported: count n, wrongly excluded count and rate,
+  Wilson 95% upper bound, per-store loss (no store above 5%) and per-product_type table. Bar: wrongly
+  excluded <= 1% of n (about <= 3 at n of about 300). This supersedes the seed-42 / seed-43 excluded
+  samples of Amendment 1 for gate (a); the census is generated from the FINAL allowlist.
+* Gate (b) stays a random sample of 200 still-ELIGIBLE public rows, seed FIXED here as 43
+  (`random.Random(43).sample` over the article_ids sorted ascending), drawn after the final data.
+  Error = consensus `not_fashion` or no consensus; bar <= 1% (<= 2 of 200), Wilson upper bound reported.
+* Eligibility is computed ONCE at index load into a boolean array (already the design:
+  `HybridRetriever._not_nonfashion_mask`), never per query. Reported in the PR: mask build time at
+  startup and the per-query added latency of the select_results + retriever mask path with and without
+  the allowlist (n >= 1000 calls, p50 / p95 / max; target p95 added < 5 ms).
+* PRODUCT DECISION (architect 2026-12-04), replacing the `occ_bridal_002` hamper expectation: an
+  explicit hamper or gift-hamper request returns NO hampers, and the reply says StyleMaitri shows
+  clothing, footwear and jewellery. Deterministic detector on the query, fixed notice text, no LLM
+  change, REST and WebSocket paths.
