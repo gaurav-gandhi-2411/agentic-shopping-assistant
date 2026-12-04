@@ -197,7 +197,10 @@ def select_results(
 
     def reject_reason(it: dict) -> str | None:
         if nf_on and not is_fashion_item(
-            it.get("product_type") or it.get("product_type_name"), _title(it), it.get("tags")
+            it.get("product_type") or it.get("product_type_name"),
+            _title(it),
+            it.get("tags"),
+            _store(it),
         ):
             nf_stores[_store(it)] += 1
             return "non_fashion"

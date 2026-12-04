@@ -70,6 +70,11 @@ class Allowlist:
     tag_excluded: frozenset[str]
     tag_class: dict[str, str]
     extra_nouns: tuple[tuple[str, re.Pattern[str]], ...]
+    # (store, normalised generic product_type) -> fashion class; see the YAML for the rule.
+    store_defaults: dict[tuple[str, str], str]
+    # store -> extra nouns that only count for that store (ishhaara sells jewellery: "X Set").
+    store_nouns: dict[str, tuple[tuple[str, re.Pattern[str]], ...]]
+    title_veto: re.Pattern[str] | None
 
 
 def _build(raw: dict[str, Any]) -> Allowlist:
@@ -99,7 +104,35 @@ def _build(raw: dict[str, Any]) -> Allowlist:
             raise ValueError(f"fashion_allowlist.yaml: unknown extra_nouns class {cls!r}")
         alt = "|".join(re.escape(_norm(w)) for w in words)
         extra.append((cls, re.compile(rf"\b(?:{alt})\b")))
+    veto_words = [_norm(w) for w in (fallback.get("title_veto_words") or [])]
+    veto_rx = (
+        re.compile(r"\b(?:" + "|".join(re.escape(w) for w in veto_words) + r")\b")
+        if veto_words
+        else None
+    )
+    store_nouns: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {}
+    for store, by_cls in (fallback.get("store_extra_nouns") or {}).items():
+        pats: list[tuple[str, re.Pattern[str]]] = []
+        for cls, words in by_cls.items():
+            if cls not in FASHION_CLASSES:
+                raise ValueError(f"fashion_allowlist.yaml: unknown store_extra_nouns class {cls!r}")
+            alt = "|".join(re.escape(_norm(w)) for w in words)
+            pats.append((cls, re.compile(rf"\b(?:{alt})\b")))
+        store_nouns[str(store).strip().lower()] = tuple(pats)
+    store_defaults: dict[tuple[str, str], str] = {}
+    for store, by_type in (raw.get("store_type_defaults") or {}).items():
+        for ptype, cls in by_type.items():
+            if cls not in FASHION_CLASSES:
+                raise ValueError(f"fashion_allowlist.yaml: unknown store default class {cls!r}")
+            if _norm(ptype) not in generic:
+                raise ValueError(
+                    f"fashion_allowlist.yaml: store default for non-generic type {ptype!r}"
+                )
+            store_defaults[(str(store).strip().lower(), _norm(ptype))] = cls
     return Allowlist(
+        store_defaults=store_defaults,
+        store_nouns=store_nouns,
+        title_veto=veto_rx,
         version=int(raw["version"]),
         type_class=type_class,
         generic=generic,
@@ -169,10 +202,12 @@ def _title_veto(product_type: str, title: str, norm_title: str) -> str:
     return f"title head noun '{gtype}'"
 
 
-def _extra_noun_class(al: Allowlist, norm_title: str) -> str | None:
-    """Class of the LAST extra noun in the title (head noun of an English noun phrase), or None."""
+def _extra_noun_class(al: Allowlist, norm_title: str, store: str = "") -> str | None:
+    """Class of the LAST extra noun in the title (head noun of an English noun phrase), or None.
+
+    Global extra nouns plus the ones declared for *store* only."""
     best: tuple[int, str] | None = None
-    for cls, rx in al.extra_nouns:
+    for cls, rx in al.extra_nouns + al.store_nouns.get(store, ()):
         for m in rx.finditer(norm_title):
             if best is None or m.end() > best[0]:
                 best = (m.end(), cls)
@@ -191,7 +226,9 @@ def _from_tags(al: Allowlist, tags: tuple[str, ...]) -> str | None:
     return None
 
 
-def _classify(product_type: str, title: str, tags: tuple[str, ...]) -> FashionVerdict:
+def _classify(
+    product_type: str, title: str, tags: tuple[str, ...], store: str = ""
+) -> FashionVerdict:
     al = load_allowlist()
     key = _norm_type(product_type)
     norm_title = _norm(title)
@@ -220,9 +257,19 @@ def _classify(product_type: str, title: str, tags: tuple[str, ...]) -> FashionVe
         if cat in al.title_categories and gtype not in al.title_excluded_groups:
             return FashionVerdict(True, cat, "title", status)
         return FashionVerdict(False, None, "title", status, f"title head noun '{gtype}'")
-    extra = _extra_noun_class(al, norm_title)
+    # Non-fashion words the keyword lexicon does not know (phone case, katar, palki, kit, ...). They
+    # veto every positive that follows (extra nouns, store words, the store default).
+    if al.title_veto is not None and (m := al.title_veto.search(norm_title)) is not None:
+        return FashionVerdict(False, None, "title", status, f"title veto word '{m.group(0)}'")
+    extra = _extra_noun_class(al, norm_title, store)
     if extra is not None:
         return FashionVerdict(True, extra, "title", status, "extra noun")
+    # Store context, the last resort and only for a GENERIC type: a single-category store (a
+    # footwear brand whose shoes are titled by model name only) types everything "Fashion". A
+    # title head noun that is non-fashion never reaches this point (it returned above).
+    store_cls = al.store_defaults.get((store, key)) if status == "generic" else None
+    if store_cls is not None:
+        return FashionVerdict(True, store_cls, "store", status, f"store default for {store}")
     return FashionVerdict(False, None, "none", status, "no product_type, tag or title noun placed it")
 
 
@@ -232,16 +279,22 @@ def _classify(product_type: str, title: str, tags: tuple[str, ...]) -> FashionVe
 _classify_cached = functools.lru_cache(maxsize=16384)(_classify)
 
 
+def _store_key(store: object) -> str:
+    return _txt(store).strip().lower()
+
+
 def classify_fashion(
-    product_type: object, title: object, tags: object = None
+    product_type: object, title: object, tags: object = None, store: object = None
 ) -> FashionVerdict:
     """The single query-time fashion decision (see module docstring for the evidence order)."""
-    return _classify_cached(_txt(product_type), _txt(title), _tag_tokens(tags))
+    return _classify_cached(_txt(product_type), _txt(title), _tag_tokens(tags), _store_key(store))
 
 
-def is_fashion_item(product_type: object, title: object, tags: object = None) -> bool:
+def is_fashion_item(
+    product_type: object, title: object, tags: object = None, store: object = None
+) -> bool:
     """True when the item is eligible to be shown (classifies into a fashion class)."""
-    return classify_fashion(product_type, title, tags).eligible
+    return classify_fashion(product_type, title, tags, store).eligible
 
 
 def fashion_verdicts(df: pd.DataFrame) -> list[FashionVerdict]:
@@ -252,10 +305,11 @@ def fashion_verdicts(df: pd.DataFrame) -> list[FashionVerdict]:
     pts: list[object] = df[pt_col].tolist() if pt_col in df.columns else [""] * n
     titles: list[object] = df["prod_name"].tolist() if "prod_name" in df.columns else [""] * n
     tags: list[object] = df["tags"].tolist() if "tags" in df.columns else [None] * n
-    seen: dict[tuple[str, str, tuple[str, ...]], FashionVerdict] = {}
+    stores: list[object] = df["store"].tolist() if "store" in df.columns else [None] * n
+    seen: dict[tuple[str, str, tuple[str, ...], str], FashionVerdict] = {}
     out: list[FashionVerdict] = []
-    for p, t, g in zip(pts, titles, tags, strict=True):
-        k = (_txt(p), _txt(t), _tag_tokens(g))
+    for p, t, g, s in zip(pts, titles, tags, stores, strict=True):
+        k = (_txt(p), _txt(t), _tag_tokens(g), _store_key(s))
         v = seen.get(k)
         if v is None:
             v = seen[k] = _classify(*k)

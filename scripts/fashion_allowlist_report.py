@@ -108,8 +108,15 @@ def store_table(res: pd.DataFrame) -> tuple[list[str], list[str]]:
     return lines, flagged
 
 
-def write_samples(res: pd.DataFrame, out_dir: Path) -> dict[str, int]:
-    """Blind samples (no verdict fields) + one answer key. Seed 42, over public rows only."""
+def write_samples(
+    res: pd.DataFrame, out_dir: Path, seed: int = SEED, suffix: str = ""
+) -> dict[str, int]:
+    """Blind samples (no verdict fields) + one answer key, over public rows only.
+
+    ``suffix`` (e.g. ``_s43``) names a re-draw: sample_<name>_200<suffix>.jsonl and
+    answer_key<suffix>.jsonl. When the pool has fewer than SAMPLE_N rows ALL of them are written
+    (the seed then only orders them), as docs/fashion-allowlist.md says.
+    """
     if res["article_id"].duplicated().any():
         raise SystemExit("article_id is not unique: samples would be ambiguous")
     pools = {
@@ -121,10 +128,10 @@ def write_samples(res: pd.DataFrame, out_dir: Path) -> dict[str, int]:
     sizes: dict[str, int] = {}
     for name, pool in pools.items():
         ids = sorted(pool["article_id"])
-        picked = random.Random(SEED).sample(ids, min(SAMPLE_N, len(ids)))
+        picked = random.Random(seed).sample(ids, min(SAMPLE_N, len(ids)))
         sizes[name] = len(picked)
         by_id = pool.set_index("article_id")
-        with (out_dir / f"sample_{name}_200.jsonl").open("w", encoding="utf-8") as fh:
+        with (out_dir / f"sample_{name}_200{suffix}.jsonl").open("w", encoding="utf-8") as fh:
             for aid in picked:
                 r = by_id.loc[aid]
                 rec = {
@@ -146,7 +153,7 @@ def write_samples(res: pd.DataFrame, out_dir: Path) -> dict[str, int]:
                         "old_keyword_eligible": bool(r["old_eligible"]),
                     }
                 )
-    with (out_dir / "answer_key.jsonl").open("w", encoding="utf-8") as fh:
+    with (out_dir / f"answer_key{suffix}.jsonl").open("w", encoding="utf-8") as fh:
         for k in key_rows:
             fh.write(json.dumps(k, ensure_ascii=False) + "\n")
     return sizes
@@ -157,6 +164,8 @@ def main() -> int:
     ap.add_argument("--catalogue", required=True)
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--samples-dir", default=None)
+    ap.add_argument("--seed", type=int, default=SEED, help="sample seed (re-draw: 43)")
+    ap.add_argument("--suffix", default="", help="sample file suffix for a re-draw, e.g. _s43")
     ap.add_argument("--md-out", default=None, help="one combined markdown report (committed)")
     args = ap.parse_args()
     df = pd.read_parquet(args.catalogue)
@@ -239,7 +248,7 @@ def main() -> int:
             for t in sorted(set(per_type[k]))[:25]:
                 fh.write(f"  {t}\n")
     if args.samples_dir:
-        summary["samples"] = write_samples(res, Path(args.samples_dir))
+        summary["samples"] = write_samples(res, Path(args.samples_dir), args.seed, args.suffix)
         (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False), "utf-8")
     print(json.dumps(summary, indent=1, ensure_ascii=False))
     return 0

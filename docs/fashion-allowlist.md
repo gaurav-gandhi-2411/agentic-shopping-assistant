@@ -94,3 +94,35 @@ Cold start: building the mask over the 112,425-row catalogue must stay within ab
 * Merchant product_type is wrong sometimes (typed `key chains`, titled "Dangle Earrings"). Types
   with known unreliable semantics are `generic`, so the title decides.
 * The kill switch is the rollback; so is revision asa-stylist-api-00063-jup.
+
+## Amendment 1 (2026-12-04): data corrections after a first gate-(a) read; rules and gates unchanged
+
+The seed-42 sample of 200 newly excluded rows was read before any judge ran (160 of 200 were
+fail-closed `none` rows and roughly 70 of them were real fashion: footwear titled by model name only,
+bridal jewellery sets, bandhani and kurta sets). The rule is unchanged (a row is eligible only if the
+merchant type, then tags, then the title place it in a fashion class; unknown = excluded). What
+changed is the DATA the rule reads, plus three data-driven hooks in the loader that the YAML feeds:
+
+* `store_type_defaults` (store -> generic product_type -> class). Last resort, only for a type listed
+  in `generic_types`, only after tags, the lexicon head noun, the veto words and every extra noun
+  found nothing; a non-fashion title head noun has already excluded the row. Declared: chappers and
+  irasoles `Fashion` = footwear (both sell footwear only; irasoles copy: "wear it at your feet"),
+  5-elements `Bandhini`/`Clothing` = garment and `Combo` = accessory (footwear + potli pairs),
+  globalrepublic `Sets` and vastramay `Clothing Set` = garment, daivik `Bridal Collection s` =
+  jewellery. Loader refuses a default on a non-generic type.
+* `title_veto_words`: non-fashion words the lexicon lacks, applied before any positive that is not a
+  merchant type (phone case, katar, buttons set, kit, palki, garland, envelope, letters, applicator,
+  tealight, badge, showpiece, bouquet, magnet, gift, hamper, ...).
+* `store_extra_nouns`: nouns valid for one store (ishhaara: "Set" = jewellery set), plus new global
+  jewellery nouns (maang, hath panja, navratna, mala, waist band, crown, jadau, ...).
+* Judgement calls: katar = ceremonial groom dagger, not worn, EXCLUDED. Rathore "Buttons Set" and
+  pearl buttons = sherwani trim, EXCLUDED (1 real rathore kurta set, "Ash Grey Classic Set", stays
+  excluded: no rule places it, listed as a known loss). Stainless "Rubber Band" (ishhaara) = hair
+  tie per its own description ("adorning your hair"), ELIGIBLE as accessory. daivik "Diwali Sale
+  Other Essentials" EXCLUDED (no recognisable item; the seed-42 read agrees).
+* Seed-42 samples are now TUNING data and are not used for the gate. The gate samples are re-drawn
+  after the final data with seed 43 (`--seed 43 --suffix _s43`). With the final data the newly
+  excluded public pool has 168 rows (< 200), so under this document's "all of them if fewer than 200"
+  rule the gate-(a) sample is that whole pool, which includes the rows the data was tuned on; the
+  point-estimate bar is therefore error rate <= 1% of n (<= 1 of 168), Wilson upper bound reported,
+  and it is NOT an independent estimate. The eligible side (gate b) is a fresh seed-43 draw of 200.

@@ -387,11 +387,30 @@ excluded_types:
   skin pack: beauty
   fg insoles: shoe insole, not a wearable fashion item
 
+# Store context (Amendment 1 of docs/fashion-allowlist.md). Used ONLY as the last resort for a row
+# whose product_type is GENERIC (listed in generic_types) and that no tag, title head noun or extra
+# noun placed; a non-fashion title head noun has already excluded the row by then. Keyed by store,
+# then by the generic type; an unlisted (store, type) pair gets no default. Each entry was checked
+# against what the store sells (reading titles and descriptions of the rows it affects).
+store_type_defaults:
+  chappers: {fashion: footwear}   # footwear-only brand, shoes titled by model name ("Rana - Brown")
+  irasoles: {fashion: footwear}   # footwear brand, "Chevron Gold" = a sandal (description: "wear it at your feet")
+  5-elements: {bandhini: garment, clothing: garment, combo: accessory}  # bandhani sets, kurta/pant sets; combo = footwear + potli pairs
+  globalrepublic: {sets: garment}   # "Velvet-Lined Winter Set", "Printed Viscose Set": co-ords
+  vastramay: {clothing set: garment}   # girl's ethnic / kalamkari sets
+  daivik: {bridal collection s: jewellery}   # bridal necklace sets and combos
+
 # Title fallback (generic / unknown product_type): the head noun of the title, from the keyword
 # lexicon in src/catalogue/hygiene_lexicon.py, must belong to one of these categories.
 title_fallback:
   fashion_categories: [garment, jewellery, footwear, accessory]
   excluded_groups: [hamper]
+  # Non-fashion words the keyword lexicon lacks, read off the rows the first cut left out
+  # (Amendment 1). Consulted for generic/unknown types after the lexicon and before any extra noun,
+  # store noun or store default, so none of those can admit a row carrying one of these words.
+  # Judgement calls: katar = ceremonial groom dagger (not worn); "buttons set" / pearl buttons =
+  # sherwani trim; kit, palki, garland, letters, applicator, envelope = wedding props / stationery.
+  title_veto_words: [phone case, back case, katar, buttons set, pearl buttons, kit, palki, garland, garlands, envelope, envelopes, letters, applicator, gungroo stick, tealight, badge, showpiece, bouquet, magnet, magnets, playing cards, sbox, gift, hamper, insoles]
   # Positive nouns the keyword lexicon lacks (regional names, misspellings, items the lexicon never
   # needed because a product_type decided them). Consulted ONLY when the lexicon finds no word in the
   # title, so they can never override a non-fashion head noun. Found by reading the rows the first
@@ -399,8 +418,14 @@ title_fallback:
   extra_nouns:
     garment: [jumper, gilet, unitard, hot pants, hotpants, attire, pavadai, pavda, aligadhi, quarter zip, skrit, plyasuit, ponchoshrug, indo wetsern, chudidar]
     footwear: [kapashi, moja, mojari]
-    jewellery: [teeka, teekas, tika, paranda, parandi, hasli, husli, haaram, kamarbandh, kamrband, kamar bhand, hipchain, hip chain, kalira, chotti, chhoti, kangan, kadda, jumka, jhumkha, jumkha, jhumar, jhumka, attigai, kilangi, chocker, neckalace, necklacce, earing, earings, jwellery, jwellrery, jwelery, huggies, hoops, hoop, ear clip, ear clips, ear hook, ear hooks, chudi, sheeshpatti, judaa, billai, maatil, kanchain, wristwatch, bindi, bindis, bindiya]
-    accessory: [handkerchief, hanky, cravat, fedora, bandana, peds, footie, knee high, leg warmer, hair broach, hair cage, bun cage, bun accessories, bun accesseries, hair braid, hair braids, hairbraid, hairbraids, hair crown, hair vine, hair clip, hairclip, head band, bobby pins, veil, dupattaa, jadai, latkan]
+    jewellery: [jadau, necklac, navratna, malas, mala, waist band, kamarband, crown, sankha pola, maang, hath pan, hath panja, hathpaan, hathphool, stack band, whimsy stack, hair ornaments, hair ornament, backchain, stone set, gemstone set, diamond set, daimond set, gem set, fusion set, moissanite set, mosonite set, mossanite set, statement set, neck set, combo set, studded changeable stones, teeka, teekas, tika, paranda, parandi, hasli, husli, haaram, kamarbandh, kamrband, kamar bhand, hipchain, hip chain, kalira, chotti, chhoti, kangan, kadda, jumka, jhumkha, jumkha, jhumar, jhumka, attigai, kilangi, chocker, neckalace, necklacce, earing, earings, jwellery, jwellrery, jwelery, huggies, hoops, hoop, ear clip, ear clips, ear hook, ear hooks, chudi, sheeshpatti, judaa, billai, maatil, kanchain, wristwatch, bindi, bindis, bindiya]
+    accessory: [rubber band, beads bun, handkerchief, hanky, cravat, fedora, bandana, peds, footie, knee high, leg warmer, hair broach, hair cage, bun cage, bun accessories, bun accesseries, hair braid, hair braids, hairbraid, hairbraids, hair crown, hair vine, hair clip, hairclip, head band, bobby pins, veil, dupattaa, jadai, latkan]
+  # Nouns that count for ONE store only. ishhaara is an Indian-jewellery brand whose bridal sets are
+  # titled "<Name> Set" with no other noun; its non-jewellery wedding props (katar, phone case,
+  # palki, garland, kit, hamper) never end in "set" and are excluded by their own nouns.
+  store_extra_nouns:
+    ishhaara:
+      jewellery: [set]
 
 # Tag fallback (rows that carry tags; the local catalogue has none). Normalised exact match on one
 # tag. `excluded` wins over any fashion class.

@@ -154,6 +154,120 @@ class TestFailClosed:
         assert not is_fashion_item("key chains", "Cute Panda Key Holder")
 
 
+class TestStoreContext:
+    """Amendment 1: data-declared store defaults (generic type only) and store-only nouns."""
+
+    @pytest.mark.parametrize(
+        ("store", "ptype", "title", "cls"),
+        [
+            ("chappers", "Fashion", "Rana - Brown", "footwear"),
+            ("chappers", "Fashion", "Corkies Romeo - Men", "footwear"),
+            ("irasoles", "Fashion", "Chevron Silver", "footwear"),
+            ("5-elements", "Bandhini", "Malini Black (Bandhini)", "garment"),
+            ("5-elements", "Clothing", "Leila Pink", "garment"),
+            ("5-elements", "Combo", "Paonne Gold (Combo)", "accessory"),
+            ("globalrepublic", "Sets", "Black Velvet-Lined Winter Set", "garment"),
+            ("vastramay", "Clothing Set", "Girl's Red Cotton Clothing Set With Kalamkari Print", "garment"),
+            ("daivik", "Bridal Collection s", "Simple Flower Pearl Combo", "jewellery"),
+        ],
+    )
+    def test_store_default_admits_a_generic_typed_row_no_noun_placed(
+        self, store: str, ptype: str, title: str, cls: str
+    ) -> None:
+        v = classify_fashion(ptype, title, store=store)
+        assert v.eligible and v.source == "store" and v.fashion_class == cls, v
+
+    def test_without_the_store_the_same_rows_stay_excluded(self) -> None:
+        assert not is_fashion_item("Fashion", "Rana - Brown")
+        assert not is_fashion_item("Fashion", "Rana - Brown", store="ishhaara")
+        assert not is_fashion_item("Fashion", "Rana - Brown", store="CHAPPERS-OTHER")
+
+    def test_store_default_never_overrides_a_non_fashion_title_noun(self) -> None:
+        for title in ("Gift Card", "Rana Phone Case", "Rana Gift Hamper", "Rana Box"):
+            assert not is_fashion_item("Fashion", title, store="chappers"), title
+
+    def test_store_default_applies_only_to_the_declared_generic_type(self) -> None:
+        # "Others" is generic but not declared for chappers; an unknown type is not generic at all
+        assert not is_fashion_item("Others", "Rana - Brown", store="chappers")
+        assert not is_fashion_item("zzz new feed type", "Rana - Brown", store="chappers")
+        assert not is_fashion_item("Fashion", "Rana - Brown", store="irasoles-x")
+
+    def test_a_default_on_a_non_generic_type_is_rejected(self) -> None:
+        raw = {
+            "version": 1,
+            "fashion_types": {"garment": ["kurta"]},
+            "generic_types": ["fashion"],
+            "excluded_types": {},
+            "title_fallback": {"fashion_categories": [], "excluded_groups": []},
+            "tag_rules": {},
+            "store_type_defaults": {"s": {"kurta": "footwear"}},
+        }
+        with pytest.raises(ValueError, match="non-generic"):
+            fa._build(raw)
+
+    @pytest.mark.parametrize(
+        "title",
+        ["Springtime Serenade Set", "Rajwada Regal Ruby Set", "Moissanite Kundan Wedding Set"],
+    )
+    def test_ishhaara_sets_are_jewellery_only_for_ishhaara(self, title: str) -> None:
+        assert classify_fashion("Fashion", title, store="ishhaara").fashion_class == "jewellery"
+        assert not is_fashion_item("Fashion", title, store="rathore")
+
+    @pytest.mark.parametrize(
+        ("ptype", "title"),
+        [
+            ("Fashion", "Navtaran Malas"),
+            ("Fashion", "Noor Maang"),
+            ("Fashion", "Matte Finish Kemp Green Waist Band"),
+            ("Fashion", "Everyday Gold Bling Stack Band"),
+            ("Fashion", "Traditional Heritage Antique Hath Panja"),
+            ("Fashion", "Bridal Red And Green Stone Jadau Necklac"),
+            ("Fashion", "Hammered Stainless Steel Rubber Band"),  # hair tie (description: for hair)
+        ],
+    )
+    def test_observed_real_fashion_titles_are_admitted(self, ptype: str, title: str) -> None:
+        assert is_fashion_item(ptype, title, store="ishhaara"), title
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            "Royal Hand Crafted Groom Katar",  # ceremonial dagger prop, not worn
+            "SCARLET BLOOM ENAMELED BUTTONS SET",  # sherwani buttons = trim
+            "Banarasi Bridal Kit",
+            "Sahi Chithi Palki",
+            "Kumkum Stick Applicator",
+            "Customised Travel Kit",
+            "Envelopes With Printed Cards",
+            "Gratitude Letters",
+            "Indian South Hindu Wedding Lotus Garlands",
+            "Hand Crafted Multicolor Phone Back Case",
+        ],
+    )
+    def test_observed_non_fashion_titles_stay_excluded_even_in_a_jewellery_store(
+        self, title: str
+    ) -> None:
+        assert not is_fashion_item("Fashion", title, store="ishhaara"), title
+        assert not is_fashion_item("Fashion", title, store="rathore"), title
+
+    def test_diwali_sale_other_essentials_stays_excluded(self) -> None:
+        assert not is_fashion_item("Diwali Sale 2025", "Diwali Sale Other Essentials D25801", store="daivik")
+
+    def test_mask_and_select_results_pass_the_store(self) -> None:
+        df = pd.DataFrame(
+            {
+                "prod_name": ["Rana - Brown", "Rana - Brown"],
+                "product_type_name": ["Fashion", "Fashion"],
+                "store": ["chappers", "ishhaara"],
+            }
+        )
+        assert fashion_mask(df).tolist() == [True, False]
+        pool = [
+            {"article_id": "a", "store": "chappers", "prod_name": "Rana - Brown", "price_inr": 900.0,
+             "gender": "men", "product_type": "Fashion", "image_url": "u"},
+        ]
+        assert [i["article_id"] for i in pp.select_results(pool, 5)[0]] == ["a"]
+
+
 class TestTags:
     def test_tags_place_a_row_the_type_and_title_cannot(self) -> None:
         v = classify_fashion("zzz", "Aristocrat Adorn", "Jewellery, Women")
