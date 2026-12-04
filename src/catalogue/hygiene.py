@@ -90,17 +90,42 @@ _HEAD_CUT = re.compile(r"\b(?:for|with|to|and|in|by|from|matching|featuring|pair
 
 
 _TAIL_OK_WORDS: frozenset[str] = frozenset(
-    {"size", "lid", "set", "sets", "combo", "pack", "pair", "ml", "gm", "gms", "pcs", "of"}
+    # "case": "Jewelry Organizer Case" is an organiser, the case names its kind.
+    {"size", "lid", "set", "sets", "combo", "pack", "pair", "ml", "gm", "gms", "pcs", "of", "case"}
 )
 
+# Colour / size / material words that may trail a container noun without making it a modifier:
+# "Lehenga Box Velvet Maroon", "Gift Box - Large". Only used for the box / gift_box lexicon
+# groups: for other non-fashion nouns the same words are colour modifiers ("Bottle Green",
+# "Cushion Cover Red"). Deliberately excludes style words (fit, pleated, print, shaped, clutch).
+_BOX_DESCRIPTOR_WORDS: frozenset[str] = frozenset(
+    {
+        # sizes
+        "small", "medium", "large", "big", "mini", "jumbo", "xl", "xxl", "regular", "standard",
+        # colours
+        "red", "maroon", "pink", "orange", "yellow", "green", "blue", "navy", "white", "black",
+        "grey", "gray", "beige", "cream", "brown", "gold", "golden", "silver", "purple", "violet",
+        "lilac", "peach", "mustard", "rust", "wine", "burgundy", "teal", "turquoise", "ivory",
+        "multicolor", "multicolour", "multi", "color", "colour", "rose",
+        # materials
+        "velvet", "brocade", "silk", "satin", "leather", "wooden", "wood", "mdf", "acrylic",
+        "canvas", "jute", "metal",
+    }
+)  # fmt: skip
+_BOX_DESCRIPTOR_GROUPS: frozenset[str] = frozenset({"box", "gift_box"})
 
-def _is_tail_ok(tail: str) -> bool:
+
+def _is_tail_ok(tail: str, gtype: str = "") -> bool:
     """True when only SKU-like words follow a non-fashion noun (size, count, 1-2 char codes).
 
     A non-fashion noun is the head only if it ends the phrase: "Bangle Box T 69" yes,
-    "Box Lakshmi Necklace" no.
+    "Box Lakshmi Necklace" no. For the box / gift_box groups colour, size and material
+    descriptors may also follow ("Lehenga Box Velvet Maroon").
     """
-    return all(len(w) <= 2 or w.isdigit() or w in _TAIL_OK_WORDS for w in tail.split())
+    descriptors = _BOX_DESCRIPTOR_WORDS if gtype in _BOX_DESCRIPTOR_GROUPS else frozenset()
+    return all(
+        len(w) <= 2 or w.isdigit() or w in _TAIL_OK_WORDS or w in descriptors for w in tail.split()
+    )
 
 
 def _last_match(text: str, skip: frozenset[str] = frozenset()) -> tuple[str, str, int] | None:
@@ -115,7 +140,7 @@ def _last_match(text: str, skip: frozenset[str] = frozenset()) -> tuple[str, str
         if gtype in skip:
             continue
         for m in rx.finditer(text):
-            if cat == _NF and gtype != "gift_card" and not _is_tail_ok(text[m.end() :]):
+            if cat == _NF and gtype != "gift_card" and not _is_tail_ok(text[m.end() :], gtype):
                 continue  # "Box Lakshmi necklace", "Bottle Green kundan": a modifier, not the head
                 # (gift cards are exempt: "Rakhi E-Gift Card - The Perfect Digital Gift" has a tagline)
             cand = (m.end(), m.end() - m.start(), gtype, cat)

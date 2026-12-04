@@ -28,7 +28,8 @@ LEXICON: tuple[tuple[str, str, str], ...] = (
         _NF,
         # "Zircon Box Set" (voylla) is a jewellery set sold in a box, not a box.
         # "Bridal Hamper Box B" is a hamper (accessory), so "hamper box" is not a box either.
-        r"(?<!hamper )box(?:es)?(?! sets?\b)|trousseau|storage|organi[sz]ers?|"
+        # "Packing Tray For Lehangas" (ishhaara): a tray is a container, never a garment noun.
+        r"(?<!hamper )box(?:es)?(?! sets?\b)|trousseau|storage|organi[sz]ers?|trays?|"
         r"(?:bridal|wedding|saree|sari|lehenga|jewell?ery|trousseau|storage) trunks?",
     ),
     (

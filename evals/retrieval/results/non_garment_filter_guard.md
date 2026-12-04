@@ -91,3 +91,33 @@ data/processed/unified/catalogue.parquet, no `category` column):
 * Recall: 24 of 24 titles in the non-garment corpus flagged (tests/test_non_garment_filter.py).
 * Cost: the retriever mask takes 1.3 to 2.6 s on the 112,425-row catalogue (measured: 1.26 s warm
   here, 2.4 s on the first run; verifier measured 2.6 s at snapshot load).
+
+## Amendment 3 (2026-12-01): box variants the head-noun rule missed
+
+Rules: docs/search-non-garment-filter.md, Amendment 3 (pre-registered in aeb2870 before the code).
+Measured with the old classifier (origin/master aafdc7b) and the new one over the same local
+catalogue (112,425 rows, read-only):
+
+| | flagged rows | distinct titles |
+|---|---|---|
+| master aafdc7b (#153) | 268 | 263 |
+| this change | 273 | 268 |
+
+Every old flag is kept (the new set is a superset). Exactly 5 titles are newly flagged, all
+ishhaara, all non-garments: "Lehenga Box Velvet Maroon" (lehenga, 14250), "Ishhaara Gift Box -
+Large" (200), "Ishhaara Gift Box - Small" (150), "Packing Tray For Lehangas" (1550),
+"Jewelry Organizer Case For Easy Travelling" (499).
+
+Offline guard (60 pools, 53 defined): mean nDCG@5 0.8340828 on 54fdd97, on the #153 filter and on
+this change; paired diff 0.0000 (CI [0.0000, 0.0000], n=53), 0 of 60 top-5s changed, cards 268 vs
+268. chip07 now drops all three box rows (3 of 122 chip pool items flagged, was 2). The 60 pools
+still flag 1 of 910 items (a gift card).
+
+Strict gold, local replication (filter on): 453 scored, 379 relevant, 0 unlabeled, P@5 0.8366 for
+both the #153 code and this change, so no new labels were needed (filter off: 453 / 378 / 0 /
+0.8344).
+
+Survey of the still-unflagged rows with container-word tokens (report only, not changed): phone
+cases and phone pouches (13 + 4 ishhaara rows), ishhaara gift items typed Fashion (flower bouquets,
+fridge magnets, rakhi gift combos, "Five Senses Gift"), "Customised Travel Kit", "Banarasi Bridal
+Kit", merchant-typed hampers (kept by design), "Rose box Gift".
