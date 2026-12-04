@@ -97,7 +97,7 @@ charges each run `11 + 2` queries (`RUN_QUERY_BUDGET`), and `DAILY_QUERY_CAP` eq
 
 | Item | Value | Status |
 |---|---|---|
-| Job | `asa-keepwarm-healthz`, `GET` every 4 minutes (360 invocations/day); target `/openapi.json` today, `/ping` after the steps in `docs/ops/api-docs-switch.md` | |
+| Job | `asa-keepwarm-healthz`, `GET` every 4 minutes (360 invocations/day); target `/ping` (repointed from `/openapi.json` on 2026-11-30 13:54Z, GG-approved; see `docs/ops/api-docs-switch.md`) | Confirmed: 8/8 pings returned 200 in the Cloud Run request logs |
 | Cost | about $0.10/month | Google's Cloud Scheduler pricing page: free allowance 3 jobs per billing account, then $0.10 per job per month. **UNCONFIRMED** here (not re-read in this change) |
 | Why it is billable | the billing account already has 4 jobs, so this one is above the free 3 | as stated by GG, not re-counted here |
 | Approval | GG-approved exception, 2026-11-21 | |

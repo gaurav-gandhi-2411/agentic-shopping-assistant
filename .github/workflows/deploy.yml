@@ -179,7 +179,8 @@ jobs:
       # --min-instances=0 is passed EXPLICITLY: the service template still carries minScale 1 from
       # the retired revision 00005, and a bare image deploy would inherit it (idle min-instance
       # billing, or always-on CPU). --cpu-boost enables startup CPU boost. cpu / memory / maxScale
-      # / env / secrets are deliberately NOT passed; the step after this one asserts they match
+      # / env / secrets are deliberately NOT passed (except DISABLE_API_DOCS=true, the one allowlisted
+      # env difference); the step after this one asserts they match
       # the previously serving revision rather than trusting inheritance.
       - name: Deploy no-traffic tagged revision
         id: deploy
@@ -193,6 +194,7 @@ jobs:
             --region "$REGION" --project "$GCP_PROJECT" \
             --no-traffic --tag "$TAG" \
             --min-instances=0 --cpu-boost \
+            --update-env-vars DISABLE_API_DOCS=true \
             --quiet
           gcloud run services describe "$SERVICE" --region "$REGION" --project "$GCP_PROJECT" --format=json > service-after.json
           NEW=$(jq -r --arg t "$TAG" '[.status.traffic[] | select(.tag == $t)][0].revisionName // empty' service-after.json)
@@ -206,22 +208,11 @@ jobs:
           NEW: ${{ steps.deploy.outputs.revision }}
         run: |
           gcloud run revisions describe "$NEW" --region "$REGION" --project "$GCP_PROJECT" --format=json > rev-new.json
-          view() {
-            jq -S '{
-              env: (.spec.containers[0].env | sort_by(.name)),
-              limits: .spec.containers[0].resources.limits,
-              concurrency: .spec.containerConcurrency,
-              timeout: .spec.timeoutSeconds,
-              serviceAccount: .spec.serviceAccountName,
-              maxScale: .metadata.annotations["autoscaling.knative.dev/maxScale"]
-            }' "$1"
-          }
-          view rev-prev.json > cfg-prev.json
-          view rev-new.json > cfg-new.json
-          if ! diff -u cfg-prev.json cfg-new.json; then
-            echo "::error::new revision differs from the serving revision in env/secrets/cpu/memory/maxScale/SA (diff above). No traffic was shifted."
-            exit 1
-          fi
+          # Parity logic lives in a tested script (tests/test_api_docs_switch.py): env/limits/
+          # concurrency/timeout/SA/maxScale must match the serving revision, with EXACTLY the env
+          # name DISABLE_API_DOCS excluded from the diff, and the new revision must carry it =true.
+          python3 scripts/ops/api_docs_switch.py parity rev-prev.json rev-new.json \
+            || { echo "::error::config parity / DISABLE_API_DOCS check failed (above). No traffic was shifted."; exit 1; }
           MIN=$(jq -r '.metadata.annotations["autoscaling.knative.dev/minScale"] // "0"' rev-new.json)
           [ "$MIN" = "0" ] || { echo "::error::new revision minScale=$MIN, expected 0"; exit 1; }
           BOOST=$(jq -r '.metadata.annotations["run.googleapis.com/startup-cpu-boost"] // "false"' rev-new.json)
@@ -236,6 +227,15 @@ jobs:
         run: |
           TAG_URL="${SERVICE_URL/https:\/\//https://${TAG}---}"
           python3 scripts/ops/deploy_smoke.py --base-url "$TAG_URL" --live-path "$LIVE_PATH"
+
+      # Public tag URL, no secrets: the docs routes must be gone before any traffic moves.
+      - name: Assert API docs hidden on tag URL
+        if: steps.fresh.outputs.stale == 'false'
+        env:
+          TAG: ${{ steps.target.outputs.tag }}
+        run: |
+          TAG_URL="${SERVICE_URL/https:\/\//https://${TAG}---}"
+          python3 scripts/ops/api_docs_switch.py routes --base-url "$TAG_URL"
 
       # A failed gate between deploy and the traffic shift leaves a c-<sha7> tag (and its URL) on a
       # revision that will never serve. Remove just the tag, best effort. This step sits BEFORE the
