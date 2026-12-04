@@ -27,7 +27,7 @@ import json
 import math
 import re
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import combinations
 from pathlib import Path
 from typing import Any
@@ -121,7 +121,7 @@ def krippendorff_alpha_nominal(units: list[list[str]]) -> float:
     ``units`` holds, per item, the labels the judges gave it (units with < 2 labels are ignored).
     Returns 1.0 when there is no variation at all (every label identical).
     """
-    o: Counter[tuple[str, str]] = Counter()
+    o: defaultdict[tuple[str, str], float] = defaultdict(float)
     for u in units:
         m = len(u)
         if m < 2:
@@ -129,7 +129,7 @@ def krippendorff_alpha_nominal(units: list[list[str]]) -> float:
         for i, j in combinations(range(m), 2):
             o[(u[i], u[j])] += 1.0 / (m - 1)
             o[(u[j], u[i])] += 1.0 / (m - 1)
-    n_c: Counter[str] = Counter()
+    n_c: defaultdict[str, float] = defaultdict(float)
     for (c, _k), v in o.items():
         n_c[c] += v
     n = sum(n_c.values())
@@ -206,7 +206,7 @@ def score(
     by_id = {str(s["id"]): s for s in sample}
     err_rows = []
     for i in errors_strict:
-        row = {"id": i, "consensus": cons[i], "votes": dict(zip(names, [judgments[nm].get(i) for nm in names], strict=True))}
+        row: dict[str, Any] = {"id": i, "consensus": cons[i], "votes": dict(zip(names, [judgments[nm].get(i) for nm in names], strict=True))}
         row.update({k: by_id[i].get(k) for k in ("store", "product_type", "title")})
         if key and i in key:
             row["classifier"] = {k: key[i].get(k) for k in ("fashion_class", "source", "reason")}
