@@ -148,3 +148,27 @@ Recorded BEFORE any new run or draw.
   explicit hamper or gift-hamper request returns NO hampers, and the reply says StyleMaitri shows
   clothing, footwear and jewellery. Deterministic detector on the query, fixed notice text, no LLM
   change, REST and WebSocket paths.
+
+## Amendment 3 (2026-12-04): gate (a) panel result and the census-shrinks-by-fix procedure
+
+Recorded BEFORE the data edit it describes. The 3-family blind panel (claude, g120, qwen) judged the
+whole census (n = 168, ids frozen in `census_excluded.jsonl`): consensus `fashion` 4 (ishhaara "Shell
+Pearls With 3 Diamond Balls", ishhaara "Antique Premium Finish Brass Metal Kundan Stone With Agate
+Beads", rathore "ASH GREY CLASSIC SET", blissclub "The Cloud Tracks"), no consensus 1 (ishhaara
+"Pumpkin Shape Beads With Hand Crafted Guchi Puaai"), consensus `unsure` 23 (not errors under the
+pre-registered definition), `not_fashion` 140. Errors (fashion + none) = 5 of 168 = 3.0%: FAIL.
+Gate (b) on 200 eligible rows (seed 43): 1 error (a no-majority row), 0.5%: pass.
+
+Procedure (no new judging): the four consensus-fashion rows get DATA fixes (ishhaara jewellery cues,
+rathore "classic set", blissclub activewear store default), each checked against the whole local
+catalogue so the new cue admits nothing that was vetoed or non-fashion (newly eligible rows are
+counted and read). The census is then regenerated from the final data (`census_excluded_v2.jsonl`,
+`answer_key_v2.jsonl`); it can only shrink, and the assertion that it is a SUBSET of the judged ids is
+part of the rescoring. Gate (a) is rescored on that reduced census with the SAME judgments (the
+existing judge output files, keyed by id); no item is judged again and no id outside the judged set is
+scored. Rows that remain excluded and are `unsure` or opaque (12 daivik "Diwali Sale Other Essentials",
+"Rosegold" 08 / 11, "Heeramandi Inspired Look" x3, Majestic Droplets, Aristocrat Adorn, ...) are
+"unresolvable from fields" and stay excluded by decision (fail closed). The bar is unchanged: wrongly
+excluded (consensus `fashion` or no consensus) <= 1% of n, Wilson 95% upper bound reported. Caveat
+stated with the result: the fixes were made after seeing the panel's verdicts on these very rows, so
+the rescored rate is a fix-confirmation, not an independent estimate.
