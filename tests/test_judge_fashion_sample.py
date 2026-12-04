@@ -137,6 +137,38 @@ class TestScore:
         assert row["classifier"]["reason"] == "no noun"
 
 
+class TestCensus:
+    """Amendment 2: gate (a) judges every newly excluded row; the tables are per store / type."""
+
+    def _census(self) -> list[dict]:
+        rows = [("chappers", "Fashion")] * 4 + [("voylla", "Others")] * 2 + [("ishhaara", "Fashion")] * 4
+        return [{"id": str(i), "store": s, "product_type": p, "title": f"t{i}"} for i, (s, p) in enumerate(rows)]
+
+    def test_per_store_and_per_type_breakdown_of_wrongly_excluded(self) -> None:
+        census = self._census()
+        # items 0 and 1 (chappers) are real fashion wrongly excluded; the rest are correct exclusions
+        votes = {str(i): ("fashion" if i < 2 else "not_fashion") for i in range(10)}
+        res = j.score("excluded", census, {"a": votes, "b": votes, "c": votes})
+        assert res["n"] == 10 and res["errors"] == 2
+        assert res["per_store"]["chappers"] == {"n": 4, "errors": 2, "error_rate": 0.5}
+        assert res["per_store"]["voylla"]["errors"] == 0
+        assert res["per_product_type"]["Fashion"]["n"] == 8
+        assert list(res["per_store"]) == ["chappers", "ishhaara", "voylla"]  # biggest first, then name
+        assert res["pass_point_estimate"] is False  # 20% > 1% bar
+        assert res["wilson95"]["upper"] > 0.2
+
+    def test_a_clean_census_passes_with_a_nonzero_wilson_upper_bound(self) -> None:
+        census = self._census()
+        votes = {str(i): "not_fashion" for i in range(10)}
+        res = j.score("excluded", census, {"a": votes, "b": votes, "c": votes})
+        assert res["errors"] == 0 and res["pass_point_estimate"] is True
+        assert 0 < res["wilson95"]["upper"] < 0.35
+
+    def test_census_prompts_omit_the_tags_field(self) -> None:
+        ((_ids, text),) = j.render_prompts(self._census()[:2])
+        assert '"tags"' not in text and '"title"' in text
+
+
 class TestIO:
     def test_load_judgments_tolerates_fences_arrays_and_aliases(self, tmp_path: Path) -> None:
         p = tmp_path / "a.txt"

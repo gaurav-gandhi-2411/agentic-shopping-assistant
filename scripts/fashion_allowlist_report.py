@@ -109,13 +109,17 @@ def store_table(res: pd.DataFrame) -> tuple[list[str], list[str]]:
 
 
 def write_samples(
-    res: pd.DataFrame, out_dir: Path, seed: int = SEED, suffix: str = ""
+    res: pd.DataFrame, out_dir: Path, seed: int = SEED, suffix: str = "", census: bool = False
 ) -> dict[str, int]:
     """Blind samples (no verdict fields) + one answer key, over public rows only.
 
     ``suffix`` (e.g. ``_s43``) names a re-draw: sample_<name>_200<suffix>.jsonl and
     answer_key<suffix>.jsonl. When the pool has fewer than SAMPLE_N rows ALL of them are written
     (the seed then only orders them), as docs/fashion-allowlist.md says.
+
+    ``census=True`` (Amendment 2): the excluded side is written WHOLE, in ascending id order, as
+    census_excluded.jsonl with only id / store / product_type / title; the eligible side stays a
+    seeded sample of SAMPLE_N.
     """
     if res["article_id"].duplicated().any():
         raise SystemExit("article_id is not unique: samples would be ambiguous")
@@ -128,10 +132,12 @@ def write_samples(
     sizes: dict[str, int] = {}
     for name, pool in pools.items():
         ids = sorted(pool["article_id"])
-        picked = random.Random(seed).sample(ids, min(SAMPLE_N, len(ids)))
+        is_census = census and name == "excluded"
+        picked = ids if is_census else random.Random(seed).sample(ids, min(SAMPLE_N, len(ids)))
         sizes[name] = len(picked)
         by_id = pool.set_index("article_id")
-        with (out_dir / f"sample_{name}_200{suffix}.jsonl").open("w", encoding="utf-8") as fh:
+        fname = "census_excluded.jsonl" if is_census else f"sample_{name}_200{suffix}.jsonl"
+        with (out_dir / fname).open("w", encoding="utf-8") as fh:
             for aid in picked:
                 r = by_id.loc[aid]
                 rec = {
@@ -139,8 +145,9 @@ def write_samples(
                     "store": r["store"],
                     "product_type": r["product_type"],
                     "title": r["title"],
-                    "tags": ""[:TAGS_MAX],
                 }
+                if not is_census:
+                    rec["tags"] = ""[:TAGS_MAX]
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 key_rows.append(
                     {
@@ -165,6 +172,7 @@ def main() -> int:
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--samples-dir", default=None)
     ap.add_argument("--seed", type=int, default=SEED, help="sample seed (re-draw: 43)")
+    ap.add_argument("--census", action="store_true", help="write ALL newly excluded rows (gate a)")
     ap.add_argument("--suffix", default="", help="sample file suffix for a re-draw, e.g. _s43")
     ap.add_argument("--md-out", default=None, help="one combined markdown report (committed)")
     args = ap.parse_args()
@@ -248,7 +256,9 @@ def main() -> int:
             for t in sorted(set(per_type[k]))[:25]:
                 fh.write(f"  {t}\n")
     if args.samples_dir:
-        summary["samples"] = write_samples(res, Path(args.samples_dir), args.seed, args.suffix)
+        summary["samples"] = write_samples(
+            res, Path(args.samples_dir), args.seed, args.suffix, args.census
+        )
         (out / "summary.json").write_text(json.dumps(summary, indent=1, ensure_ascii=False), "utf-8")
     print(json.dumps(summary, indent=1, ensure_ascii=False))
     return 0

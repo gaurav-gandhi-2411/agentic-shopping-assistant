@@ -172,7 +172,8 @@ def render_prompts(items: list[dict[str, Any]], batch: int = BATCH) -> list[tupl
         for it in chunk:
             lines.append(
                 json.dumps(
-                    {k: it.get(k, "") for k in ("id", "store", "product_type", "title", "tags")},
+                    # a census file carries no tags field: omit it rather than send an empty one
+                    {k: it[k] for k in ("id", "store", "product_type", "title", "tags") if k in it},
                     ensure_ascii=False,
                 )
             )
@@ -211,7 +212,24 @@ def score(
         if key and i in key:
             row["classifier"] = {k: key[i].get(k) for k in ("fashion_class", "source", "reason")}
         err_rows.append(row)
+    # Census view (Amendment 2): the same error definition broken out per store and per product_type,
+    # so "no store above 5%" and the per-type table come from the judged rows, not from a re-run.
+    err_set = set(errors)
+
+    def breakdown(field: str) -> dict[str, dict[str, Any]]:
+        tally: dict[str, list[int]] = {}
+        for i in ids:
+            row = tally.setdefault(str(by_id[i].get(field, "")), [0, 0])
+            row[0] += 1
+            row[1] += i in err_set
+        return {
+            k: {"n": v[0], "errors": v[1], "error_rate": v[1] / v[0]}
+            for k, v in sorted(tally.items(), key=lambda kv: (-kv[1][0], kv[0]))
+        }
+
     return {
+        "per_store": breakdown("store"),
+        "per_product_type": breakdown("product_type"),
         "kind": kind,
         "n": n,
         "judges": names,
