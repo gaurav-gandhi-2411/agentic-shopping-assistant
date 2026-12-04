@@ -322,7 +322,7 @@ class TestAmendment4Hardening:
         ("group", "title"),
         [
             ("buttons set", "TIMELESS ACHKAN BUTTONS SET"),
-            ("rakhi gift", "Rakhi Gift For Brother And Bhabhi"),
+            ("gift", "Rakhi Gift For Brother And Bhabhi"),
             ("rakhi chocolate", "Ferrero Rakhi Chocolate Gift Pack"),
             ("fridge magnet", "Kids Rakhi With Fridge Magnet"),
             ("magnet with", "Magnet With Rakhi Combo"),
@@ -363,6 +363,12 @@ class TestAmendment4Hardening:
         self, store: str, ptype: str, title: str
     ) -> None:
         assert not is_fashion_item(ptype, title, store=store), title
+
+    @pytest.mark.parametrize(
+        "word", ["kitchen", "towel", "thali", "pooja", "tea set", "water bottle", "yoga mat", "duffel"]
+    )
+    def test_each_store_default_block_word_alone_blocks_the_default(self, word: str) -> None:
+        assert not is_fashion_item("Fashion", f"{word.title()} Black", store="blissclub"), word
 
     def test_store_default_block_is_what_stops_unknown_nouns_not_the_veto_list(self) -> None:
         v = classify_fashion("Fashion", "Water Bottle Black", store="blissclub")

@@ -417,8 +417,8 @@ title_fallback:
   # Kept narrow on purpose: "envelope" alone is an envelope CLUTCH, "palki" alone is a ring design,
   # "magnet" alone is a magnetic-clasp bracelet, "bouquet" alone is a ring ("Flower Bouquet Golden
   # Ring"): each was read in the catalogue. "rakhi combo" is NOT a word: the two "Hairband And Rakhi
-  # Combo" rows contain a wearable hairband, so only "rakhi gift", "rakhi chocolate" and "gift" go.
-  title_veto_words: [phone case, back case, katar, buttons set, pearl buttons, kit, chithi palki, garland, garlands, envelopes, letters, applicator, gungroo stick, tealight, badge, showpiece, rose bouquet, fridge magnet, fridge magnets, magnet with, playing cards, sbox, gift, hamper, insoles, rakhi gift, rakhi chocolate, keychain, keychains, key chain]
+  # Combo" rows contain a wearable hairband, so only "rakhi chocolate" and "gift" (which already covers every "Rakhi Gift ..." row) go.
+  title_veto_words: [phone case, back case, katar, buttons set, pearl buttons, kit, chithi palki, garland, garlands, envelopes, letters, applicator, gungroo stick, tealight, badge, showpiece, rose bouquet, fridge magnet, fridge magnets, magnet with, playing cards, sbox, gift, hamper, insoles, rakhi chocolate, keychain, keychains, key chain]
   # Nouns that block the STORE DEFAULT only (Amendment 4: it is fail-closed). The default admits a
   # title no noun placed, so it must not admit a non-garment the lexicon has never heard of. Not in
   # title_veto_words because they are too common as colours or modifiers there ("Bottle Green").
