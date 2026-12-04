@@ -172,3 +172,45 @@ scored. Rows that remain excluded and are `unsure` or opaque (12 daivik "Diwali 
 excluded (consensus `fashion` or no consensus) <= 1% of n, Wilson 95% upper bound reported. Caveat
 stated with the result: the fixes were made after seeing the panel's verdicts on these very rows, so
 the rescored rate is a fix-confirmation, not an independent estimate.
+
+## Amendment 4 (2026-12-05, architect decision 2026-12-04): vetoes before the lexicon, fail-closed store defaults
+
+Recorded BEFORE any code or data change. An independent verifier of #157 found that the rules as
+built contradict Amendment 1 ("a non-fashion title head noun / veto word has already excluded the
+row by then"): for a generic or unknown product_type the lexicon head-noun check ran BEFORE the title
+veto words, so a lexicon hit ("achkan", "rakhi", "saree", "set", "case"-adjacent nouns) silently beat
+every veto word (about 21 non-fashion public rows eligible: rathore "<X> ACHKAN BUTTONS SET" x10,
+ishhaara "Rakhi Gift/Combo" and "Ferrero Rakhi Chocolate Gift Pack" x7, "Magnet With Rakhi",
+"Fridge Magnet", garlands x2, a phone case with hand sling, "Small Sized Keychain Katar", voylla
+"Lord Lakshmi Charan Paduka Showpiece"; adversarial "Silk Saree Gift Hamper" / "Silk Saree Gift Box"
+and ishhaara "Phone Case Pearl Set" via the store noun "set"). The store default also admitted any
+noun the lexicon does not know (blissclub "Water Bottle Black", "Yoga Mat Black"; globalrepublic
+"Tea Set", "Kitchen Towel Set"; daivik "Pooja Thali Set"; chappers "Rana Brown Insoles").
+
+Rules (what changes, nothing else):
+
+* Rule order for a GENERIC or UNKNOWN product_type, after the excluded-type and tag steps: (1) title
+  veto words, (2) lexicon head noun, (3) extra / store nouns, (4) store default. Vetoes now run before
+  the lexicon, so a lexicon hit can no longer beat a veto word.
+* The store default admits only a title that contains NO non-garment veto word and no lexicon
+  non-fashion noun, and applies only to a generic type (unchanged). New veto words (data, YAML) cover
+  the nouns above: achkan/buttons set where not a garment, rakhi gift / combo / chocolate, magnet,
+  garland, phone case incl. sling, keychain, showpiece, bottle, yoga mat, tea set, kitchen, towel,
+  thali, insoles, and similar; the final list is derived from the full-catalogue eligibility diff and
+  every row whose eligibility changes is read and listed in the PR.
+* A merchant type that maps to a bag, footwear or garment class is NOT overridden by the new veto
+  words; it is overridden only by the lexicon container / hamper / gift / case-type heads exactly as
+  before (the bag exemption for box / decor heads is unchanged). A bag-typed row with a hamper or
+  gift-card head stays excluded (test added).
+
+Gate (bar unchanged from Amendments 2 and 3): census of ALL public rows newly excluded versus the
+#157 classifier over the 89,407 public rows, judged blind by the 3-family panel (title, store,
+product_type; no verdict); wrongly excluded (consensus `fashion` or no majority, as in the scoring
+tool) <= 1% of n, no store losing more than 5%, Wilson 95% upper bound reported. Also: nDCG@5 paired
+difference (offline guard, n = 53) >= -0.03; strict-gold unlabeled <= 3; mask build time <= 1.7 s
+cold; per-call select_results p95 < 5 ms. No new gate-(b) redraw: eligibility can only shrink, the
+eligible pool changes by exactly the newly excluded set (the diff asserts newly INCLUDED = 0), so the
+seed-43 eligible sample of Amendment 2 remains a valid frame minus those rows.
+
+Amendment 3's stale Risks statement is corrected in the PR body (rathore "Ash Grey Classic Set" and
+blissclub "The Cloud Tracks" are eligible since Amendment 3; they are not hidden).
