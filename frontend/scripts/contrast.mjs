@@ -38,6 +38,20 @@ export const PAIRS = [
   ["ui", "input", "background", "input border"],
   ["ui", "ring", "background", "focus ring"],
   ["ui", "primary", "background", "primary graphic"],
+  // Design-review additions (PR #160): every surface a control or accent can sit on.
+  ["ui", "border", "muted", "border on bubble wash"],
+  ["ui", "border", "secondary", "border on secondary chrome"],
+  ["ui", "input", "card", "input border on card"],
+  ["ui", "ring", "card", "focus ring on card"],
+  ["ui", "ring", "muted", "focus ring on wash"],
+  ["ui", "gold-mark", "muted", "gold mark on wash"],
+  ["ui", "gold-mark", "gold-mark/15@background", "owned-card border on its own wash"],
+  ["text", "gold-text", "gold-mark/15@background", "Partner-look badge on cream"],
+  ["text", "gold-text", "gold-mark/15@card", "Partner-look badge on card"],
+  ["text", "gold-text", "gold-mark/10@card", "owned link hover wash"],
+  ["text", "destructive", "card", "error text on white card"],
+  ["text", "destructive", "muted", "error text on wash"],
+  ["text", "destructive", "destructive/10@background", "error text on embed notice"],
 ]
 
 /** "#RRGGBB" -> relative luminance (WCAG 2.x). */
@@ -56,6 +70,21 @@ export function ratio(fg, bg) {
 }
 
 /**
+ * Resolve a spec to hex. "token" -> its hex; "token/15@base" -> `token` at 15% alpha composited
+ * over `base` (how bg-gold-mark/15 or bg-destructive/10 actually render). Undeclared -> undefined.
+ */
+export function resolve(palette, spec) {
+  const m = /^([\w-]+)\/(\d+)@([\w-]+)$/.exec(spec)
+  if (!m) return palette[spec]
+  const [, top, pct, base] = m
+  if (!palette[top] || !palette[base]) return undefined
+  const a = Number(pct) / 100
+  const ch = (hex, i) => parseInt(hex.slice(i, i + 2), 16)
+  const mix = [1, 3, 5].map((i) => Math.round(ch(palette[top], i) * a + ch(palette[base], i) * (1 - a)))
+  return `#${mix.map((v) => v.toString(16).padStart(2, "0")).join("").toUpperCase()}`
+}
+
+/**
  * Evaluate PAIRS for each mode of `tokens` ({light, dark}). Returns one row per pair per mode:
  * {mode, kind, fg, bg, fgHex, bgHex, where, ratio, need, pass}. Throws if a pair names an
  * undeclared token (a typo must not silently pass).
@@ -64,8 +93,8 @@ export function evaluate(tokens, pairs = PAIRS) {
   const rows = []
   for (const mode of ["light", "dark"]) {
     for (const [kind, fg, bg, where] of pairs) {
-      const fgHex = tokens[mode][fg]
-      const bgHex = tokens[mode][bg]
+      const fgHex = resolve(tokens[mode], fg)
+      const bgHex = resolve(tokens[mode], bg)
       if (!fgHex || !bgHex) throw new Error(`undeclared token in pair ${fg} on ${bg} (${mode})`)
       const r = ratio(fgHex, bgHex)
       const need = NEED[kind]
