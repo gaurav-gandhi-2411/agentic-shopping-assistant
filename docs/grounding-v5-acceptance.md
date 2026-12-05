@@ -279,3 +279,27 @@ lines are in `docs/grounding-render-fixes-2026-12-05.md`. Two measured facts tha
 the protocol: the p03 sentence was dropped for the shopper's own size echo ("For an XL kurta"),
 not the budget echo; and the strip arm leaves delivery / shipping language alone (outside the
 registered scope), so `off-strip` can still carry a delivery claim that the checker reports.
+
+## AMENDMENT 6 (2026-12-05, architect decision; registered before the code that implements it): delivery and stock claims
+
+Decision, after the independent verifier showed `off-strip` leaving delivery claims in the text.
+Everything in AMENDMENT 5 stands (same 15 prompts, three arms `off` / `on-fixed` / `off-strip`, the
+same day split, one sample each plus the optional second samples) except as changed here.
+
+1. `off-strip` also removes delivery / shipping claims and stock-availability claims, in addition to
+   price, discount and size-availability claims. This supersedes the AMENDMENT 5 implementation note
+   that delivery language is left alone.
+2. The qualification rule of AMENDMENT 5 (rule 2) gets a third condition for EVERY candidate arm
+   (`on-fixed`, `off-strip`). A candidate QUALIFIES if and only if all three hold:
+   (a) 0 wrong-item prices (`price_wrong_item` = 0 in its final text on every sample);
+   (b) 0 delivery claims and 0 stock-availability claims in its final text on every sample, measured
+       by the same claim checker with the same rule version as the run (the report records the
+       checker commit SHA, and `scripts/grounding_live_analyze.py` prints it next to the count);
+   (c) for BOTH judge families (blind, randomised order, pairwise against `off`), candidate wins +
+       ties >= `off` wins.
+   Among qualifiers the simplest is shipped: `off-strip` before `on-fixed`. If neither qualifies,
+   neither ships and the defaults stay as they are on the branch.
+3. `off` is the reference arm. It is NOT required to meet (a) or (b); it is only the comparator.
+4. The rule version is the checker as committed at the run: the SHA of the checker used is stated
+   in the live report and in `docs/grounding-live-eval-*.md`, so a later checker change cannot
+   silently re-score an earlier run.
