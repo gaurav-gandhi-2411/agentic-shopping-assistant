@@ -12,6 +12,7 @@
 
 import { ImageResponse } from "next/og"
 import brandTokens from "@/lib/brand-tokens.json"
+import { loadFrauncesOgFonts } from "@/lib/ogBrandFonts"
 import type { SharedLook } from "@/lib/api/types"
 
 export const runtime = "edge"
@@ -107,14 +108,17 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
   const heroName = heroItem?.prod_name ?? heroItem?.display_name ?? null
 
   const ogFontFaces = await loadOgFonts()
-  const fonts = ogFontFaces.length
-    ? ogFontFaces.map((f) => ({
-        name: "Noto Sans",
-        data: f.data,
-        style: "normal" as const,
-        weight: f.weight,
-      }))
-    : undefined
+  // Fraunces (self-hosted, no network) for the wordmark/tagline; Noto Sans stays for product
+  // names and the rupee sign, which Fraunces Basic Latin does not cover.
+  const fonts = [
+    ...(await loadFrauncesOgFonts()),
+    ...ogFontFaces.map((f) => ({
+      name: "Noto Sans",
+      data: f.data,
+      style: "normal" as const,
+      weight: f.weight,
+    })),
+  ]
   const fontFamily = ogFontFaces.length ? "Noto Sans" : "sans-serif"
 
   // Generic fallback — no look, or a look with no items/image to show. Keeps
@@ -144,7 +148,8 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
               display: "flex",
               marginTop: 32,
               fontSize: 64,
-              fontWeight: 700,
+              fontFamily: "Fraunces",
+              fontWeight: 600,
               color: T.foreground,
               letterSpacing: "-0.02em",
             }}
@@ -158,7 +163,7 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
               {itemCount > 0 ? ` · ${itemCount} item${itemCount === 1 ? "" : "s"}` : ""}
             </div>
           ) : (
-            <div style={{ display: "flex", marginTop: 20, fontSize: 32, color: T["muted-foreground"] }}>
+            <div style={{ display: "flex", marginTop: 20, fontSize: 32, fontFamily: "Fraunces", fontWeight: 400, color: T["muted-foreground"] }}>
               Your AI stylist for fashion discovery
             </div>
           )}
@@ -211,7 +216,8 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
                 display: "flex",
                 marginLeft: 16,
                 fontSize: 34,
-                fontWeight: 700,
+                fontFamily: "Fraunces",
+                fontWeight: 600,
                 color: T.foreground,
                 letterSpacing: "-0.02em",
               }}
