@@ -62,7 +62,7 @@ and 24/25/31/38 no longer count as open.
 | 22 **R2** | Tech stack LLM | README:175 | "Groq llama-3.1-8b-instant" | "Groq; model set in config.yaml (currently openai/gpt-oss-20b, as of 2026-12-01), with fallback models" | same | CONTRADICTED | edited, wording per decision 8 |
 | 23 **R2** | Streamlit page LLM | spaces/README.md:25 | "Groq (Llama 3.1 8B)" | "Groq (model set in the API's config.yaml, currently openai/gpt-oss-20b, as of 2026-12-01)" | same | CONTRADICTED | edited, wording per decision 8 |
 | 24 **R2** | Test count | README:190 | "106 passed, ~50 skipped, 0 errors" | "The full test suite runs in CI on every PR." (no number) | was `reports/soldout_filter_fix_2026-07-12.txt:33` @ db4a6ed (1,325 passed); number removed per GG decision 2 | STALE | number removed |
-| 25 **R2** | Eval claim | README:196 | "Eval suite (57 queries)" | "nDCG@5 0.890 (production reranker) vs 0.864 (eval-C variant), diff +0.026, CI [-0.007, +0.076]; 53 queries, 49 with defined nDCG@5; LLM-consensus labels (three model families), not human ground truth; 2026-11-26" | `reports/rerank_gate_2026-11-26/gate_live.md:3-4,9` @ 62d77bb (tracked); judges `scripts/rerank_gate.py:75` (gpt-oss-120b, qwen3.8-27b, claude) | CONTRADICTED | replaced (R1: 32/31 baseline; R2: reranker gate). ordinal alpha 0.866 (nominal 0.700) now cited with definition and link, see Unverified |
+| 25 **R2** | Eval claim | README:196 | "Eval suite (57 queries)" | "nDCG@5 0.890 (production reranker) vs 0.864 (eval-C variant), diff +0.026, CI [-0.007, +0.076]; 53 queries, 49 with defined nDCG@5; LLM-consensus labels (three model families), not human ground truth; 2026-11-26" | `reports/rerank_gate_2026-11-26/gate_live.md:3-4,9` @ 62d77bb (tracked); judges `scripts/rerank_gate.py:75` (gpt-oss-120b, qwen3.8-27b, claude) | CONTRADICTED | replaced (R1: 32/31 baseline; R2: reranker gate; R3: the "32 queries, 31/32 (April 2026)" reference-harness sentence removed from the README). ordinal alpha 0.866 (nominal 0.700) now cited with definition and link, see Unverified |
 | 26 | Initial JS 269.5 KB | README:212 | as quoted | unchanged | `reports/performance-baseline-2026-07-12.md:22` @ b7bb2c2 | SUPPORTED | none (single cold load) |
 | 27 | LCP 812 ms | README:213 | as quoted | unchanged | same:11 | SUPPORTED | none (single run) |
 | 28 | TBT 2.5 ms | README:214 | as quoted | unchanged | same:12 | SUPPORTED | none (single run) |
@@ -72,7 +72,7 @@ and 24/25/31/38 no longer count as open.
 | 32 **R2** | Cloud Run project | README:6 | "project `iconic-reactor-496423-m4`" | "project `stylemaitri-prod-260813`" | `gcloud run services list` 2026-12-01 (project stylemaitri-prod-260813, service asa-stylist-api, revision 00060-gif 100 %); `DEPLOY.md:1252` (iconic-reactor retired) | CONTRADICTED | fixed (found while verifying the served index; not on GG's list) |
 | 33 **R2** | Intent accuracy 93.8% (n=211) | .portfolio/metrics.json:9 | "Intent-parsing accuracy 93.8% (n=211)" | entry removed | was `reports/final_scorecard_2026-07-12.txt:109` @ db4a6ed (rule-based parser, own fixtures; NOT the DistilBERT router) | SUPPORTED (as a parse exact-match only) | removed per GG decision 4. Consumer: gg-portfolio `scripts/refresh-metrics.mjs` logs the missing id as "no longer present ... needs a human look" and keeps the site value, so nothing breaks, but gg-portfolio still shows 93.8% (`content/products.ts`, `content/case-studies/style-maitri.ts`, `content/resume-metrics.json`, `content/metrics.json`, `content/provenance.md`) until edited there |
 | 34 **R2** | Catalogue size | .portfolio/metrics.json:17 | "~52K items across 8 stores" | "88,947 searchable items across 38 indexed stores", measured_at 2026-12-05, source `reports/served_index_2026-12-05.md:8` @ b9c3dc9 (log `nonfashion_index_scan`: 89,407 indexed minus 460 excluded by the allowlist) | served index 2026-12-01 (live `/readyz` items_served 89,407) | STALE | updated; moves forward in time so the refresher's regression guard accepts it |
-| 35 **R2** | Cold-start wording | frontend/lib/copy.ts:41,52 (now 39-43, 52+) | "This can take about a minute." | "The first request after a long idle period can take up to ~90 s." (slowStart.message) | STATE.md:279 (untracked local file): Nov 2026 warm-up A/B, n=5 vs 5 true cold starts, real cold start 59-94 s | UNSUPPORTED | changed (GG-reviewed copy, decision 7); tests and e2e updated. Busy notice "try again in about a minute" (line 52) is a retry hint, not a cold-start claim, left unchanged |
+| 35 **R2** | Cold-start wording | frontend/lib/copy.ts:41,52 (now 39-43, 52+) | "This can take about a minute." | "The first request after a long idle period can take up to about a minute." (slowStart.message) | PR #140 cold-start A/B (Dec 2026, comment 7422437756): current ONNX image first request to answer 45.8-51.8 s, n=5 true cold starts (torch image 63.2-84.5 s; earlier Nov 2026 A/B 59-94 s) | UNSUPPORTED | changed (GG-reviewed copy, decision 7); tests and e2e updated. Busy notice "try again in about a minute" (line 52) is a retry hint, not a cold-start claim, left unchanged |
 | 36 | Taglines, "No sign-in needed", chips | frontend/lib/copy.ts:10-36 | no numbers | unchanged | code behaviour; copy.ts header forbids counts/claims | SUPPORTED | none |
 | 37 | Site/OG description | frontend/app/layout.tsx:25-36, opengraph-image.tsx:13 | qualitative | unchanged | no figures | SUPPORTED | none |
 | 38 **R2** | "42% off", "52% off", "Free shipping over ₹999", "loads instantly" | frontend/app/pdp-demo/**:50,71,90,109,318, page.tsx:103 | mock figures with no label | visible note under the price block: "Demo data: prices, discounts and shipping offers are illustrative."; index page "loads instantly" replaced by "Prices and discounts on the demo pages are illustrative demo data." | mock merchant page, publicly reachable (`publicPaths.ts:22`); real cold start 59-94 s contradicts "instantly" | UNSUPPORTED | labelled (GG decision 6); "loads instantly" removed |
@@ -83,16 +83,18 @@ and 24/25/31/38 no longer count as open.
 
 ## Proposed repo description (NOT applied)
 
-> Conversational fashion search for Indian D2C: FAISS+BM25 + LLM rerank (nDCG@5 0.890, LLM-consensus labels), 88,947 items, 38 stores
+> AI stylist for Indian occasion wear: budget-aware outfits and search across ~89K items from 38 Indian D2C stores
 
-131 characters (limit 140; counted with `len()`). Facts and sources:
+112 characters (limit 140; counted with `len()`). Replaces the earlier draft, which carried nDCG@5 and
+"LLM-consensus labels" (architect decision 2026-12-05). Facts and sources:
 
-- 88,947 searchable items, 38 indexed stores: `reports/served_index_2026-12-05.md` @ b9c3dc9 (89,407 indexed minus 460 excluded; live
-  `/readyz` `items_served` 89,407).
-- nDCG@5 0.890, LLM-consensus labels: `reports/rerank_gate_2026-11-26/gate_live.md` @ 62d77bb (production
-  reranker vs eval C 0.864, n=49 of 53 queries, 2026-11-26).
-- FAISS+BM25: `src/retrieval/hybrid_search.py:627` (row 1). "LLM rerank": the gate's production `rerank()` is
-  LLM-based (gate_live.md reports tokens/turn and latency per query).
+- "~89K items": 88,947 searchable (89,407 indexed minus 460 excluded), `reports/served_index_2026-12-05.md` @ b9c3dc9
+  (log `nonfashion_index_scan`, revision 00095-gap). "38 stores": 38 indexed stores (`reports/served_index_2026-12-01.md:79`;
+  per-store eligible counts not measured).
+- No eval figure is in the description, so there is nothing to keep in sync with `reports/rerank_gate_2026-11-26/`.
+- "AI stylist for Indian occasion wear: budget-aware outfits and search" is a product description, not a measured
+  claim: occasion and budget handling are in the code (`src/agents/`, wedding/occasion chips and budget parsing)
+  but no metric backs "budget-aware"; the architect/GG approve the wording.
 
 Not applied: GG applies it in GitHub Settings. The topics list is also still to check.
 

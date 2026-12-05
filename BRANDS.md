@@ -13,7 +13,7 @@ Sales reference sheet — one row per demoable brand, ready to use in prospect m
 | **Fashor** | `fashor` | fashor.com live | 2,343 | Women | ₹499 – ₹7,399 | Kurta Sets, Dresses | "Ethnic kurta sets for wedding" |
 | **Virgio** | `virgio` | virgio.com live | 1,615 | Women | ₹359 – ₹4,999 | Dresses, Tops, Shirts | "Sustainable linen dresses" |
 
-Live product (2026-12-05): 88,947 searchable items (89,407 indexed, 460 excluded as non-fashion) from 38 indexed stores; per-store counts below are the 2026-12-01 served index (`reports/served_index_2026-12-05.md`). Item counts and price ranges for the four
+Live product (2026-12-05): 88,947 searchable items (89,407 indexed, 460 excluded as non-fashion) from 38 indexed stores; per-store counts above are the 2026-12-01 served index (`reports/served_index_2026-12-05.md`). Item counts and price ranges for the four
 Shopify rows are from the served index, filtered to public stores (`reports/served_index_2026-12-01.md`;
 the served index is the legacy flat layout, so there is no build manifest or build id). The live
 index carries more stores than this sheet lists.

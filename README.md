@@ -211,8 +211,7 @@ Agreement among the three judges on the 961 stage-2 retrieval-eval items: Krippe
 alpha on the same data is 0.700. Definition and reproduction:
 [`docs/evals/stage2-labelling.md`](docs/evals/stage2-labelling.md).
 
-**Reference eval harness:** the committed baseline is 32 queries, 31/32 pass (April 2026, Groq;
-`reports/eval_baseline_groq.md`). Later quality gates live in `scripts/eval_gate.py` (see
+**Reference eval harness:** quality gates live in `scripts/eval_gate.py` (see
 `reports/final_scorecard_2026-07-12.txt`). Run the harness with:
 
 ```bash
