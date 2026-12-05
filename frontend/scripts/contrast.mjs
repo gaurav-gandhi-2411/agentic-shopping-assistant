@@ -49,6 +49,9 @@ export const PAIRS = [
   ["text", "gold-text", "gold-mark/15@background", "Partner-look badge on cream"],
   ["text", "gold-text", "gold-mark/15@card", "Partner-look badge on card"],
   ["text", "gold-text", "gold-mark/10@card", "owned link hover wash"],
+  // Slot label chip (bg-background/90) now sits on the photo itself: worst case is a near-black
+  // photo under the 90% wash (ink stands in for black).
+  ["text", "foreground", "background/90@foreground", "slot label chip over a dark photo"],
   ["text", "destructive", "card", "error text on white card"],
   ["text", "destructive", "muted", "error text on wash"],
   ["text", "destructive", "destructive/10@background", "error text on embed notice"],

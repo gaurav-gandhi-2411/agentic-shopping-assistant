@@ -49,6 +49,10 @@ const fill = (p, v) => p.replace(/\{(\w+)\}/g, (_, k) => v[k])
 const MARK = fill(LOOP, { r: "14.50", a: "6.60", b: "4.30", c: "7.30", d: "3.00" })
 const FAV = fill(LOOP, { r: "16.00", a: "6.80", b: "4.60", c: "7.40", d: "4.00" })
 
+// 16 px tab-size variant: ~30% thinner stroke (5.4 -> 3.8) and larger loops so the four small
+// centre holes stay open at 16 px (the 5.4 stroke closes them into a blob).
+const FAV16 = fill(LOOP, { r: "17.50", a: "7.60", b: "5.00", c: "8.40", d: "4.40" })
+
 function svg({ size = 48, label, bg, bgRadius = 10, stroke, width, d }) {
   const half = size / 2
   const rect = bg
@@ -75,6 +79,13 @@ export function renderAll(tokens) {
       stroke: L["gold-mark"],
       width: "5.4",
       d: FAV,
+    }),
+    "public/brand/favicon-16.svg": svg({
+      label: "Style Maitri favicon mark, 16 px variant",
+      bg: L.background,
+      stroke: L["gold-mark"],
+      width: "3.8",
+      d: FAV16,
     }),
     "public/brand/favicon-tile.svg": svg({
       label: "Style Maitri favicon mark on cream tile",

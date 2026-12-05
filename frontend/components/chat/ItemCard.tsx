@@ -34,7 +34,7 @@ export function ItemCard({ item, onSend }: Props) {
 
   return (
     <div
-      className="rounded-lg border bg-card overflow-hidden flex flex-col transition-shadow hover:shadow-md"
+      className="w-full rounded-lg border bg-card overflow-hidden flex flex-col transition-shadow hover:shadow-md"
       data-gender={item.gender}
     >
       {/* Image — the hero. Tall editorial aspect ratio, subtly rounded top
