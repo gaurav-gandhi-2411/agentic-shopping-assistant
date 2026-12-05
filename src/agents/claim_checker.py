@@ -441,7 +441,7 @@ def _sentences(text: str) -> list[tuple[int, int]]:
     spans: list[tuple[int, int]] = []
     start = 0
     for m in re.finditer(r"[.!?]+(?=\s+[A-Z\"“*_(\[])|\n+", text):
-        if text[: m.start()].rstrip().lower().endswith(("rs", "no", "approx")):
+        if re.search(r"(?:^|[^a-z])(?:rs|no|approx)$", text[: m.start()].rstrip().lower()):  # whole word only: "dollars." ends a sentence
             continue
         spans.append((start, m.end()))
         start = m.end()

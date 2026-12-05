@@ -414,7 +414,7 @@ def test_a_sentence_just_under_the_cap_streams_normally() -> None:
         ("Nice dress at ₹ ", "Nice dress at"),  # currency symbol
         ("Nice dress at $ ", "Nice dress at"),
         ("The skirt is two thousand ", "The skirt is"),  # number word
-        ("The skirt is a hundred ", "The skirt is a"),
+        ("The skirt is a hundred ", "The skirt is"),  # round 3: "is a hundred" is itself a price claim
         ("Quick note: ½ ", "Quick note:"),  # fraction character
         ("Quick note: Buy ", "Quick note:"),  # buy
         ("Sixty per cent ", ""),  # the number word is the trigger itself
