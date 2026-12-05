@@ -58,6 +58,14 @@ describe("brand tokens: WCAG AA", () => {
   })
 })
 
+describe("favicon 16 px variant", () => {
+  it("uses a stroke at least 25% thinner than the 32 px / any-size icon", () => {
+    const stroke = (f: string): number =>
+      Number(/stroke-width="([\d.]+)"/.exec(readFileSync(path.join(ROOT, f), "utf8"))![1])
+    expect(stroke("public/brand/favicon-16.svg")).toBeLessThanOrEqual(stroke("app/icon.svg") * 0.75)
+  })
+})
+
 describe("brand tokens: single source", () => {
   it("generated CSS and SVG assets are up to date (npm run gen:brand)", () => {
     execFileSync(process.execPath, [path.join(ROOT, "scripts/brand-gen.mjs"), "--check"], {

@@ -37,6 +37,14 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://stylemaitri.vercel.app"),
   title: "Style Maitri",
   description: "Style Maitri — your AI stylist for fashion discovery.",
+  // metadata.icons replaces the file-convention link, so both are listed: the dedicated 16 px
+  // thinner-stroke variant (scripts/brand-gen.mjs) and app/icon.svg (32 px / any size, unchanged).
+  icons: {
+    icon: [
+      { url: "/brand/favicon-16.svg", sizes: "16x16", type: "image/svg+xml" },
+      { url: "/icon.svg", sizes: "any", type: "image/svg+xml" },
+    ],
+  },
   openGraph: {
     siteName: "Style Maitri",
     title: "Style Maitri",
