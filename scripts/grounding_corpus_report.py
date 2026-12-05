@@ -54,7 +54,11 @@ def _stream_mode_stats(hold_sentences: bool) -> dict[str, Any]:
         if (
             [b for b in c["bad_spans"] if b in g.text]
             or check(g.text, items, user_text=c["user_text"])
-            or [k for k in c["must_keep"] if k not in g.text]
+            or [
+                k
+                for k in c["must_keep" if hold_sentences else "must_keep_plain"]
+                if k not in g.text
+            ]
         ):
             survivors.append(c["id"])
         if g.fragments:
@@ -62,7 +66,11 @@ def _stream_mode_stats(hold_sentences: bool) -> dict[str, Any]:
         batch = ground_reply(c["reply"], items, user_text=c["user_text"]).text
         if hold_sentences and g.text.split() != batch.split():
             mismatch.append(c["id"])
-    changed = [c["id"] for c in corpus.clean() if run(c).text != c["expected"]]
+    changed = [
+        c["id"]
+        for c in corpus.clean()
+        if run(c).text != c["expected" if hold_sentences else "expected_plain"]
+    ]
     times: list[float] = []
     for _ in range(3):
         for c in corpus.adversarial() + corpus.clean():

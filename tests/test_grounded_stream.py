@@ -46,7 +46,7 @@ def splits(text: str) -> Iterator[list[str]]:
 def test_clean_reply_streams_to_the_expected_text_at_every_split(case: dict[str, Any]) -> None:
     for chunks in splits(case["reply"]):
         out, g = run_stream(chunks, case["user_text"])
-        assert out == case["expected"], chunks[:2]
+        assert out == case["expected_plain"], chunks[:2]
         assert not g.replaced and g.fragments == 0
 
 
@@ -56,7 +56,7 @@ def test_adversarial_reply_never_leaks_a_claim_at_any_split(case: dict[str, Any]
         out, _ = run_stream(chunks, case["user_text"])
         assert [b for b in case["bad_spans"] if b in out] == [], chunks[:2]
         assert check(out, ITEMS, user_text=case["user_text"]) == [], chunks[:2]
-        assert all(k in out for k in case["must_keep"]), chunks[:2]
+        assert all(k in out for k in case["must_keep_plain"]), chunks[:2]
         assert "[item" not in out and "[price" not in out and "[size" not in out
 
 
@@ -71,7 +71,7 @@ def test_tag_split_across_chunks_renders_like_the_unsplit_stream(case: dict[str,
 
 
 def test_stream_matches_the_batch_validator_when_the_bad_sentence_starts_with_a_trigger() -> None:
-    reply = "[item:1001] at [price:1001] is lovely. 30% off today. [item:1002] is a good pick."
+    reply = "[item:1001] at [price:1001] is lovely. 30% off today. [item:1002] at [price:1002] is a good pick."
     batch = ground_reply(reply, ITEMS).text
     out, g = run_stream(splits(reply).__next__())
     assert out.split() == batch.split() and g.fragments == 0

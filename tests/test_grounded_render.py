@@ -96,12 +96,12 @@ def test_item_and_price_tokens_render_from_the_record() -> None:
 
 
 def test_token_matching_is_case_and_space_tolerant() -> None:
-    assert ground_reply("[ ITEM : 1002 ] is nice.", ITEMS).text == "Gloss Wrap Skirt is nice."
+    assert ground_reply("[ ITEM : 1002 ] is nice.", ITEMS).text == "Gloss Wrap Skirt (₹1,299) is nice."
 
 
 def test_unknown_id_drops_only_that_sentence() -> None:
     r = ground_reply("[item:9999] is lovely. [item:1002] is a good pick.", ITEMS)
-    assert r.text == "Gloss Wrap Skirt is a good pick."
+    assert r.text == "Gloss Wrap Skirt (₹1,299) is a good pick."
     assert "unknown_id:9999" in r.flags
 
 
@@ -127,16 +127,16 @@ def test_price_token_for_item_without_price_drops_the_sentence() -> None:
 def test_unattributed_claim_is_judged_against_the_previous_named_item() -> None:
     # item 1005 backs "in stock"; the follow-up "It is in stock." refers to item 1001 (no data)
     r = ground_reply("[item:1001] suits a daytime event. It is in stock.", ITEMS)
-    assert r.text == "Riviera Cotton Sundress suits a daytime event."
+    assert r.text == "Riviera Cotton Sundress (₹2,999) suits a daytime event."
     assert "unattributed_claim:stock" in r.flags
     ok = ground_reply("[item:1005] suits a daytime event. It is in stock.", ITEMS)
-    assert ok.text == "Linen Co-ord Set suits a daytime event. It is in stock."
+    assert ok.text == "Linen Co-ord Set (₹3,499) suits a daytime event. It is in stock."
 
 
 def test_unattributed_non_price_claim_must_hold_for_every_shown_item() -> None:
     # nobody is named and the sentence precedes any named one: only item 1005 backs "in stock"
     r = ground_reply("Everything here is in stock. [item:1005] is a polished set.", ITEMS)
-    assert r.text == "Linen Co-ord Set is a polished set."
+    assert r.text == "Linen Co-ord Set (₹3,499) is a polished set."
     only = ground_reply("Everything here is in stock.", [ITEMS[4]])
     assert only.text == "Everything here is in stock."
 
@@ -362,7 +362,7 @@ def _ws_turn(llm: _LLM) -> tuple[list[str], str]:
 def test_ws_default_stream_is_rendered_and_a_trigger_first_sentence_is_dropped() -> None:
     llm = _LLM("", chunks=["Love [item:1] ", "at [price:1]. ", "Half price today."])
     frames, final = _ws_turn(llm)
-    assert final.strip() == "Love Test Jacket (Blue) at ₹1,999."
+    assert final.strip() == "Love Test Jacket at ₹1,999."
     assert "".join(frames) == final and "Half price" not in final
 
 
@@ -371,7 +371,7 @@ def test_ws_token_mode_streams_word_by_word(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("GROUNDED_STREAM_MODE", "token")
     llm = _LLM("", chunks=["Love [item:1] ", "at [price:1]. ", "Half price today."])
     frames, final = _ws_turn(llm)
-    assert final.strip() == "Love Test Jacket (Blue) at ₹1,999."
+    assert final.strip() == "Love Test Jacket at ₹1,999."
     assert "".join(frames) == final and "Half price" not in final and len(frames) > 1
     frames2, final2 = _ws_turn(_LLM("", chunks=["Lovely ", "jacket."]))
     assert frames2 == ["Lovely", " jacket."] and final2 == "Lovely jacket."
@@ -443,10 +443,10 @@ def test_ws_sentence_mode_never_leaves_a_lead_in_fragment(monkeypatch: pytest.Mo
     chunks = ["Love [item:1] ", "at [price:1]. ", "It is in stock."]
     monkeypatch.setenv("GROUNDED_STREAM_MODE", "token")
     _, token_mode = _ws_turn(_LLM("", chunks=chunks))
-    assert token_mode.startswith("Love Test Jacket (Blue) at ₹1,999. It is")  # lead-in residual
+    assert token_mode.startswith("Love Test Jacket at ₹1,999. It is")  # lead-in residual
     monkeypatch.delenv("GROUNDED_STREAM_MODE")  # the default is sentence mode
     frames, final = _ws_turn(_LLM("", chunks=chunks))
-    assert final == "Love Test Jacket (Blue) at ₹1,999."
+    assert final == "Love Test Jacket at ₹1,999."
     assert "".join(frames) == final
 
 
@@ -542,7 +542,7 @@ class _EmptyStreamRetryLLM(_LLM):
 def test_ws_empty_stream_retry_text_is_rendered_and_stripped() -> None:
     llm = _EmptyStreamRetryLLM("Love [item:1] at [price:1]. It is 40% off.")
     frames, final = _ws_turn(llm)
-    assert final == "Love Test Jacket (Blue) at ₹1,999."
+    assert final == "Love Test Jacket at ₹1,999."
     assert "".join(frames) == final
 
 

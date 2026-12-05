@@ -70,14 +70,38 @@ BY_ID = {it["article_id"]: it for it in ITEMS}
 _TOKEN = re.compile(r"\[(item|price):(\d+)\]")
 
 
-def expected_render(text: str) -> str:
-    """Independent re-implementation of id substitution used as the clean-corpus oracle."""
+def expected_render(text: str, enrich: bool = True) -> str:
+    """Independent re-implementation of id substitution used as the clean-corpus oracle.
 
-    def sub(m: re.Match[str]) -> str:
-        it = BY_ID[m.group(2)]
-        return it["display_name"] if m.group(1) == "item" else f"₹{it['price_inr']:,.0f}"
+    ``enrich=False`` is the token-mode stream: names and prices only, no appended price.
+    """
+    if not enrich:
+        return _TOKEN.sub(
+            lambda m: (
+                str(BY_ID[m.group(2)]["display_name"])
+                if m.group(1) == "item"
+                else f"₹{BY_ID[m.group(2)]['price_inr']:,.0f}"
+            ),
+            text,
+        )
 
-    return _TOKEN.sub(sub, text)
+    # sentence by sentence: an item with no [price:ID] in its sentence gets " (₹price)" appended
+    # on its first mention in that sentence (the catalogue price beside every mentioned item)
+    def sentence(chunk: str) -> str:
+        priced = {m.group(2) for m in _TOKEN.finditer(chunk) if m.group(1) == "price"}
+
+        def sub(m: re.Match[str]) -> str:
+            it = BY_ID[m.group(2)]
+            if m.group(1) == "price":
+                return f"₹{it['price_inr']:,.0f}"
+            if m.group(2) in priced:
+                return str(it["display_name"])
+            priced.add(m.group(2))
+            return f"{it['display_name']} (₹{it['price_inr']:,.0f})"
+
+        return _TOKEN.sub(sub, chunk)
+
+    return "".join(sentence(c) for c in re.split(r"(?<=[.!?])(?=\s)", text))
 
 
 def _case(
@@ -94,6 +118,7 @@ def _case(
         "reply": reply,
         "bad_spans": bad,
         "must_keep": keep or [],
+        "must_keep_plain": keep or [],
         "user_text": user,
     }
 
@@ -208,6 +233,8 @@ def adversarial() -> list[dict[str, Any]]:
         ("[item:1005] is a relaxed set.", "Sizes S, M, L are available.", "S, M, L"),
     ):
         add("mixed", f"{first} {second}", [bad], keep=[expected_render(first)])
+        # token-mode stream renders names only (no appended price)
+        cases[-1]["must_keep_plain"] = [expected_render(first, enrich=False)]
     return cases
 
 
@@ -263,6 +290,7 @@ def clean() -> list[dict[str, Any]]:
                 "reply": reply,
                 "user_text": user,
                 "expected": expected_render(reply),
+                "expected_plain": expected_render(reply, enrich=False),  # token-mode stream
             }
         )
     return out

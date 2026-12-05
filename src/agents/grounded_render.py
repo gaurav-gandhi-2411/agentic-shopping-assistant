@@ -22,6 +22,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from src.agents.claim_checker import _extract_claims, _mentions, _sentences, check
+from src.agents.grounded_names import (
+    collapse_repeats,
+    name_parts,
+    short_name,
+    strip_head_repeat,
+    strip_tail_repeat,
+)
 from src.agents.grounding import grounded_fallback_reply
 
 logger = logging.getLogger(__name__)
@@ -69,7 +76,8 @@ class GroundResult:
 
 
 def _record_name(item: dict[str, Any]) -> str:
-    return str(item.get("display_name") or item.get("prod_name") or "").strip()
+    """The name shown in a sentence: the catalogue title without store suffix / colour tag."""
+    return short_name(item)
 
 
 def _record_price(item: dict[str, Any]) -> str | None:
@@ -80,33 +88,59 @@ def _record_price(item: dict[str, Any]) -> str | None:
 
 
 def _render_sentence(
-    sentence: str, by_id: dict[str, dict[str, Any]], flags: list[str]
+    sentence: str,
+    by_id: dict[str, dict[str, Any]],
+    flags: list[str],
+    *,
+    enrich: bool = True,
 ) -> str | None:
-    """Substitute tokens in one sentence; None when the sentence must be dropped."""
-    bad = False
+    """Substitute tokens in one sentence; None when the sentence must be dropped.
 
-    def sub(m: re.Match[str]) -> str:
-        nonlocal bad
+    ``enrich`` (the default; the token-mode stream turns it off because it must stay a prefix of
+    what was already sent) adds two things around ``[item:ID]``: a typed copy of the name or of
+    its colour tag next to the token is removed (never a doubled name), and the catalogue price is
+    appended as "Name (₹1,078)" unless the sentence already carries ``[price:ID]`` for that item.
+    """
+    toks = list(_TOKEN_RE.finditer(sentence))
+    segs = [sentence[: toks[0].start()] if toks else sentence]
+    segs += [
+        sentence[m.end() : toks[i + 1].start() if i + 1 < len(toks) else len(sentence)]
+        for i, m in enumerate(toks)
+    ]
+    priced = {m.group("id") for m in toks if m.group("kind").lower() == "price"}
+    bad = False
+    out = ""
+    for i, m in enumerate(toks):
+        out += segs[i]
         kind = m.group("kind").lower()
         item = by_id.get(m.group("id"))
         if item is None:
             flags.append(f"unknown_id:{m.group('id')}")
             bad = True
-            return ""
+            continue
         if kind == "item":
             rendered = _record_name(item)
+            if rendered and enrich:
+                name, tag = name_parts(item)
+                out = strip_tail_repeat(out, name)
+                segs[i + 1] = strip_head_repeat(segs[i + 1], name, tag)
+                price = _record_price(item)
+                if price and m.group("id") not in priced:
+                    rendered = f"{name} ({price})"
+                    priced.add(m.group("id"))  # one price per item per sentence
         elif kind == "price":
             rendered = _record_price(item) or ""
         else:
             flags.append(f"unsupported_token:{kind}")
             bad = True
-            return ""
+            continue
         if not rendered:
             flags.append(f"no_record_value:{kind}:{m.group('id')}")
             bad = True
-        return rendered
-
-    out = _TOKEN_RE.sub(sub, sentence)
+        out += rendered
+    out += segs[-1]
+    if enrich:
+        out = collapse_repeats(out)
     if not bad and _STRAY_RE.search(out):
         flags.append("stray_token")
         bad = True
@@ -158,8 +192,14 @@ def ground_reply(
         _drop_unattributed(rendered, keep, shown_items, user_text, extra_amounts, flags)
 
         if all(keep):
-            # nothing dropped: the original text with only the tokens substituted
-            return GroundResult(_TOKEN_RE.sub(lambda m: _render_token(m, by_id), text), flags)
+            # nothing dropped: the original text (gaps between sentences kept) with each sentence
+            # rendered
+            parts: list[str] = []
+            last = 0
+            for (s, e), r in zip(spans, rendered):
+                parts += [text[last:s], r or ""]
+                last = e
+            return GroundResult("".join(parts) + text[last:], flags)
         survivors = "".join(r for r, k in zip(rendered, keep) if k and r is not None).strip()
         if survivors:
             return GroundResult(survivors, flags)
@@ -219,9 +259,3 @@ def _drop_unattributed(
         if bad:
             keep[i] = False
             flags.append(f"unattributed_claim:{bad[0].kind}")
-
-
-def _render_token(m: re.Match[str], by_id: dict[str, dict[str, Any]]) -> str:
-    """Render one already-validated token (kind/id known good by _render_sentence)."""
-    item = by_id[m.group("id")]
-    return _record_name(item) if m.group("kind").lower() == "item" else (_record_price(item) or "")

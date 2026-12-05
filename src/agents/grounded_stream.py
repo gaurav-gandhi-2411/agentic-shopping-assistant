@@ -266,7 +266,11 @@ class StreamGrounder:
 
     def _judge(self, sentence: str) -> str | None:
         """Same rules as ground_reply, applied to one sentence; None = drop it."""
-        rendered = _render_sentence(sentence, self._ids(), self.flags)
+        # token mode must keep the rendering a prefix-extension of the live view, so it renders
+        # names only; sentence mode (the default) gets the same enrichment as the batch path
+        rendered = _render_sentence(
+            sentence, self._ids(), self.flags, enrich=self._hold_sentences
+        )
         if rendered is None:
             return None
         extras = self._extras_list
