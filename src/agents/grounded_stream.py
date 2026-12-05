@@ -58,7 +58,12 @@ _TRIGGER_RE = re.compile(
     r"collect|free|express|save|saving|half|quarter|third|left\b|(?:un)?avail|medium|large|small|"
     r"xl|xs|xxl|fit|runs?\b|true\b|returns?|cod\b|bogo|coupon|clearance|markdown|deal|bargain|"
     r"promo|cash|flat|limited|hurry|restock|ready|dispatch|arriv|mrp|tight|petite|rs\b|inr|usd|"
-    r"rupee|bucks|percent|per\b|buy)"
+    r"rupee|bucks|percent|per\b|buy|"
+    # round 3: reach / door / availability wording the checker now treats as claims
+    r"will\b|you'll|you’ll|land|reach|door|courier|parcel|pick\b|warehouse|shel[fv]|around|"
+    r"grabs|waiting|await|order|obtain|purchas|buyable|plentiful|abundant|plenty|easy|breeze|"
+    r"lots|worldwide|anywhere|across|tomorrow|tonight|monday|tuesday|"
+    r"wednesday|thursday|friday|saturday|sunday)"
     rf"|\b(?:{_NW_ALT})\b",
     re.IGNORECASE,
 )

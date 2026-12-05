@@ -1,26 +1,37 @@
-"""Price-strip post-processor: free prose with every price / discount / size / stock claim removed.
+"""Strip post-processor: free prose without price, discount, size, stock or delivery claims.
 
-The third arm of the PR #148 re-run (docs/grounding-v5-acceptance.md, AMENDMENT 5). It is
-independent of grounded rendering: the reply is the model's own prose (``GROUNDED_RENDERING=0``
-behaviour) and this module removes whatever the deterministic claim checker would treat as a
-price, discount, size or availability claim, so prices live on the cards only.
+The third arm of the PR #148 re-run (docs/grounding-v5-acceptance.md, AMENDMENT 5, widened by
+AMENDMENT 6 to delivery and stock-availability claims). It is independent of grounded rendering:
+the reply is the model's own prose (``GROUNDED_RENDERING=0`` behaviour) and this module removes
+whatever the deterministic claim checker treats as a claim, so prices live on the cards only.
 
     strip_claims(text, shown_items, user_text=...) -> StripResult
     PriceStripStream(shown_items, user_text=...)   feed()/finish() for the WS token stream
 
 Switch: env ``PRICE_STRIP``. DEFAULT OFF. Only ``1``/``true``/``on``/``yes`` enable it; anything
-else (unset, empty, ``0``, ``false``, junk) is off, and the value is read on every call, so an
-operator turns it off by unsetting it or setting ``0``. A processor error fails closed to
-``STRIP_FALLBACK`` (never to the unstripped text).
+else (unset, empty, ``0``, ``false``, junk) is off, and the value is read on every call. A
+processor error fails closed to ``STRIP_FALLBACK`` (never to the unstripped text).
 
-Granularity: only the claim and its lead-in ("priced at", "at", "for", "is available in") go; the
-rest of the sentence stays, with dangling punctuation / conjunctions repaired. A sentence goes
-whole only when nothing grammatical is left (the claim was its predicate: "It is in stock.").
+Decision per sentence, fail-closed (verifier round 3):
 
-Not stripped: claims inside a denial clause ("I don't have size data"), the shopper's own budget
-echoed back ("under ₹2000" when they typed 2000), the shopper's own size request ("for an XL
-kurta"), words that are part of a shown item's own name, and delivery / shipping language (not in
-the registered scope; the checker still reports it).
+1. No claim: kept untouched.
+2. Any size / stock / delivery / discount / percent claim: the WHOLE sentence is dropped (unless the
+   claim sits inside a denial clause: "I do not have size data").
+3. Only price figures (currency amounts, bare figures in price context, number words, "2k"):
+   the sentence is CUT only when the cut is provably clean, otherwise dropped. Provably clean means
+   the amount (with its currency and trailer) is a parenthetical on its own, or follows exactly
+   "at" / "for" / "priced at" (aside or sentence opener), and nothing governs it: no
+   not / never / no / than / under / over / between / from / to / was / now / reduced /
+   cheaper ... within a few words. Anything else (verbs, ranges, comparisons, negations, lists)
+   drops the sentence.
+4. After a cut the result must be a well-formed clause (capital start, a verb if the original had
+   one, no figure, no dangling preposition or copula, no debris such as ", is" or "- -");
+   otherwise the sentence is dropped.
+5. An emptied reply serves ``STRIP_FALLBACK``.
+
+Not stripped: claims inside a denial clause, the shopper's own budget echoed back, the shopper's own
+size request ("for an XL kurta"), figures that are part of a shown item's name, composition
+("100% cotton"), and counts of things ("3 options").
 """
 
 from __future__ import annotations
@@ -35,30 +46,32 @@ from typing import Any
 from src.agents.claim_checker import (
     _BUDGET_WORDS,
     _CUR,
+    _CUR_SUFFIX,
     _RE_NUMWORDS,
     _UNIT_AFTER,
     _Claim,
     _clause_denials,
     _extract_claims,
     _in_denial,
+    _is_id_like,
     _mentions,
     _money_claims,
     _name_number_exempt,
     _normalize_number_words,
     _sentences,
     _size_request_echo,
+    _to_float,
 )
-from src.agents.grounded_names import short_name
 
 logger = logging.getLogger(__name__)
 
 PRICE_STRIP_ENV = "PRICE_STRIP"
 _ON_VALUES = frozenset({"1", "true", "on", "yes"})
-# Sent when the processor itself fails: carries no price, size or stock statement.
+# Sent when the processor itself fails or nothing is left: no price, size, stock or delivery text.
 STRIP_FALLBACK = "Here are the closest matches I found. Tap any item for details."
 MAX_OPEN_SENTENCE_CHARS = 800  # same hard cap as the grounding stream (quadratic rescans)
-# claim kinds in scope: price, percent (non-material), discount, size, stock. Not delivery.
-_STRIP_KINDS = frozenset({"price", "percent", "discount", "size", "stock"})
+# claim kinds removed by this arm (AMENDMENT 6 added delivery; stock covers availability wording)
+_STRIP_KINDS = frozenset({"price", "percent", "discount", "size", "stock", "delivery"})
 
 
 def price_strip_enabled() -> bool:
@@ -77,66 +90,8 @@ class StripResult:
     failed_closed: bool = False
 
 
-# --------------------------------------------------------------------------- phrase expansion
+# --------------------------------------------------------------------------- claim detection
 
-_COPULA = r"(?:is|are|was|were|be|being)"
-# words that introduce a claim and go with it ("priced at", "for", "in", "only", ...)
-_LEAD_WORDS = (
-    r"(?:is|are|was|were|be|comes?|costs?|costing|priced?|pricing|listed|available|sold|retails?|"
-    r"starts?|starting|going|goes|sells?|selling|retailing|only|just|about|around|approximately|"
-    r"approx|roughly|"
-    r"at|for|in|of|from|under|below|over|above|upto|up\s+to|within|less\s+than|more\s+than|"
-    r"between|worth|a\s+mere|merely|now|currently|size|sizes|stocked|stock|left|each|all|both|"
-    r"flat|extra|additional|get|enjoy|save|saves|saving|grab|snag|score|exactly|also|even|still|"
-    r"already|really|very|further|another|"
-    r"cheapest|lowest|low|best|same|special|regular|full|original|sale|discounted|final|"
-    r"total|price|prices|cost|rate|offer|offered|deal)"
-)
-# "a flat 20% off", "the same price": an article belongs to the lead-in only before these words
-_ADJ_AFTER_ARTICLE = (
-    r"(?:flat|extra|additional|special|cheapest|lowest|low|best|same|regular|full|original|final|"
-    r"total|mere|merely|price|prices|cost|rate|deal|offer|sale|discounted)"
-)
-# a comma / "and" / "but" in front of the lead-in goes with it (", priced at ₹1,399,")
-_LEAD_RE = re.compile(
-    rf"(?:[,;]\s*(?:(?:and|but|while|which)\s+)?|\b(?:and|but)\s+)?"
-    rf"(?:\b(?:(?:a|an|the)\s+(?={_ADJ_AFTER_ARTICLE}\b)|{_LEAD_WORDS})\b\s*)+$",
-    re.I,
-)
-_VERB_LEADS = frozenset(
-    "is are was were be comes come costs cost costing priced price pricing listed available sold "
-    "retails retail starts start starting going goes sells sell selling retailing stocked "
-    "offered".split()
-)
-_TRAIL_RE = re.compile(
-    r"^(?:\s*/-|\s+(?:only|each|apiece|respectively|now|today|right\s+now|currently|"
-    r"per\s+(?:piece|item|pair)|or\s+so|range|bracket|on\s+sale|at\s+the\s+moment)\b)+",
-    re.I,
-)
-_GLUE_GAP = re.compile(r"^\s*(?:,|/|&|and|or|to|-|–|—|\+|vs\.?|respectively)?\s*$", re.I)
-_DANGLING_END = re.compile(
-    r"(?:\s+(?:and|or|but|with|for|at|in|of|to|the|a|an|is|are|was|were|while|which|from|"
-    r"under|over|than|by|so|also))+\s*(?=[.!?…]*$)",
-    re.I,
-)
-_DANGLING_BEFORE_COMMA = re.compile(
-    r"\s+(?:and|or|but|with|for|at|in|of|to|the|a|an|than|by|on|as|about|around)\s*(?=[,;:])", re.I
-)
-# a lowercase first word after a cut means a clause was cut off its subject: drop the sentence
-_FRAGMENT_START = frozenset(
-    "on for at with when if and but so which whichever what where that or of in to from by than "
-    "as while is are was were be off selling sold priced costing costs cost going goes worth each "
-    "apiece only just also then though although because since unless until yet nor per whether "
-    "retails retailing".split()
-)
-# debris a cut can leave: a preposition / "and" with nothing after it, empty list slots
-_DEBRIS = re.compile(r"\b(?:at|for|of|and|or|with|than)\s*[.,;:!?]|[,;]\s*[,;]|\(\s*\)", re.I)
-# a number-word fragment left by a cut that missed part of a run ("fift|een hundred")
-_NUM_FRAGMENT = re.compile(r"\b(?:een|teen|ety|ty)\b", re.I)
-_CURRENCY_DIGIT = re.compile(
-    r"(?:₹|\bRs\.?|\bINR\b|\bUSD\b|\$)\s*\d|\d[\d,]*\s*(?:rupees?|/-|bucks)\b", re.I
-)
-# claims the checker's extractor does not see but this arm must remove
 _MAGNITUDE = r"(?:thousand|lakhs?|lacs?|crores?|hundred|grand)"
 _MAGNITUDE_WORDS = frozenset("thousand lakh lakhs lac lacs crore crores hundred grand".split())
 _TENS_TEENS = frozenset(
@@ -153,104 +108,91 @@ _RE_LAST_PIECE = re.compile(
     r"\bone\s+(?:piece|unit)\s+(?:left|remaining)\b",
     re.I,
 )
-_IMPERATIVES = frozenset(
-    "pick try grab check see get add go consider choose opt let ask tell show enjoy pair match "
-    "take wear style mix browse explore".split()
-)
-_CLAUSE_STARTS = _IMPERATIVES | frozenset(
-    "you it the this these those that here there we they he she i a an both all each our your "
-    "its their my one some most many either neither any every".split()
-)
-_NEW_SUBJECT = re.compile(
-    r"(?i:(?:the|a|an|this|that|these|those|my|our|your|his|her|its|their|both|each|all|it|they|"
-    r"he|she|we|you|i)\b)|[A-Z]"
-)
-_VERBISH = re.compile(
-    r"\b(?:is|are|was|were|has|have|had|offers?|gives?|pairs?|looks?|feels?|comes?|makes?|works?|"
-    r"keeps?|brings?|adds?|suits?|features?|fits?|can|will|would|could|should|may|might|let|try|"
-    r"pick|choose|consider|go|opt|get|add|check|see|show|ask|tell|need|want|like|love|help|stands?|"
-    r"matches|match|create|creates|delivers?|balances?|flatters?|elevates?|complements?|"
-    r"[a-z]{3,}(?:ing|ed))\b",
+# promo / finance wording the extractor has no pattern for: the whole sentence goes
+_RE_PROMO = re.compile(
+    r"\b(?:emi|mrp|promo|coupon|voucher|code\s+[A-Z0-9]{4,}|cash\s*back|reduced\s+to|marked\s+down|"
+    r"price\s+(?:drop|cut)|no[\s\-]cost|instal+ments?|per\s+month|/\s*month)\b",
     re.I,
 )
+# any figure: digits in any script, with thousands separators (comma, dot, space, apostrophe)
+_FIGURE = re.compile(
+    r"(?<![\w.])\d+(?:[,.’'  ]\d+)*(?:\s?(?:k|lakhs?|lacs?|crores?|thousand|hundred)\b)?"
+)
+_COUNT_AFTER = re.compile(
+    r"^\s*-?\s*(?:st|nd|rd|th|picks?|choices?|kurtas?|kurtis?|shirts?|dress(?:es)?|sarees?|looks?|"
+    r"outfits?|options?|items?|pieces?|pcs|pairs?|sets?|colou?rs?|styles?|brands?|stores?|results?|"
+    r"products?)\b",
+    re.I,
+)
+# a NUMBER WORD run is price-like when it is a magnitude, a compound or a tens / teens word
+_RE_PLAIN_COUNT = re.compile(r"\s*(?:%|percent\b|per\s*cent\b)", re.I)
 
 
-@dataclass
-class _Cut:
-    start: int
-    end: int
-    verb_lead: bool = False  # the lead-in held a finite verb ("is available in")
-    lead: str = ""  # the lead-in text that was swallowed
-    lead_comma: bool = False  # the lead-in opened with ", " (an aside: "x, priced at ₹9, y")
-    keep: str = ""  # text put back where the cut was ("are " in "are under ₹2,000 and perfect")
-    drop_sentence: bool = False  # "comes in at ₹999 and perfect": nothing sensible to keep
+def _widen(sent: str, c: _Claim) -> _Claim:
+    """Grow a claim to cover every number-word run it touches.
 
-
-def _enclosing_paren(s: str, a: int, b: int) -> tuple[int, int] | None:
-    """Span of the innermost (...) around [a, b), or None."""
-    lo = s.rfind("(", 0, a)
-    if lo == -1 or s.find(")", lo, a) != -1:
-        return None
-    hi = s.find(")", b)
-    if hi == -1 or s.find("(", b, hi) != -1:
-        return None
-    return lo, hi + 1
-
-
-def _expand(s: str, a: int, b: int) -> _Cut:
-    """Grow a claim span to its lead-in / trailer; a whole short parenthetical goes as one."""
-    cur = re.search(rf"{_CUR}\s*$", s[:a])  # the second bound of a range has no symbol of its own
-    if cur:
-        a = cur.start()
-    par = _enclosing_paren(s, a, b)
-    if par:
-        inner = s[par[0] + 1 : par[1] - 1]
-        rest = inner[: a - par[0] - 1] + inner[b - par[0] - 1 :]
-        if len(re.findall(r"[A-Za-z]{2,}", rest)) <= 3:
-            lo = par[0]
-            while lo > 0 and s[lo - 1] == " ":
-                lo -= 1
-            return _Cut(lo, par[1])
-    t = _TRAIL_RE.match(s[b:])
-    end = b + (t.end() if t else 0)
-    m = _LEAD_RE.search(s[:a])
-    cut = _Cut(a, end)
-    if m:
-        cut.start = m.start()
-        lead_words = re.findall(r"[a-z]+", m.group(0).lower())
-        cut.verb_lead = any(w in _VERB_LEADS for w in lead_words)
-        cut.lead_comma = bool(re.match(r"[,;]", m.group(0)))
-        cut.lead = m.group(0)
-    return cut
-
-
-def _join_following_clause(s: str, cut: _Cut) -> None:
-    """A verb lead-in followed by "and/but ...": decide what the second clause hangs on.
-
-    "comes in at ₹1,499 and looks great" -> the second verb becomes the main one;
-    "are under ₹2,000 and perfect"       -> keep the copula: "are perfect";
-    anything else                        -> no sensible sentence is left, drop it.
+    The checker finds claims on a same-length copy where "fifteen hundred" became "1500" plus
+    padding, so a claim's span can cover only the first few letters of the words ("fift").
     """
-    conj = re.match(r"\s*(?:and|but|while|which)\b\s*", s[cut.end :], re.I)
-    if not (cut.verb_lead and conj):
-        return
-    cut.end += conj.end()
-    rest = s[cut.end :]
-    if _VERBISH.match(rest):
-        return
-    if _NEW_SUBJECT.match(rest):
-        # "The Blue Kurta is ₹1,649 and the Brown Kurta is ₹1,449": keeping the copula would
-        # splice two noun phrases ("The Blue Kurta is the Brown Kurta"); there is no clause left
-        cut.drop_sentence = True
-        return
-    cop = re.search(rf"\b{_COPULA}\b", cut.lead, re.I)
-    if cop:
-        cut.keep = f"{cop.group(0)} "
-    else:
-        cut.drop_sentence = True
+    a, b = c.start, c.end
+    runs = [m.span() for m in _RE_NUMWORDS.finditer(sent)]
+    changed = True
+    while changed:
+        changed = False
+        for ra, rb in runs:
+            if ra < b and rb > a and (ra < a or rb > b):
+                a, b = min(a, ra), max(b, rb)
+                changed = True
+    return c if (a, b) == (c.start, c.end) else _Claim(c.kind, a, b, c.value, c.flavour)
 
 
-# --------------------------------------------------------------------------- one sentence
+def _extra_claims(sent: str, found: list[_Claim]) -> list[_Claim]:
+    """Forms the extractor misses entirely: "2 thousand", "a grand", "last piece", bare figures.
+
+    Only added where no extractor claim overlaps, so a shopper's own echoed budget (found, then
+    exempted) is never turned back into a claim here.
+    """
+    taken = [(c.start, c.end) for c in _extract_claims(sent)] + [(c.start, c.end) for c in found]
+    extra: list[_Claim] = []
+
+    def add(kind: str, m: re.Match[str], value: float | None = None) -> None:
+        if not any(m.start() < e and m.end() > s for s, e in taken):
+            extra.append(_Claim(kind, m.start(), m.end(), value))
+            taken.append((m.start(), m.end()))
+
+    for rx in (_RE_DIGIT_MAGNITUDE, _RE_A_GRAND, _RE_TYPO_AMOUNT):
+        for m in rx.finditer(sent):
+            add("price", m)
+    for m in _RE_NUMWORDS.finditer(sent):
+        after = sent[m.end() :]
+        if _RE_PLAIN_COUNT.match(after) or _UNIT_AFTER.match(after):
+            continue  # "fifty percent", "twelve options": a count, not money
+        words = re.findall(r"[a-z]+", m.group(0).lower())
+        magnitude = any(w in _MAGNITUDE_WORDS for w in words)
+        compound = len([w for w in words if w not in {"a", "an", "and"}]) >= 2  # "nineteen ninety"
+        if magnitude or compound or any(w in _TENS_TEENS for w in words):
+            add("price", m)
+    for m in _RE_LAST_PIECE.finditer(sent):
+        add("stock", m)
+    for m in _RE_PROMO.finditer(sent):
+        add("discount", m)
+    for m in _FIGURE.finditer(sent):  # every other figure: a price claim unless a count / id
+        after = sent[m.end() :]
+        digits = re.sub(r"\D", "", m.group(0))
+        if (
+            _COUNT_AFTER.match(after)
+            or _UNIT_AFTER.match(after)
+            or _RE_PLAIN_COUNT.match(after)
+            or _is_id_like(m.group(0).replace(" ", ""))
+            or len(digits) >= 7
+        ):
+            continue
+        try:
+            value: float | None = _to_float(m.group(0).replace(" ", " "), None)
+        except ValueError:
+            value = None
+        add("price", m, value)
+    return extra
 
 
 def _claims_to_strip(
@@ -271,8 +213,8 @@ def _claims_to_strip(
             continue
         if _in_denial(clauses, c.start):
             continue
-        if c.kind != "price" and any(ns <= c.start and c.end <= ne for ns, ne in name_spans):
-            continue
+        if any(ns <= c.start and c.end <= ne for ns, ne in name_spans):
+            continue  # part of a shown item's own name ("Levis 511", "Pack of 3", "Diwali Sale")
         if c.kind == "price":
             if _name_number_exempt(sent, c, items):
                 continue
@@ -300,179 +242,165 @@ def _claims_to_strip(
     return [_widen(sent, c) for c in out]
 
 
-def _widen(sent: str, c: _Claim) -> _Claim:
-    """Grow a claim to cover every number-word run it touches.
+# --------------------------------------------------------------------------- the cut
 
-    The checker finds claims on a same-length copy where "fifteen hundred" became "1500" plus
-    padding, so a claim's span can cover only the first few letters of the words ("fift"); cutting
-    that left "een hundred" behind. The span is therefore widened to whole runs here.
-    """
+# words that govern a figure: a removed span next to one of them changes the meaning of what is
+# left ("is not under ₹1,000" -> "is not"), so the whole sentence goes
+_GOVERN = frozenset(
+    "not never no nor longer more less cheaper cheapest cheap lower higher than under over above "
+    "below between onwards onward from to till until upto was now reduced discounted off save "
+    "saves saving extra additional per each minus plus within beyond exceeds exceed exceeding "
+    "costs cost costing worth around about approximately roughly nearly almost just only".split()
+)
+_LEAD_PAREN = re.compile(r"\(\s*(?:(?:priced\s+at|at|about|around|approx\.?)\s+)?$", re.I)
+_LEAD_AT = re.compile(r"(?:,\s*)?\b(?:priced\s+at|priced|at|for)\s+$", re.I)
+_TRAILER = re.compile(r"(?:\s*/[-=])?(?:\s+(?:only|each|apiece))?", re.I)
+_DANGLING_END = re.compile(
+    r"\b(?:and|or|but|with|for|at|in|of|to|the|a|an|is|are|was|were|while|which|from|under|over|"
+    r"than|by|so|also|not|no|never)\s*[.!?…]*\s*$",
+    re.I,
+)
+_VERBISH = re.compile(
+    r"\b(?:is|are|was|were|has|have|had|offers?|gives?|pairs?|looks?|feels?|comes?|makes?|works?|"
+    r"keeps?|brings?|adds?|suits?|features?|fits?|can|will|would|could|should|may|might|let|try|"
+    r"pick|choose|consider|go|opt|get|add|check|see|show|ask|tell|need|want|like|love|help|stands?|"
+    r"matches|match|create|creates|delivers?|balances?|flatters?|elevates?|complements?|grab|"
+    r"[a-z]{3,}(?:ing|ed))\b",
+    re.I,
+)
+_BAD_AFTER_COMMA = re.compile(
+    r",\s*(?:is|are|was|were|pairs|looks|feels|has|have|comes|goes|gives|offers|makes|works)\b",
+    re.I,
+)
+_DEBRIS = re.compile(
+    r"\b(?:at|for|of|and|or|with|than)\s*[.,;:!?]|[,;]\s*[,;]|\(\s*\)|-\s+-|\|\s*\||\*|\s[,.;:!?]", re.I
+)
+_NUM_FRAGMENT = re.compile(r"\b(?:een|teen|ety|ty)\b", re.I)
+_CURRENCY_DIGIT = re.compile(
+    r"(?:₹|\bRs\.?|\bINR\b|\bUSD\b|\$)\s*\d|\d[\d,]*\s*(?:rupees?|dollars?|/-|bucks)\b", re.I
+)
+
+
+def _words_near(text: str, start: int, end: int) -> set[str]:
+    """Lowercase words in the 4 words before ``start`` and the 3 words after ``end``."""
+    before = re.findall(r"[A-Za-z']+", text[max(0, start - 60) : start])[-4:]
+    after = re.findall(r"[A-Za-z']+", text[end : end + 40])[:3]
+    return {w.lower() for w in [*before, *after]}
+
+
+def _amount_span(sent: str, c: _Claim) -> tuple[int, int]:
+    """The claim grown over its currency symbol / suffix / trailer ("Rs. 1,299/- only")."""
     a, b = c.start, c.end
-    runs = [m.span() for m in _RE_NUMWORDS.finditer(sent)]
-    changed = True
-    while changed:
-        changed = False
-        for ra, rb in runs:
-            if ra < b and rb > a and (ra < a or rb > b):
-                a, b = min(a, ra), max(b, rb)
-                changed = True
-    return c if (a, b) == (c.start, c.end) else _Claim(c.kind, a, b, c.value, c.flavour)
+    left = re.search(rf"{_CUR}\s*$", sent[:a])
+    if left:
+        a = left.start()
+    right = re.match(rf"(?:{_CUR_SUFFIX})*", sent[b:])
+    b += right.end() if right else 0
+    tr = _TRAILER.match(sent[b:])
+    b += tr.end() if tr else 0
+    star = re.match(r"\*+", sent[b:])
+    b += star.end() if star else 0
+    return a, b
 
 
-def _extra_claims(sent: str, found: list[_Claim]) -> list[_Claim]:
-    """Price / stock forms the extractor misses entirely ("2 thousand", "a grand", "last piece").
-
-    Only added where no extractor claim overlaps, so a shopper's own echoed budget (found, then
-    exempted) is never turned back into a claim here.
-    """
-    taken = [(c.start, c.end) for c in _extract_claims(sent)] + [(c.start, c.end) for c in found]
-    extra: list[_Claim] = []
-
-    def add(kind: str, m: re.Match[str]) -> None:
-        if not any(m.start() < e and m.end() > s for s, e in taken):
-            extra.append(_Claim(kind, m.start(), m.end(), None))
-            taken.append((m.start(), m.end()))
-
-    for rx in (_RE_DIGIT_MAGNITUDE, _RE_A_GRAND, _RE_TYPO_AMOUNT):
-        for m in rx.finditer(sent):
-            add("price", m)
-    for m in _RE_NUMWORDS.finditer(sent):
-        after = sent[m.end() :]
-        if re.match(r"\s*(?:%|percent\b|per\s*cent\b)", after, re.I) or _UNIT_AFTER.match(after):
-            continue  # "fifty percent", "twelve options": a count, not money
-        words = re.findall(r"[a-z]+", m.group(0).lower())
-        magnitude = any(w in _MAGNITUDE_WORDS for w in words)
-        compound = len([w for w in words if w not in {"a", "an", "and"}]) >= 2  # "nineteen ninety"
-        if magnitude or compound or any(w in _TENS_TEENS for w in words):
-            add("price", m)
-    for m in _RE_LAST_PIECE.finditer(sent):
-        add("stock", m)
-    return extra
-
-
-def _residue(
-    body: str, items: Sequence[dict[str, Any]], amounts: list[float], user_text: str
-) -> bool:
-    """True when a claim, a number-word fragment or a currency figure is still in ``body``.
-
-    The fail-closed check after a cut: anything left means the cut rules missed something, and the
-    caller drops the sentence rather than emitting it. Figures that overlap a claim the extractor
-    saw but exempted (the shopper's own budget, a denial) are legitimate and ignored.
-    """
-    if _claims_to_strip(body, items, amounts, user_text):
-        return True
-    if _NUM_FRAGMENT.search(body):
-        return True
-    seen = [(c.start, c.end) for c in _extract_claims(body)]
-    return any(
-        not any(m.start() < e and m.end() > s for s, e in seen)
-        for m in _CURRENCY_DIGIT.finditer(body)
-    )
-
-
-def _merge(s: str, cuts: list[_Cut]) -> list[_Cut]:
-    """Sort cuts and merge those that overlap or touch across a glue word ("₹999 and ₹1,299")."""
-    cuts = sorted(cuts, key=lambda c: (c.start, c.end))
-    merged: list[_Cut] = []
-    for c in cuts:
-        if merged and (c.start <= merged[-1].end or _GLUE_GAP.match(s[merged[-1].end : c.start])):
-            last = merged[-1]
-            last.end = max(last.end, c.end)
-            last.verb_lead = last.verb_lead or c.verb_lead
-            last.lead = last.lead or c.lead
+def _clean_cut(sent: str, claims: list[_Claim]) -> str | None:
+    """The sentence with every price figure cut out, or None when any cut is not provably clean."""
+    spans: list[tuple[int, int]] = []
+    for c in sorted(claims, key=lambda c: c.start):
+        a, b = _amount_span(sent, c)
+        if spans and a < spans[-1][1]:
+            return None  # overlapping / adjacent amounts (ranges, "X to Y", lists)
+        # (1) a parenthetical holding only the amount: "(₹1,499)", "(priced at ₹1,499)"
+        pm = _LEAD_PAREN.search(sent[:a])
+        if pm and re.match(r"\s*\)", sent[b:]):
+            lo = pm.start()
+            while lo > 0 and sent[lo - 1] == " ":
+                lo -= 1
+            hi = b + re.match(r"\s*\)", sent[b:]).end()  # type: ignore[union-attr]
+            lo_gov, hi_gov = lo, hi
         else:
-            merged.append(c)
-    return merged
+            lm = _LEAD_AT.search(sent[:a])
+            if not lm:
+                return None
+            lo, hi = lm.start(), b
+            opener = not sent[:lo].strip()
+            if opener:
+                if not re.match(r"\s*,", sent[b:]):
+                    return None  # "At ₹999 the Blue Kurta ...": no clean seam
+                hi = b + re.match(r"\s*,", sent[b:]).end()  # type: ignore[union-attr]
+            elif lm.group(0).lstrip().startswith(",") and not re.match(r"\s*,", sent[b:]):
+                pass  # ", priced at ₹9 for contrast": the whole aside goes
+            lo_gov, hi_gov = lo, hi
+        if _words_near(sent, lo_gov, hi_gov) & _GOVERN:
+            return None
+        spans.append((lo, hi))
+    pieces: list[str] = []
+    last = 0
+    for lo, hi in spans:
+        pieces.append(sent[last:lo])
+        last = hi
+    pieces.append(sent[last:])
+    return "".join(pieces)
 
 
 def _repair(text: str) -> str:
-    """Fix the punctuation / conjunction debris a cut leaves behind."""
-    t = re.sub(r"\s+", " ", text)
-    for _ in range(3):
-        t = re.sub(r"\(\s*\)", "", t)
-        t = re.sub(r"\s+([,.;:!?])", r"\1", t)
-        t = re.sub(r"([,;:])\s*(?=[,;:.!?])", "", t)  # ", ," ", ." "; ."
-        t = re.sub(r"\s*[—–-]+\s*(?=[,.;:!?]|$)", "", t)  # a dash with nothing after it
-        t = re.sub(r"^\s*[,;:]\s*", "", t)
-        t = _DANGLING_BEFORE_COMMA.sub("", t)
-        t = _DANGLING_END.sub("", t)
-        t = re.sub(r"\s+", " ", t).strip()
-    return t
+    """Tidy whitespace and punctuation after a clean cut."""
+    t = re.sub(r"[ \t]+", " ", text)
+    t = re.sub(r"\s+([,.;:!?])", r"\1", t)
+    t = re.sub(r"([,;])\s*(?=[,;.!?])", "", t)
+    t = re.sub(r"^\s*[,;:]\s*", "", t)
+    return t.strip()
+
+
+def _well_formed(
+    body: str,
+    original: str,
+    items: Sequence[dict[str, Any]],
+    amounts: list[float],
+    user_text: str,
+) -> bool:
+    """Post-cut guards: capital start, a verb, no figure, no dangling word, no debris."""
+    if not body or not body[0].isalpha() and body[0] not in "\"'“":
+        return False
+    if body[0].isalpha() and not body[0].isupper():
+        return False
+    if len(re.findall(r"[A-Za-z]+", body)) < 3:
+        return False
+    if _VERBISH.search(original) and not _VERBISH.search(body):
+        return False
+    if _DANGLING_END.search(body) or _BAD_AFTER_COMMA.search(body) or _DEBRIS.search(body):
+        return False
+    if body.count("(") != body.count(")") or _NUM_FRAGMENT.search(body):
+        return False
+    if _CURRENCY_DIGIT.search(body):
+        return False
+    return not _claims_to_strip(body, items, amounts, user_text)
 
 
 def _strip_sentence(
     sent: str, items: Sequence[dict[str, Any]], user_amounts: list[float], user_text: str
 ) -> tuple[str | None, list[str]]:
-    """(cleaned sentence or None when nothing grammatical is left, removed claim texts)."""
+    """(cleaned sentence or None when it must go whole, the claim texts removed)."""
     claims = _claims_to_strip(sent, items, user_amounts, user_text)
     if not claims:
         return sent, []
     gone = [sent[c.start : c.end] for c in claims]
-    if any(c.kind == "discount" for c in claims):
-        # "a bargain", "on sale", "a great deal": a bare promo word has no clause to cut around
+    if any(c.kind != "price" for c in claims):
+        return None, gone  # size / stock / delivery / discount / percent: no clause to cut around
+    cut = _clean_cut(sent, claims)
+    if cut is None:
         return None, gone
-    cuts = _merge(sent, [_expand(sent, c.start, c.end) for c in claims])
-    for c in cuts:
-        _join_following_clause(sent, c)
-    pieces: list[str] = []
-    last = 0
-    verb_cut = False
-    for c in cuts:
-        if c.drop_sentence or (
-            c.verb_lead
-            and not c.lead_comma
-            and sent[: c.start].strip()
-            and re.match(r"\s*[,;]", sent[c.end :])
-        ):
-            return None, gone  # the claim was the main predicate and a clause is left hanging
-        pieces += [sent[last : c.start], c.keep]
-        last = c.end
-        verb_cut = verb_cut or (c.verb_lead and not c.keep)
-    pieces.append(sent[last:])
     lead_ws = sent[: len(sent) - len(sent.lstrip())]
     trail_ws = sent[len(sent.rstrip()) :]
-    body = _repair("".join(pieces))
-    words = re.findall(r"[A-Za-z]+", body)
-    if len(words) < 3:
-        return None, gone
-    if body[0].islower() and body.split(" ", 1)[0].lower() in _FRAGMENT_START:
-        return None, gone
-    if verb_cut and not _VERBISH.search(body):
-        return None, gone  # the claim was the predicate
-    if cuts[0].start <= len(lead_ws) and body[0].islower():
-        first = re.match(r"[a-z']+", body)
-        if not first or first.group(0) not in _CLAUSE_STARTS:
-            # "A grand gets you a kurta" -> "gets you a kurta": the cut took the subject. Only a
-            # pronoun / determiner / imperative can open what is left of an introductory phrase.
-            return None, gone
-    if body[0].islower():
-        body = body[0].upper() + body[1:]
+    body = _repair(cut)
+    if body and body[0].islower():
+        body = body[0].upper() + body[1:]  # an opener ("At ₹999, the ...") was cut off
     end_punct = re.search(r"[.!?…]+(?=\s*$)", sent)
-    if end_punct and not re.search(r"[.!?…]$", body):
+    if end_punct and body and not re.search(r"[.!?…]$", body):
         body += end_punct.group(0)
-    if _grammar_broken(body, items) or _residue(body, items, user_amounts, user_text):
+    if not _well_formed(body, sent, items, user_amounts, user_text):
         return None, gone  # fail closed: never emit a sentence the guards distrust
     return lead_ws + body + trail_ws, gone
-
-
-def _grammar_broken(body: str, items: Sequence[dict[str, Any]]) -> bool:
-    """Post-cut guard: debris, a leading fragment, or two noun phrases spliced across a cut."""
-    if _DEBRIS.search(body):
-        return True
-    first = re.match(r"[A-Za-z']+", body)
-    if first and first.group(0).lower() in _FRAGMENT_START and re.match(r"[A-Za-z']+\s*,", body):
-        return True  # "Selling, the Blue Kurta ..." / "Priced, ..."
-    if first and first.group(0).lower() in {"is", "are", "was", "were", "off"}:
-        return True  # "Is what the Blue Kurta costs." / "Off the Blue Kurta, great."
-    names = [re.escape(n) for n in (short_name(i) for i in items) if len(n) > 1]
-    return bool(
-        names
-        and re.search(
-            rf"\b(?:is|are|was|were|costs?)\s+(?:the\s+|a\s+|an\s+)?(?:{'|'.join(names)})\b",
-            body,
-            re.I,
-        )
-    )
 
 
 # --------------------------------------------------------------------------- whole reply
@@ -493,7 +421,7 @@ def strip_claims(
     user_text: str = "",
     extra_amounts: Iterable[float] = (),
 ) -> StripResult:
-    """Remove every price / discount / size / stock claim from free prose; fail closed.
+    """Remove every price / discount / size / stock / delivery claim from free prose; fail closed.
 
     ``extra_amounts`` is accepted for signature parity with ``ground_reply`` and ignored: in this
     arm no money figure belongs in the text at all.

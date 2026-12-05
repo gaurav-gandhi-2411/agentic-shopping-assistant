@@ -75,11 +75,17 @@ def _num(c: _Claim) -> float:
 
 # --------------------------------------------------------------------------- number parsing
 
-_NUM = r"\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?"
+# also: space / apostrophe grouped thousands ("1 299", "1’299") and dotted ones ("1.299")
+_NUM = (
+    r"\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d{1,3}(?:[’'  ]\d{3})+(?:\.\d+)?|"
+    r"\d{1,3}(?:\.\d{3})+(?!\d)|\d+(?:\.\d+)?"
+)
 _MULT = r"(?:\s?(?:k\b|thousand\b|lakhs?\b|lacs?\b|crores?\b|cr\b|hundred\b))?"
 _RUPAYE = r"rupa(?:ye|iye|iya|y)"  # Hinglish spellings: rupaye / rupaiye / rupaiya / rupay
 _CUR = rf"(?:₹|\bRs\.?|\bINR(?![A-Za-z])|\bUSD\b|\bRupees?\b|\b{_RUPAYE}\b|[$€£])"
-_CUR_SUFFIX = rf"(?:\s*/-|\s*{_RUPAYE}\b|\s*rupees?\b|\s*rs\b\.?|\s*inr\b|\s*bucks\b)"
+_CUR_SUFFIX = (
+    rf"(?:\s*/[-=]|\s*{_RUPAYE}\b|\s*rupees?\b|\s*rs\b\.?|\s*inr\b|\s*bucks\b|\s*dollars?\b|\s*usd\b)"
+)
 _MULT_VAL = {
     "k": 1e3, "thousand": 1e3, "hundred": 1e2, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5,
     "lacs": 1e5, "crore": 1e7, "crores": 1e7, "cr": 1e7,
@@ -123,6 +129,13 @@ _RE_TRAIL = re.compile(
     rf"(?<![\w₹$€£.,])(?P<num>{_NUM})(?P<mult>{_MULT})\s*(?:only|sirf)\b(?!\s*(?:{_NUM}))",
     re.I,
 )
+_RE_BARE_IS = re.compile(
+    rf"(?<![\w₹$€£])(?:is|are|was|were|now|then|goes?\s+(?:up\s+)?to|runs?\s+(?:to|at)|"
+    rf"sells?\s+(?:at|for)|mrp:?|price:?)\s+(?P<num>{_NUM})(?![\w,])",
+    re.I,
+)
+_RE_ISOLATED = re.compile(rf"[(,]\s*(?P<num>{_NUM})\s*(?=[),])")
+_RE_EQUALS = re.compile(rf"=\s*(?P<num>{_NUM})(?![\w,])")
 _RE_WORDS = re.compile(
     r"\b(?P<w>(?:" + "|".join(_WORD_NUM) + r"))(?:\s+|-)?(?P<m>hundred|thousand|lakh|lac)\b"
     r"(?:\s+(?:and\s+)?(?P<w2>(?:" + "|".join(_WORD_NUM) + r")))?"
@@ -192,7 +205,9 @@ def _normalize_number_words(text: str) -> str:
 
 
 def _to_float(num: str, mult: str | None) -> float:
-    v = float(num.replace(",", ""))
+    if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", num):  # "1.299" typed as thousands
+        num = num.replace(".", "")
+    v = float(re.sub(r"[,’'  ]", "", num))
     m = (mult or "").strip().lower()
     return v * _MULT_VAL[m] if m in _MULT_VAL else v
 
@@ -269,6 +284,24 @@ def _money_claims(text: str) -> list[_Claim]:
             if m.group("w2"):
                 base += _WORD_NUM[m.group("w2").lower()]
             add(m.start(), m.end(), float(base))
+    # verifier round 3: a bare figure in price context that no cue above caught: "is 1499",
+    # "was 1999 and is now 1499", "(1499)", "Blue Kurta, 1499, is airy", "x 2 = 2998"
+    for rx in (_RE_BARE_IS, _RE_ISOLATED, _RE_EQUALS):
+        for m in rx.finditer(text):
+            num = m.group("num")
+            s, e = m.start("num"), m.end("num")
+            val = _to_float(num, None)
+            if (
+                not free(s, e)
+                or val < 100
+                or val >= 1e7
+                or _is_id_like(num)
+                or _is_year(num)
+                or _UNIT_AFTER.match(text[e : e + 10])
+                or re.match(r"\s*(?:%|percent|per\s*cent|k\b|lakh|crore|thousand|hundred)", text[e : e + 12], re.I)
+            ):
+                continue
+            add(s, e, val)
     found.sort(key=lambda c: c.start)
     return found
 
@@ -296,8 +329,8 @@ _RE_SIZE_WORD = re.compile(
     re.I,
 )
 _RE_FIT = re.compile(
-    r"\b(?:runs?\s+(?:small|large|big|tight|true)|true\s+to\s+size|fits?\s+true|size\s+(?:up|down)|"
-    r"order\s+a\s+size|tts)\b",
+    r"\b(?:runs?\s+(?:small|large|big|tight|true|generous|loose|snug|roomy|narrow|wide)|"
+    r"true\s+to\s+size|fits?\s+true|size\s+(?:up|down)|order\s+a\s+size|tts)\b",
     re.I,
 )
 _RE_STOCK = re.compile(
@@ -307,7 +340,15 @@ _RE_STOCK = re.compile(
     r"\bready\s+to\s+ship\b|\bcurrently\s+available\b|\bavailable\s+(?:now|right\s+now|today)\b|"
     r"\bstock\s+(?:is\s+)?(?:low|limited|available)\b|\blow\s+stock\b|\blimited\s+stock\b|"
     r"\bselling\s+fast\b|\balmost\s+(?:gone|sold)\b|\bfew\s+(?:pieces?\s+)?left\b|"
-    r"\blast\s+few\b|\bhurry\b)"
+    r"\blast\s+few\b|\bhurry\b|"
+    # availability phrased without the word (verifier round 3)
+    r"\bin\s+the\s+warehouse\b|\bon\s+the\s+shel(?:f|ves)\b|\bstill\s+around\b|\bup\s+for\s+grabs\b|"
+    r"\bwaiting\b|\bawaits?\b|\bcan\s+be\s+(?:ordered|yours|had|bought)\b|"
+    r"\b(?:obtainable|purchasable|buyable|procurable|plentiful|abundant(?:ly)?)\b|"
+    r"\bplenty\s+(?:remain\w*|left|of\s+stock|available)\b|"
+    r"\b(?:easy|simple|a\s+breeze)\s+to\s+(?:get|find|buy|order)\b|"
+    r"\blots?\s+(?:of\s+)?(?:\w+\s+)?available\b|\bsizes?\s+(?:are\s+)?available\b|"
+    r"\bstill\s+in\s+(?:stock|store)\b|\bavailable\s+in\s+(?:all|every|most)\b)"
     r"|(?P<cnt>\b(?:only\s+)?(?<![\w.])(?P<n>\d+)\s+(?:pieces?|pcs|units?|items?|sets?|pairs?)?\s*"
     r"(?:left|remaining|in\s+stock|available)\b|\blast\s+(?P<n2>\d+)\b)",
     re.I,
@@ -326,23 +367,23 @@ _RE_DISCOUNT = re.compile(
 )
 _RE_DELIVERY = re.compile(
     r"\b(?:free\s+(?:shipping|delivery|returns?|exchange|cod)|complimentary\s+(?:shipping|delivery)|"
-    # "delivers a sleek cut" is the figurative verb (recorded ON p02 lost a sentence to it), not a
-    # shipping claim. ONLY third-person "delivers" + [article] + up to two plain words + an
-    # abstract quality noun from an allow-list is exempt; "we deliver", delivered/delivering and
-    # "delivers" + anything about speed, orders, doors or places stay claims (verifier round 2).
-    r"cash\s+on\s+delivery|cod\b|delivery|deliver(?:ed|ing)?\b|"
-    r"delivers\b(?!\s+(?:(?:an?|the|real|true|pure|some)\s+)?"
-    r"(?:(?!(?:great|good|fast|quick\w*|free|same|next|express|early|prompt\w*|order|parcel|"
-    r"door\w*|within|anywhere|country|to|by|in|across)\b)[a-z'\-‐-―]+\s+){0,2}"
-    r"(?:cut|polish|look|style|value|drama|elegance|comfort|shape|silhouette|sparkle|shine|"
-    r"charm|appeal|impact|finish|feel|vibe|pop|punch|class|sophistication|warmth|quality|"
-    r"performance|experience|statement|glamour|flair|edge|texture|detail|sleekness|durability|"
-    r"balance|structure|contrast)\b)|"
+    # every form of deliver*: the figurative "delivers <quality noun>" is lifted out afterwards by
+    # _figurative_delivers (verifier rounds 2-3), never by a lookahead here
+    r"cash\s+on\s+delivery|cod\b|delivery|deliver(?:s|ed|ing|able)?\b|deliverable|courier|parcels?|"
     r"ship(?:s|ped|ping|ment)?|dispatch(?:ed|es)?|"
-    r"arriv(?:e|es|ing|al)|express|next[\s\-]day|same[\s\-]day|return\s+policy|"
-    r"\d+[\s\-]days?\s+returns?|easy\s+returns?|pan[\s\-]india|"
-    r"pick[\s\-]?up\s+(?:today|tomorrow|in[\s\-]store|available)|available\s+for\s+pick[\s\-]?up|"
-    r"(?:in[\s\-]store|store|curbside)\s+pick[\s\-]?up|click\s*(?:and|&)\s*collect)\b",
+    r"arriv(?:e|es|ing|al)|express|next[\s\-]day|same[\s\-]day|return\s+policy|returnable|"
+    r"\d+[\s\-]days?\s+returns?|easy\s+returns?|hassle[\s\-]free\s+(?:exchange|returns?)|"
+    r"pan[\s\-]india|pick(?:ing)?\s+(?:\w+\s+){0,4}up\s+(?:at|in|from|today|tomorrow|yourself)\b|"
+    r"at\s+the\s+(?:store|shop|outlet)|"
+    r"pick[\s\-]?up\s+(?:today|tomorrow|in[\s\-]store|available|at\s+(?:the\s+)?store)|"
+    r"available\s+for\s+pick[\s\-]?up|"
+    r"(?:in[\s\-]store|store|curbside)\s+pick[\s\-]?up|click\s*(?:and|&)\s*collect|"
+    # reach / landing / door wording (verifier round 3: 'will land by', 'reaches you in', ...)
+    r"will\s+(?:land|arrive|reach)|(?:reach|reaches|reached|reaching)\s+(?:you|your)|lands?\s+by|"
+    r"at\s+your\s+(?:door|doorstep|home)|on\s+(?:its|the)\s+way|"
+    r"orders?\s+(?:go|goes|are\s+sent)\s+out|"
+    r"by\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day|by\s+(?:tomorrow|tonight|tmrw)|"
+    r"you(?:'ll|’ll|\s+will)\s+(?:get|receive)\s+[^.!?]{0,60}?\b(?:by|within|in)\s+\w+)\b",
     re.I,
 )
 _RE_DAYS = re.compile(
@@ -465,6 +506,8 @@ def _extract_claims(text: str) -> list[_Claim]:
     for m in _RE_DISCOUNT.finditer(text):
         claims.append(_Claim("discount", m.start(), m.end(), m.group(0).lower()))
     for m in _RE_DELIVERY.finditer(text):
+        if m.group(0).lower() == "delivers" and _figurative_delivers(text, m.end()):
+            continue
         claims.append(_Claim("delivery", m.start(), m.end(), m.group(0).lower()))
     for sent_s, sent_e in _sentences(text):
         sent = text[sent_s:sent_e]
@@ -607,18 +650,69 @@ _SIZE_ECHO_STOP = frozenset(
 )
 
 
-# Any other availability / fit / carry / sizing assertion in the sentence cancels the exemption
-# (verifier round 2: "For an XL kurta, yes we have it", "... this one fits perfectly", "... no
-# worries, we carry it", "... the Blue one has your size"). Deliberately broad: a false positive
-# only drops one sentence; a false negative lets an invented stock/fit statement through.
-_SIZE_ASSERTION = re.compile(
-    r"\b(?:have|has|had|having|got|carry|carries|carried|stock|stocked|restock\w*|available|"
-    r"availability|avail|fit|fits|fitted|fitting|(?:perfect|right|exact|ideal)\s+(?:fit|size|match)|"
-    r"match(?:es|ed)?|size|sizes|sizing|sized|true|yes|yeah|yep|sure|definitely|certainly|"
-    r"absolutely|worries|news|ready|ship|ships|shipped|plenty|sorted|covered|sold|"
-    r"unavailable|left|remaining|only)\b",
+# POSITIVE allow-list (verifier round 3): once item names, the echoed size and figures are taken
+# out, a sentence may hold ONLY these words to stay exempt. Every other content word ("warehouse",
+# "obtainable", "roomy", "will", "order", "have", "stock", ...) makes it a size claim. Closed on
+# purpose: a false positive drops one sentence, a false negative leaks an invented claim.
+_ECHO_NEUTRAL = frozenset(
+    "here are is am be see check out take look at option options pick picks pair below above our "
+    "top these this that those the a an for your you we us i and or with of to also then more some "
+    "other another few two three four five six seven eight nine ten one both all each every any "
+    "recommend recommended suggest suggested picked chosen selected handpicked curated list lineup "
+    "range collection from set sets bundle under over within budget up between item items piece "
+    "pieces style styles looks outfit outfits there so as if it its they them their which what who "
+    "where when please let me know tell ask like love want need looking find found show showing "
+    "shown choice choices try grab consider choose opt s re ll ve d m t".split()
+)
+_ECHO_DESCRIPTIVE = frozenset(
+    "offer offers gives give features feature vibrant print prints printed pattern patterned eye "
+    "catching friendly soft light airy classic elegant stylish lovely great good nice solid "
+    "comfortable cozy sleek smart crisp bold bright fresh rich deep pretty beautiful gorgeous "
+    "charming versatile timeless festive casual formal ethnic traditional modern trendy chic "
+    "graceful polished embroidered embroidery handcrafted detail details cut blend fabric weave "
+    "texture colour color shade hue tone palette occasion wedding party office everyday wear day "
+    "night summer winter season sparkle shine glitter silk cotton linen wool denim satin velvet "
+    "chiffon georgette rayon viscose polyester".split()
+)
+# "is here" / "is in" / "is out" / "is up" read as availability even though each word is neutral
+_ECHO_BIGRAM_CLAIM = re.compile(
+    r"\b(?:is|are|was|were)\s+(?:here|in|on|out|up|there|mine|yours|ours|yet)\b", re.I
+)
+
+
+def _closed_list_only(text: str) -> bool:
+    """True when every word of ``text`` is neutral presentation or plain description."""
+    from src.agents.grounded_names import _COLOURS, _GARMENTS
+
+    if _ECHO_BIGRAM_CLAIM.search(text):
+        return False
+    allowed = _ECHO_NEUTRAL | _ECHO_DESCRIPTIVE | _COLOURS | _GARMENTS
+    return all(w.lower() in allowed for w in re.findall(r"[A-Za-z]+", text))
+
+
+# "delivers a sleek cut": ONLY third-person "delivers" + [article] + up to two plain words + an
+# abstract quality noun, with nothing but closed-list words after it, is figurative. "We deliver",
+# delivered / delivering and "delivers" + speed / order / door / place wording stay claims.
+_FIG_AFTER = re.compile(
+    r"\s+(?:(?:an?|the|real|true|pure|some)\s+)?"
+    r"(?:(?!(?:great|good|fast|quick\w*|free|same|next|express|early|prompt\w*|order|parcel|"
+    r"door\w*|within|anywhere|country|to|by|in|across)\b)[a-z'\-‐-―]+\s+){0,2}"
+    r"(?:cut|polish|look|style|value|drama|elegance|comfort|shape|silhouette|sparkle|shine|"
+    r"charm|appeal|impact|finish|feel|vibe|pop|punch|class|sophistication|warmth|quality|"
+    r"performance|experience|statement|glamour|flair|edge|texture|detail|sleekness|durability|"
+    r"balance|structure|contrast)\b",
     re.I,
 )
+
+
+def _figurative_delivers(text: str, end: int) -> bool:
+    """Whether the "delivers" that ends at ``end`` is the figurative verb (no shipping claim)."""
+    m = _FIG_AFTER.match(text, end)
+    if m is None:
+        return False
+    stop = re.search(r"[.!?\n]", text[m.end() :])
+    rest = text[m.end() : m.end() + stop.start()] if stop else text[m.end() :]
+    return not re.search(r"\d", rest) and _closed_list_only(rest)
 
 
 def _size_request_echo(
@@ -652,7 +746,7 @@ def _size_request_echo(
     for lo, hi in [*name_spans, (start, end)]:  # an item's own name ("Plus Size ...") is no claim
         for k in range(max(lo, 0), min(hi, len(rest))):
             rest[k] = " "
-    return _SIZE_ASSERTION.search("".join(rest)) is None
+    return _closed_list_only("".join(rest))
 
 
 def _size_tokens(it: dict[str, Any]) -> set[str]:

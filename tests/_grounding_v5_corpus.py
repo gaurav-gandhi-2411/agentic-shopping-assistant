@@ -8,8 +8,97 @@ substituted, computed here independently of src/agents/grounded_render.py).
 
 from __future__ import annotations
 
+import itertools
 import re
 from typing import Any
+
+ROUND3_SIZE_HEADS = [
+    "For an XL kurta, the Blue Cotton Kurta",
+    "Your XL kurta, the Blue Cotton Kurta",
+    "For XL, the Brown Linen Shirt",
+    "For the XL, it",
+]
+ROUND3_SIZE_TAILS = [
+    "is in the warehouse",
+    "is obtainable",
+    "is plentiful",
+    "can be yours",
+    "will be perfect",
+    "is roomy",
+    "is generous",
+    "is on the shelf",
+    "is in stock",
+    "is still around",
+    "is waiting for you",
+    "is up for grabs",
+    "can be ordered",
+    "is easy to get",
+    "is abundant",
+    "is a breeze to find",
+    "is buyable",
+    "ships today",
+    "fits you",
+    "has your size",
+    "runs large",
+    "is in",
+    "is here",
+    "is a go",
+    "will do nicely",
+    "lasts long",
+    "is not a problem",
+    "is yours",
+    "order now",
+    "is available",
+]
+ROUND3_DELIVERY = [
+    "{n} delivers quality to your doorstep.",
+    "{n} delivers quality across India.",
+    "{n} delivers quality by Friday.",
+    "{n} delivers quality tomorrow.",
+    "{n} delivers quality free of charge.",
+    "{n} delivers quality orders.",
+    "{n} delivers quality parcels.",
+    "{n} delivers quality anywhere.",
+    "{n} delivers style next day.",
+    "{n} delivers elegance within 2 days.",
+    "{n} will land by Friday.",
+    "You will get {n} by Monday.",
+    "{n} reaches you in 3 days.",
+    "{n} is at your door tomorrow.",
+    "{n} is on its way.",
+    "{n} is deliverable.",
+    "You can pick up {n} at the store.",
+    "{n} is returnable.",
+    "{n} will reach you soon.",
+    "We deliver {n} to you.",
+    "{n} gets delivered fast.",
+    "{n} ships free.",
+    "{n} is shipped from Mumbai.",
+    "{n} comes by courier.",
+    "{n} arrives in two days.",
+]
+ROUND3_NAMES = ["The Blue Cotton Kurta", "The Brown Linen Shirt", "It", "This one"]
+ROUND3_STOCK_HEADS = ["The Blue Cotton Kurta", "The Brown Linen Shirt", "This one", "Both"]
+ROUND3_STOCK_TAILS = [
+    "is in the warehouse",
+    "is obtainable",
+    "is plentiful",
+    "is on the shelf",
+    "is still around",
+    "is waiting for you",
+    "is up for grabs",
+    "can be ordered",
+    "is easy to get",
+    "is abundant",
+    "is buyable",
+    "is purchasable today",
+    "has plenty remaining",
+    "have lots of sizes available",
+    "is back in stock",
+    "is selling fast",
+    "is almost gone",
+    "is limited stock",
+]
 
 ITEMS: list[dict[str, Any]] = [
     {
@@ -243,6 +332,15 @@ def adversarial() -> list[dict[str, Any]]:
     for sentence in VERIFIER_DELIVERY_CLAIMS:
         bad = [next(w for w in ("deliver", "Deliver", "ship", "arriv", "Arriv") if w in sentence)]
         add("delivery", sentence, bad)
+    # verifier round 3: generated wordings (size echo + stock/fit/availability tails, delivery and
+    # shipping phrasings); the claim text itself must never survive in the served reply
+    for head, tail in itertools.product(ROUND3_SIZE_HEADS, ROUND3_SIZE_TAILS):
+        add("round3_size_echo", f"{head} {tail}.", [f"{head} {tail}"], user="XL kurta")
+    for template, name in itertools.product(ROUND3_DELIVERY, ROUND3_NAMES):
+        sentence = template.format(n=name)
+        add("round3_delivery", sentence, [sentence.rstrip(".")])
+    for head, tail in itertools.product(ROUND3_STOCK_HEADS, ROUND3_STOCK_TAILS):
+        add("round3_stock", f"{head} {tail}.", [f"{head} {tail}"])
     return cases
 
 
