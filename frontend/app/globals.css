@@ -18,8 +18,8 @@
  *   hairline    purely decorative dividers; exempt from contrast, never identifies a control
  *   owned       "Owned" badge fill, with owned-foreground (ink) text — not gold text
  *
- * Dark follows prefers-color-scheme; the `.dark` / `.light` classes force a subtree
- * (DemoBanner is .dark; partner mock pages are .light).
+ * Light only at launch: dark tokens apply ONLY under an explicit `.dark` ancestor (never via
+ * prefers-color-scheme). DemoBanner is .dark; partner mock pages are .light.
  */
 @layer base {
   :root {

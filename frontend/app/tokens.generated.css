@@ -32,42 +32,7 @@
   color-scheme: light;
 }
 
-/* Dark follows the OS preference unless a subtree opts out with .light. */
-@media (prefers-color-scheme: dark) {
-  :root:not(.light) {
-    --background: 46 37 40; /* #2E2528 */
-    --foreground: 250 246 241; /* #FAF6F1 */
-    --card: 58 47 51; /* #3A2F33 */
-    --card-foreground: 250 246 241; /* #FAF6F1 */
-    --popover: 58 47 51; /* #3A2F33 */
-    --popover-foreground: 250 246 241; /* #FAF6F1 */
-    --primary: 217 190 130; /* #D9BE82 */
-    --primary-foreground: 46 37 40; /* #2E2528 */
-    --primary-hover: 232 208 154; /* #E8D09A */
-    --secondary: 63 50 54; /* #3F3236 */
-    --secondary-foreground: 250 246 241; /* #FAF6F1 */
-    --muted: 63 50 54; /* #3F3236 */
-    --muted-foreground: 211 200 188; /* #D3C8BC */
-    --accent: 63 50 54; /* #3F3236 */
-    --accent-foreground: 250 246 241; /* #FAF6F1 */
-    --destructive: 242 154 144; /* #F29A90 */
-    --destructive-foreground: 46 37 40; /* #2E2528 */
-    --destructive-wash: 74 44 44; /* #4A2C2C */
-    --border: 155 141 147; /* #9B8D93 */
-    --input: 155 141 147; /* #9B8D93 */
-    --hairline: 74 63 68; /* #4A3F44 */
-    --ring: 217 190 130; /* #D9BE82 */
-    --gold-mark: 217 190 130; /* #D9BE82 */
-    --gold-text: 227 200 135; /* #E3C887 */
-    --owned: 232 163 61; /* #E8A33D */
-    --owned-foreground: 46 37 40; /* #2E2528 */
-    --blush-200: 74 58 62; /* #4A3A3E */
-    --sage-200: 63 74 65; /* #3F4A41 */
-    color-scheme: dark;
-  }
-}
-
-/* Explicit islands (DemoBanner is .dark today; partner mock pages are .light). */
+/* Dark applies only under an explicit .dark ancestor (DemoBanner today). */
 .dark {
   --background: 46 37 40; /* #2E2528 */
   --foreground: 250 246 241; /* #FAF6F1 */
@@ -100,6 +65,7 @@
   color-scheme: dark;
 }
 
+/* Forces light inside a .dark subtree (partner mock pages). */
 .light {
   --background: 250 246 241; /* #FAF6F1 */
   --foreground: 59 50 48; /* #3B3230 */

@@ -3,7 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs"
 import path from "node:path"
 import { describe, expect, it } from "vitest"
 import tokens from "./brand-tokens.json"
-import { NEED, PAIRS, evaluate, ratio } from "../scripts/contrast.mjs"
+import { NEED, PAIRS, evaluate, ratio, resolve } from "../scripts/contrast.mjs"
 
 const ROOT = path.resolve(__dirname, "..")
 
@@ -74,6 +74,23 @@ describe("brand tokens: single source", () => {
     }
     for (const d of ["app", "components", "lib"]) walk(path.join(ROOT, d))
     expect(offenders).toEqual([])
+  })
+
+  it("light only at launch: no prefers-color-scheme block, :root carries the light tokens", () => {
+    const css = readFileSync(path.join(ROOT, "app/tokens.generated.css"), "utf8")
+    expect(css).not.toMatch(/prefers-color-scheme/)
+    const rootBlock = /:root\s*\{([^}]*)\}/.exec(css)?.[1] ?? ""
+    expect(rootBlock).toContain("color-scheme: light")
+    expect(rootBlock).toContain(`/* ${tokens.light.background} */`)
+    expect(rootBlock).not.toContain(`/* ${tokens.dark.background} */`)
+    // dark exists, but only behind an explicit .dark ancestor
+    const darkBlock = /\.dark\s*\{([^}]*)\}/.exec(css)?.[1] ?? ""
+    expect(darkBlock).toContain(`/* ${tokens.dark.background} */`)
+  })
+
+  it("composites alpha washes the way Tailwind renders them", () => {
+    expect(resolve({ a: "#000000", b: "#FFFFFF" }, "a/50@b")).toBe("#808080")
+    expect(resolve({ a: "#000000" }, "a/50@missing")).toBeUndefined()
   })
 
   it("fonts are self-hosted: no next/font/google import", () => {
