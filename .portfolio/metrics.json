@@ -6,11 +6,11 @@
     {
       "id": "style-maitri:catalogue-size",
       "label": "Cross-store catalogue",
-      "value": "89,407 items across 38 stores",
-      "source_file": "reports/served_index_2026-12-01.md",
-      "source_line": 79,
-      "commit_sha": "760030bb217b69b25d92032285210153ff535eb8",
-      "measured_at": "2026-12-01"
+      "value": "88,947 searchable items across 38 indexed stores",
+      "source_file": "reports/served_index_2026-12-05.md",
+      "source_line": 8,
+      "commit_sha": "b9c3dc94889c4cfd3fddf4fd1fd2d15105b6be99",
+      "measured_at": "2026-12-05"
     }
   ]
 }

@@ -43,10 +43,12 @@ real PDP on the brand's own site.
 | **Fashor** | `fashor` | Live Shopify | 2,343 | ₹499–₹7,399 | `Ethnic kurta sets for wedding` |
 | **Virgio** | `virgio` | Live Shopify | 1,615 | ₹359–₹4,999 | `Sustainable linen dresses` |
 
-The live product serves 89,407 items from 38 stores (as of 2026-12-01). The served index is the
+The live product searches 88,947 items from 38 indexed stores (89,407 indexed, 460 excluded as
+non-fashion; as of 2026-12-05). The served index is the
 legacy flat layout, so there is no build manifest or build id: the counts and the price ranges for
 the Shopify rows come from the served `catalogue.parquet`, filtered to public stores, and match
-the live `/readyz` total (`reports/served_index_2026-12-01.md`). The live index also carries
+the live `/readyz` total (`reports/served_index_2026-12-01.md`; the per-store counts above are
+indexed counts as of 2026-12-01, the searchable total is in `reports/served_index_2026-12-05.md`). The live index also carries
 stores that are not listed in this demo table; Myntra, Flipkart and H&M are not served.
 
 See **[BRANDS.md](BRANDS.md)** for the full reference sheet including Buy-CTA URL verification and

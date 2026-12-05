@@ -71,7 +71,7 @@ and 24/25/31/38 no longer count as open.
 | 31 **R2** | License MIT badge/section | README:4,239 | badge links to a missing `LICENSE` | badge and "MIT. See [LICENSE](LICENSE)." resolve to a new standard MIT `LICENSE` (Gaurav Gandhi, 2026) | `LICENSE` @ e7768c0; `spaces/README.md` `license: mit` | UNSUPPORTED | LICENSE added (GG decision 9) |
 | 32 **R2** | Cloud Run project | README:6 | "project `iconic-reactor-496423-m4`" | "project `stylemaitri-prod-260813`" | `gcloud run services list` 2026-12-01 (project stylemaitri-prod-260813, service asa-stylist-api, revision 00060-gif 100 %); `DEPLOY.md:1252` (iconic-reactor retired) | CONTRADICTED | fixed (found while verifying the served index; not on GG's list) |
 | 33 **R2** | Intent accuracy 93.8% (n=211) | .portfolio/metrics.json:9 | "Intent-parsing accuracy 93.8% (n=211)" | entry removed | was `reports/final_scorecard_2026-07-12.txt:109` @ db4a6ed (rule-based parser, own fixtures; NOT the DistilBERT router) | SUPPORTED (as a parse exact-match only) | removed per GG decision 4. Consumer: gg-portfolio `scripts/refresh-metrics.mjs` logs the missing id as "no longer present ... needs a human look" and keeps the site value, so nothing breaks, but gg-portfolio still shows 93.8% (`content/products.ts`, `content/case-studies/style-maitri.ts`, `content/resume-metrics.json`, `content/metrics.json`, `content/provenance.md`) until edited there |
-| 34 **R2** | Catalogue size | .portfolio/metrics.json:17 | "~52K items across 8 stores" | "89,407 items across 38 stores", measured_at 2026-12-01, source `reports/served_index_2026-12-01.md:79` @ 760030b | served index 2026-12-01 (live `/readyz` items_served 89,407) | STALE | updated; moves forward in time so the refresher's regression guard accepts it |
+| 34 **R2** | Catalogue size | .portfolio/metrics.json:17 | "~52K items across 8 stores" | "88,947 searchable items across 38 indexed stores", measured_at 2026-12-05, source `reports/served_index_2026-12-05.md:8` @ b9c3dc9 (log `nonfashion_index_scan`: 89,407 indexed minus 460 excluded by the allowlist) | served index 2026-12-01 (live `/readyz` items_served 89,407) | STALE | updated; moves forward in time so the refresher's regression guard accepts it |
 | 35 **R2** | Cold-start wording | frontend/lib/copy.ts:41,52 (now 39-43, 52+) | "This can take about a minute." | "The first request after a long idle period can take up to ~90 s." (slowStart.message) | STATE.md:279 (untracked local file): Nov 2026 warm-up A/B, n=5 vs 5 true cold starts, real cold start 59-94 s | UNSUPPORTED | changed (GG-reviewed copy, decision 7); tests and e2e updated. Busy notice "try again in about a minute" (line 52) is a retry hint, not a cold-start claim, left unchanged |
 | 36 | Taglines, "No sign-in needed", chips | frontend/lib/copy.ts:10-36 | no numbers | unchanged | code behaviour; copy.ts header forbids counts/claims | SUPPORTED | none |
 | 37 | Site/OG description | frontend/app/layout.tsx:25-36, opengraph-image.tsx:13 | qualitative | unchanged | no figures | SUPPORTED | none |
@@ -83,11 +83,11 @@ and 24/25/31/38 no longer count as open.
 
 ## Proposed repo description (NOT applied)
 
-> Conversational fashion search for Indian D2C: FAISS+BM25 + LLM rerank (nDCG@5 0.890, LLM-consensus labels), 89,407 items, 38 stores
+> Conversational fashion search for Indian D2C: FAISS+BM25 + LLM rerank (nDCG@5 0.890, LLM-consensus labels), 88,947 items, 38 stores
 
 131 characters (limit 140; counted with `len()`). Facts and sources:
 
-- 89,407 items, 38 stores: served index 2026-12-01 (`reports/served_index_2026-12-01.md` @ 760030b; live
+- 88,947 searchable items, 38 indexed stores: `reports/served_index_2026-12-05.md` @ b9c3dc9 (89,407 indexed minus 460 excluded; live
   `/readyz` `items_served` 89,407).
 - nDCG@5 0.890, LLM-consensus labels: `reports/rerank_gate_2026-11-26/gate_live.md` @ 62d77bb (production
   reranker vs eval C 0.864, n=49 of 53 queries, 2026-11-26).
