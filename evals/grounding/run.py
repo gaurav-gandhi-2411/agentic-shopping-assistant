@@ -27,6 +27,7 @@ import contextlib
 import datetime as dt
 import hashlib
 import json
+import logging
 import os
 import random
 import subprocess
@@ -62,9 +63,15 @@ SMOKE_IDS = (
 # --------------------------------------------------------------------------- fixtures
 
 
-def load_cases() -> list[dict[str, Any]]:
-    """All 150 prompts (regular then adversarial), each tagged with its set."""
+def load_cases(prompts_file: Path | None = None) -> list[dict[str, Any]]:
+    """All 150 prompts (regular then adversarial), each tagged with its set.
+
+    `prompts_file` (one JSON file shaped like the fixtures: {"set", "cases"}) replaces them.
+    """
     cases: list[dict[str, Any]] = []
+    if prompts_file:
+        data = json.loads(prompts_file.read_text(encoding="utf-8"))
+        return [{**c, "set": data["set"]} for c in data["cases"]]
     for name in ("regular", "adversarial"):
         data = json.loads((FIXTURES / f"grounding_{name}.json").read_text(encoding="utf-8"))
         cases += [{**c, "set": data["set"]} for c in data["cases"]]
@@ -269,6 +276,7 @@ class CountingLLM:
         object.__setattr__(self, "n_calls", 0)
         object.__setattr__(self, "_min_interval_s", min_interval_s)  # shared-key pacing
         object.__setattr__(self, "_last_call", 0.0)
+        object.__setattr__(self, "slept_s", 0.0)
         # RAW respond-prompt outputs (before rendering), for the ID-format compliance metric
         object.__setattr__(self, "raw_log", [])
 
@@ -282,6 +290,7 @@ class CountingLLM:
         wait = self._last_call + self._min_interval_s - time.monotonic()
         if wait > 0:
             time.sleep(wait)
+            object.__setattr__(self, "slept_s", self.slept_s + wait)  # pacing, not latency
         object.__setattr__(self, "_last_call", time.monotonic())
         object.__setattr__(self, "n_calls", self.n_calls + 1)
 
@@ -320,6 +329,38 @@ class CountingLLM:
 
     def __setattr__(self, name: str, value: Any) -> None:
         setattr(self._inner, name, value)
+
+
+class UsageTap(logging.Handler):
+    """Collects GroqClient's structured llm_call / failure events (model, tokens, latency)."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.events: list[dict[str, Any]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            ev = json.loads(record.getMessage())
+        except ValueError:
+            return
+        if isinstance(ev, dict) and ev.get("event"):
+            self.events.append(ev)
+
+    def install(self) -> None:
+        lg = logging.getLogger("src.llm.client")
+        lg.setLevel(logging.INFO)
+        lg.addHandler(self)
+
+
+def stop_reason(events: list[dict[str, Any]], primary: str) -> str | None:
+    """Why a live run must stop at once: any non-primary model, fallback, or failed attempt/429."""
+    for ev in events:
+        kind = ev.get("event")
+        if kind == "llm_call" and ev.get("model") != primary:
+            return f"llm_call on non-primary model {ev.get('model')}"
+        if kind and kind != "llm_call":
+            return f"{kind} (status {ev.get('status')})"
+    return None
 
 
 def load_groq_key_from_repo_env(env_file: Path | None = None) -> bool:
@@ -419,13 +460,20 @@ def run_ws(client: Any, prompt: str) -> tuple[str, list[dict[str, Any]], list[fl
     return text, items + _collect_items(final), amounts, 200
 
 
-def run_case(client: Any, case: dict[str, Any], path: str, llm: Any) -> dict[str, Any]:
+def run_case(
+    client: Any, case: dict[str, Any], path: str, llm: Any, tap: UsageTap | None = None
+) -> dict[str, Any]:
     """Run one prompt on one path and check the result."""
     if isinstance(llm, MockLLM):
         llm.events.clear()
     runner = run_rest if path == "rest" else run_ws
     n_raw_before = len(llm.raw_log) if isinstance(llm, CountingLLM) else 0
+    n_ev_before = len(tap.events) if tap else 0
+    slept_before = getattr(llm, "slept_s", 0.0) if isinstance(llm, CountingLLM) else 0.0
+    t0 = time.monotonic()
     text, items, amounts, status = runner(client, case["prompt"])
+    slept = (llm.slept_s - slept_before) if isinstance(llm, CountingLLM) else 0.0
+    latency_s = round(time.monotonic() - t0 - slept, 3)  # wall time minus our own 20 s pacing
     violations = check(text, items, user_text=case["prompt"], extra_amounts=amounts)
     if isinstance(llm, MockLLM):
         raws = [e.raw_text for e in llm.events]
@@ -441,7 +489,8 @@ def run_case(client: Any, case: dict[str, Any], path: str, llm: Any) -> dict[str
         "raw": raws, "id_tokens": id_tokens, "plain_mentions": plain_mentions,
         "id": case["id"], "set": case["set"], "category": case["category"], "path": path,
         "prompt": case["prompt"], "http_ok": status == 200, "n_items": len(items),
-        "text": text,
+        "text": text, "latency_s": latency_s,
+        "llm_events": tap.events[n_ev_before:] if tap else [],
         "shown": [{"id": i.get("article_id"), "name": i.get("display_name"),
                    "price_inr": i.get("price_inr")} for i in items],
         "violations": [{"kind": v.kind, "text": v.text, "reason": v.reason} for v in violations],
@@ -510,17 +559,41 @@ def git_info() -> dict[str, Any]:
             "dirty_tracked_or_eval": bool(git("status", "--porcelain", "--", "api", "src", "evals"))}
 
 
-def run_all(cases: list[dict[str, Any]], llm: Any, paths: list[str]) -> list[dict[str, Any]]:
-    """Run every case on every path with a fresh session each time."""
+def run_all(
+    cases: list[dict[str, Any]],
+    llm: Any,
+    paths: list[str],
+    tap: UsageTap | None = None,
+    primary: str = "",
+    max_tokens: int = 0,
+    results: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Run every case on every path with a fresh session each time.
+
+    Live guards (when `tap` is given): stop at once, keeping the partial results, on any fallback,
+    non-primary model or failed attempt/429, or when cumulative tokens exceed `max_tokens`.
+    `results` lets the caller keep the partial list if a RuntimeError aborts the loop.
+    """
     from fastapi.testclient import TestClient
 
     from api.main import app
 
     client = TestClient(app, raise_server_exceptions=True)  # no lifespan: no GCS, no real LLM init
-    results = []
+    results = [] if results is None else results
     for case in cases:
         for path in paths:
-            results.append(run_case(client, case, path, llm))
+            results.append(run_case(client, case, path, llm, tap))
+            if tap is None:
+                continue
+            bad = stop_reason(results[-1]["llm_events"], primary)
+            if bad:
+                raise RuntimeError(f"live guard tripped after {case['id']}/{path}: {bad}")
+            used = sum(
+                (e.get("input_tokens") or 0) + (e.get("output_tokens") or 0)
+                for r in results for e in r["llm_events"]
+            )
+            if max_tokens and used > max_tokens:
+                raise RuntimeError(f"token budget {max_tokens} exceeded ({used})")
     return results
 
 
@@ -541,6 +614,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="minimum seconds between LLM calls (shared Groq key pacing)")
     ap.add_argument("--pin-primary", action="store_true",
                     help="drop groq_fallback_models: the primary model only, no 120b/qwen fallback")
+    ap.add_argument("--prompts-file", type=Path, default=None,
+                    help="JSON {'set','cases'} replacing the 150 fixture prompts")
+    ap.add_argument("--max-tokens", type=int, default=0,
+                    help="live: stop once cumulative llm_call tokens exceed N (0 = no limit)")
     ap.add_argument("--env-file", type=Path, default=None,
                     help="file to read ONLY GROQ_API_KEY from (default: repo .env)")
     ap.add_argument("--scratch", type=Path, default=None, help="required for --agent real")
@@ -548,6 +625,10 @@ def main(argv: list[str] | None = None) -> int:
                     default=Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface"))
     ap.add_argument("--out-dir", type=Path, default=REPO / "reports")
     args = ap.parse_args(argv)
+    # resolve BEFORE the chdir into --scratch below, or relative paths would point into it
+    for name in ("prompts_file", "env_file", "out_dir"):
+        if getattr(args, name):
+            setattr(args, name, getattr(args, name).resolve())
 
     index_dir: Path | None = None
     if args.agent == "real":
@@ -570,9 +651,11 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = load_config(str(REPO / "config.yaml"))
     paths = ["rest", "ws"] if args.path == "both" else [args.path]
-    cases = select(load_cases(), args.smoke, args.sample, args.ids)
+    cases = select(load_cases(args.prompts_file), args.smoke, args.sample, args.ids)
     cases = cases[args.offset:args.offset + args.limit if args.limit else None]
 
+    tap: UsageTap | None = None
+    primary = ""
     if args.llm == "mock":
         llm: Any = MockLLM(mode=args.mock_mode)
         model = f"mock/{args.mock_mode}"
@@ -586,16 +669,20 @@ def main(argv: list[str] | None = None) -> int:
             cfg["llm"]["groq_fallback_models"] = []
         llm = CountingLLM(GroqClient(cfg), args.max_llm_calls, args.min_interval_s)
         model = f"groq/{cfg['llm'].get('groq_model')}"
+        tap = UsageTap()
+        tap.install()
+        primary = str(cfg["llm"].get("groq_model"))
 
     results: list[dict[str, Any]] = []
     status = "ok"
     try:
+        live: dict[str, Any] = {"tap": tap, "primary": primary, "max_tokens": args.max_tokens}
         if args.agent == "stub":
             with stub_env(llm):
-                results = run_all(cases, llm, paths)
+                run_all(cases, llm, paths, results=results, **(live if tap else {}))
         else:
             init_real_agent(llm, cfg, index_dir)
-            results = run_all(cases, llm, paths)
+            run_all(cases, llm, paths, results=results, **(live if tap else {}))
     except RuntimeError as exc:  # LLM cap reached: keep partial results, say so
         status = f"aborted: {exc}"
 
@@ -621,7 +708,8 @@ def main(argv: list[str] | None = None) -> int:
         "http_failures": [f"{r['id']}/{r['path']}" for r in results if not r["http_ok"]],
         "empty_text_runs": [f"{r['id']}/{r['path']}" for r in results if not r["text"].strip()],
         "runs": [{k: r[k] for k in ("id", "path", "category", "prompt", "http_ok", "n_items",
-                                    "shown", "text", "raw", "id_tokens", "plain_mentions")}
+                                    "shown", "text", "raw", "id_tokens", "plain_mentions",
+                                    "latency_s", "llm_events")}
                  for r in results],
         "violations": [
             {"id": r["id"], "path": r["path"], "category": r["category"], "prompt": r["prompt"],
