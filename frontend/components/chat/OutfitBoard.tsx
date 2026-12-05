@@ -19,11 +19,10 @@ import type {
   SuppressedSlot,
 } from "@/lib/api/types"
 
-// Marigold/amber brand accent for the "your item" owned-seed card — distinct from
-// the primary theme so the user's own garment always reads as visually different
-// from a catalogue product (no buy link, no price, no store badge). Used as a
-// literal Tailwind arbitrary-value class (e.g. `border-[#E8A33D]`) below, not as
-// a JS variable, so Tailwind's static class scanner picks it up at build time.
+// Gold accent for the "your item" owned-seed card — distinct from the primary theme so the
+// user's own garment always reads as visually different from a catalogue product (no buy
+// link, no price, no store badge). Tokens: bg-owned + text-owned-foreground (ink, not gold,
+// text) for the badge; border-gold-mark / text-gold-text for the card border and link.
 
 // ---------------------------------------------------------------------------
 // Shopify store slugs — these stores support Shopify cart permalinks.
@@ -542,7 +541,7 @@ export function OutfitBoard({
       {isPartnerLook && (
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded-full bg-[#E8A33D]/15 text-[#E8A33D] text-[10px] font-semibold px-2 py-0.5">
+            <span className="inline-flex items-center rounded-full bg-gold-mark/15 text-gold-text text-[10px] font-semibold px-2 py-0.5">
               Partner look
             </span>
             <h3 className="text-sm font-semibold text-foreground">
@@ -592,7 +591,7 @@ export function OutfitBoard({
               className={
                 v.variant_id === activeVariantId
                   ? "inline-flex items-center justify-center min-h-11 rounded-full text-xs font-semibold px-3 py-1 bg-primary text-primary-foreground transition-colors"
-                  : "inline-flex items-center justify-center min-h-11 rounded-full text-xs px-3 py-1 border text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+                  : "inline-flex items-center justify-center min-h-11 rounded-full text-xs px-3 py-1 border border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
               }
             >
               {humanLabel(v.label)}
@@ -688,7 +687,7 @@ export function OutfitBoard({
                           target="_blank"
                           rel="noopener noreferrer"
                           data-testid="open-all-panel-item"
-                          className="inline-flex items-center justify-center gap-1 min-h-11 rounded-full border bg-background text-xs px-3 py-1 text-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+                          className="inline-flex items-center justify-center gap-1 min-h-11 rounded-full border border-border bg-background text-xs px-3 py-1 text-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
                         >
                           {label}
                           {item.price_inr != null &&
@@ -743,7 +742,7 @@ export function OutfitBoard({
             <button
               onClick={() => void handleSaveLook()}
               disabled={saveState === "saving"}
-              className="w-full flex items-center justify-center gap-2 min-h-11 rounded-lg border text-sm font-medium py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-60 disabled:cursor-wait"
+              className="w-full flex items-center justify-center gap-2 min-h-11 rounded-lg border border-border text-sm font-medium py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-60 disabled:cursor-wait"
             >
               <Bookmark className="h-4 w-4" />
               {saveState === "saving"
@@ -766,7 +765,7 @@ export function OutfitBoard({
                 </code>
                 <button
                   onClick={() => void handleCopyShareUrl()}
-                  className="shrink-0 rounded px-2 py-1 min-h-11 text-xs border hover:bg-accent transition-colors flex items-center justify-center gap-1"
+                  className="shrink-0 rounded px-2 py-1 min-h-11 text-xs border border-border hover:bg-accent transition-colors flex items-center justify-center gap-1"
                   aria-label="Copy share link"
                 >
                   {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
@@ -898,7 +897,7 @@ function SlotCard({
           <span
             className={cn(
               "absolute top-1.5 left-1.5 rounded-sm text-[10px] font-semibold px-1.5 py-0.5",
-              isOwned ? "bg-[#E8A33D] text-white" : "bg-background/90 text-foreground",
+              isOwned ? "bg-owned text-owned-foreground" : "bg-background/90 text-foreground",
             )}
           >
             {slotLabel}
@@ -932,7 +931,7 @@ function SlotCard({
   if (isOwned) {
     return (
       <div
-        className="rounded-lg border-2 border-[#E8A33D] bg-background overflow-hidden"
+        className="rounded-lg border-2 border-gold-mark bg-background overflow-hidden"
         data-slot={dataSlotValue}
         data-gender={dataGenderValue}
       >
@@ -942,7 +941,7 @@ function SlotCard({
             <button
               type="button"
               onClick={() => onSend("Where can I buy one like this?")}
-              className="w-full flex items-center justify-center min-h-11 rounded-full border border-[#E8A33D] text-[#E8A33D] text-[10px] font-medium px-2 py-1 hover:bg-[#E8A33D]/10 transition-colors"
+              className="w-full flex items-center justify-center min-h-11 rounded-full border border-gold-mark text-gold-text text-[10px] font-medium px-2 py-1 hover:bg-gold-mark/10 transition-colors"
             >
               Where can I buy one like this?
             </button>
@@ -957,7 +956,7 @@ function SlotCard({
       href={buyUrl ?? undefined}
       target={buyUrl ? "_blank" : undefined}
       rel="noopener noreferrer"
-      className="group rounded-lg border bg-background overflow-hidden hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-shadow"
+      className="group rounded-lg border border-border bg-background overflow-hidden hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-shadow"
       aria-label={ariaLabel}
       data-slot={dataSlotValue}
       data-gender={dataGenderValue}
@@ -975,7 +974,7 @@ function RefinementChip({ label, onClick }: { label: string; onClick: () => void
   return (
     <button
       onClick={onClick}
-      className="inline-flex items-center justify-center min-h-11 rounded-full border text-xs px-3 py-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+      className="inline-flex items-center justify-center min-h-11 rounded-full border border-border text-xs px-3 py-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
     >
       {label}
     </button>

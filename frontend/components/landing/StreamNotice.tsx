@@ -40,7 +40,7 @@ export function StreamNotice({ kind, retryAfterSeconds, onRetry }: Props) {
     <div
       role="alert"
       data-notice={kind}
-      className="mx-4 my-3 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-foreground"
+      className="mx-4 my-3 rounded-xl border border-hairline bg-muted px-4 py-3 text-sm text-foreground"
     >
       <p>{messageFor(kind, retryAfterSeconds)}</p>
       {showRetry && (

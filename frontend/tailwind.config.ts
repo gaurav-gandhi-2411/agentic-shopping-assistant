@@ -1,6 +1,9 @@
 import type { Config } from "tailwindcss"
 import defaultTheme from "tailwindcss/defaultTheme"
 
+/** Token CSS variable -> Tailwind colour with alpha support (vars are "R G B" channels). */
+const rgb = (name: string): string => `rgb(var(--${name}) / <alpha-value>)`
+
 const config: Config = {
   darkMode: ["class"],
   content: [
@@ -22,50 +25,55 @@ const config: Config = {
         serif: ["var(--font-serif)", ...defaultTheme.fontFamily.serif],
       },
       colors: {
-        // Named palette tokens beyond the shadcn set — used where a semantic
-        // utility (e.g. `text-champagne`, `border-champagne/40`) reads more
-        // clearly than a raw hex or a hsl(var(...)) reference.
-        champagne: {
-          DEFAULT: "hsl(var(--champagne))",
-          deep: "hsl(var(--champagne-deep))",
+        // All colours resolve to the generated CSS variables ("R G B" channels, so alpha
+        // utilities like bg-gold-mark/10 work). Values: lib/brand-tokens.json.
+        // gold-mark = logo/graphics/decorative strokes; gold-text = gold TEXT (4.5:1);
+        // hairline = decorative dividers only; border/input = meaningful UI borders (3:1).
+        "gold-mark": rgb("gold-mark"),
+        "gold-text": rgb("gold-text"),
+        hairline: rgb("hairline"),
+        owned: {
+          DEFAULT: rgb("owned"),
+          foreground: rgb("owned-foreground"),
         },
         blush: {
-          50: "hsl(var(--muted))",
-          200: "hsl(var(--blush-200))",
+          50: rgb("muted"),
+          200: rgb("blush-200"),
         },
         sage: {
-          50: "hsl(var(--accent))",
-          200: "hsl(var(--sage-200))",
-          text: "hsl(var(--sage-text))",
+          50: rgb("accent"),
+          200: rgb("sage-200"),
         },
-        border: "hsl(var(--border))",
-        input: "hsl(var(--input))",
-        ring: "hsl(var(--ring))",
-        background: "hsl(var(--background))",
-        foreground: "hsl(var(--foreground))",
+        border: rgb("border"),
+        input: rgb("input"),
+        ring: rgb("ring"),
+        background: rgb("background"),
+        foreground: rgb("foreground"),
         primary: {
-          DEFAULT: "hsl(var(--primary))",
-          foreground: "hsl(var(--primary-foreground))",
+          DEFAULT: rgb("primary"),
+          foreground: rgb("primary-foreground"),
+          hover: rgb("primary-hover"),
         },
         secondary: {
-          DEFAULT: "hsl(var(--secondary))",
-          foreground: "hsl(var(--secondary-foreground))",
+          DEFAULT: rgb("secondary"),
+          foreground: rgb("secondary-foreground"),
         },
         destructive: {
-          DEFAULT: "hsl(var(--destructive))",
-          foreground: "hsl(var(--destructive-foreground))",
+          DEFAULT: rgb("destructive"),
+          foreground: rgb("destructive-foreground"),
+          wash: rgb("destructive-wash"),
         },
         muted: {
-          DEFAULT: "hsl(var(--muted))",
-          foreground: "hsl(var(--muted-foreground))",
+          DEFAULT: rgb("muted"),
+          foreground: rgb("muted-foreground"),
         },
         accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
+          DEFAULT: rgb("accent"),
+          foreground: rgb("accent-foreground"),
         },
         card: {
-          DEFAULT: "hsl(var(--card))",
-          foreground: "hsl(var(--card-foreground))",
+          DEFAULT: rgb("card"),
+          foreground: rgb("card-foreground"),
         },
       },
       borderRadius: {

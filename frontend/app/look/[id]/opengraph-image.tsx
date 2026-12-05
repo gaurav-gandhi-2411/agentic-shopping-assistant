@@ -11,12 +11,17 @@
  */
 
 import { ImageResponse } from "next/og"
+import brandTokens from "@/lib/brand-tokens.json"
+import { loadFrauncesOgFonts } from "@/lib/ogBrandFonts"
 import type { SharedLook } from "@/lib/api/types"
 
 export const runtime = "edge"
 export const alt = "Style Maitri look"
 export const size = { width: 1200, height: 630 }
 export const contentType = "image/png"
+
+// OG cards always render on the light brand palette (link-preview surfaces are light).
+const T = brandTokens.light
 
 const DEFAULT_BACKEND =
   process.env.NEXT_PUBLIC_BACKEND_URL ??
@@ -82,7 +87,7 @@ async function fetchSharedLook(id: string): Promise<SharedLook | null> {
 function MarigoldMark({ size: markSize }: { size: number }) {
   return (
     <svg width={markSize} height={markSize} viewBox="0 0 48 48" fill="none">
-      <g transform="translate(24,24)" stroke="#B99A5F" strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" fill="none">
+      <g transform="translate(24,24)" stroke={T["gold-mark"]} strokeWidth="3.8" strokeLinecap="round" strokeLinejoin="round" fill="none">
         <path d="M14.50,0.00 C14.50,6.60 4.30,7.30 0.00,3.00 C-4.30,7.30 -14.50,6.60 -14.50,0.00 C-14.50,-6.60 -4.30,-7.30 0.00,-3.00 C4.30,-7.30 14.50,-6.60 14.50,0.00 Z"/>
         <path d="M14.50,0.00 C14.50,6.60 4.30,7.30 0.00,3.00 C-4.30,7.30 -14.50,6.60 -14.50,0.00 C-14.50,-6.60 -4.30,-7.30 0.00,-3.00 C4.30,-7.30 14.50,-6.60 14.50,0.00 Z" transform="rotate(90)"/>
       </g>
@@ -103,21 +108,24 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
   const heroName = heroItem?.prod_name ?? heroItem?.display_name ?? null
 
   const ogFontFaces = await loadOgFonts()
-  const fonts = ogFontFaces.length
-    ? ogFontFaces.map((f) => ({
-        name: "Noto Sans",
-        data: f.data,
-        style: "normal" as const,
-        weight: f.weight,
-      }))
-    : undefined
+  // Fraunces (self-hosted, no network) for the wordmark/tagline; Noto Sans stays for product
+  // names and the rupee sign, which Fraunces Basic Latin does not cover.
+  const fonts = [
+    ...(await loadFrauncesOgFonts()),
+    ...ogFontFaces.map((f) => ({
+      name: "Noto Sans",
+      data: f.data,
+      style: "normal" as const,
+      weight: f.weight,
+    })),
+  ]
   const fontFamily = ogFontFaces.length ? "Noto Sans" : "sans-serif"
 
   // Generic fallback — no look, or a look with no items/image to show. Keeps
   // the static brand card so the route never renders a broken/empty image.
-  // exempt from design-token audit: this is a Satori/next-og render tree, which
+  // design-token note: this is a Satori/next-og render tree, which
   // runs outside the DOM/CSS runtime and cannot resolve CSS custom properties —
-  // every hex literal below (cream/ink/champagne/muted-taupe) is intentional.
+  // hex values come from lib/brand-tokens.json (light palette) via T below, never typed here.
   if (!heroItem?.image_url) {
     return new ImageResponse(
       (
@@ -129,7 +137,7 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
             flexDirection: "column",
             alignItems: "center",
             justifyContent: "center",
-            backgroundColor: "#FAF6F1",
+            backgroundColor: T.background,
             fontFamily,
           }}
         >
@@ -140,21 +148,22 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
               display: "flex",
               marginTop: 32,
               fontSize: 64,
-              fontWeight: 700,
-              color: "#3B3230",
+              fontFamily: "Fraunces",
+              fontWeight: 600,
+              color: T.foreground,
               letterSpacing: "-0.02em",
             }}
           >
-            Style <span style={{ color: "#B99A5F" }}>Maitri</span>
+            Style <span style={{ color: T["gold-text"] }}>Maitri</span>
           </div>
 
           {occasion ? (
-            <div style={{ display: "flex", marginTop: 20, fontSize: 32, color: "#6F6259" }}>
+            <div style={{ display: "flex", marginTop: 20, fontSize: 32, color: T["muted-foreground"] }}>
               {formatOccasion(occasion)}
               {itemCount > 0 ? ` · ${itemCount} item${itemCount === 1 ? "" : "s"}` : ""}
             </div>
           ) : (
-            <div style={{ display: "flex", marginTop: 20, fontSize: 32, color: "#6F6259" }}>
+            <div style={{ display: "flex", marginTop: 20, fontSize: 32, fontFamily: "Fraunces", fontWeight: 400, color: T["muted-foreground"] }}>
               Your AI stylist for fashion discovery
             </div>
           )}
@@ -166,9 +175,9 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
 
   // Real-look card: hero product image on the left, brand + occasion + item
   // details on the right — a preview a link recipient can act on at a glance.
-  // exempt from design-token audit: this is a Satori/next-og render tree, which
+  // design-token note: this is a Satori/next-og render tree, which
   // runs outside the DOM/CSS runtime and cannot resolve CSS custom properties —
-  // every hex literal below (cream/ink/champagne/muted-taupe) is intentional.
+  // hex values come from lib/brand-tokens.json (light palette) via T below, never typed here.
   return new ImageResponse(
     (
       <div
@@ -176,7 +185,7 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
           width: "100%",
           height: "100%",
           display: "flex",
-          backgroundColor: "#FAF6F1",
+          backgroundColor: T.background,
           fontFamily,
         }}
       >
@@ -207,12 +216,13 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
                 display: "flex",
                 marginLeft: 16,
                 fontSize: 34,
-                fontWeight: 700,
-                color: "#3B3230",
+                fontFamily: "Fraunces",
+                fontWeight: 600,
+                color: T.foreground,
                 letterSpacing: "-0.02em",
               }}
             >
-              Style <span style={{ color: "#B99A5F", marginLeft: 8 }}>Maitri</span>
+              Style <span style={{ color: T["gold-text"], marginLeft: 8 }}>Maitri</span>
             </div>
           </div>
 
@@ -223,7 +233,7 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
                 marginTop: 28,
                 fontSize: 24,
                 fontWeight: 600,
-                color: "#B99A5F",
+                color: T["gold-text"],
                 textTransform: "uppercase",
                 letterSpacing: "0.04em",
               }}
@@ -239,7 +249,7 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
                 marginTop: 12,
                 fontSize: 44,
                 fontWeight: 700,
-                color: "#3B3230",
+                color: T.foreground,
                 lineHeight: 1.15,
               }}
             >
@@ -247,7 +257,7 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
             </div>
           )}
 
-          <div style={{ display: "flex", marginTop: 20, fontSize: 30, color: "#6F6259" }}>
+          <div style={{ display: "flex", marginTop: 20, fontSize: 30, color: T["muted-foreground"] }}>
             {heroItem.price_inr != null ? `₹${heroItem.price_inr.toLocaleString("en-IN")}` : ""}
             {heroItem.price_inr != null && itemCount > 1 ? " · " : ""}
             {itemCount > 1 ? `${itemCount} item${itemCount === 1 ? "" : "s"} in this look` : ""}

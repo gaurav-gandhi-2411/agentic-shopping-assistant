@@ -45,14 +45,14 @@ export function MessageList({
     return (
       <div className="flex flex-col items-center justify-center flex-1 gap-3 text-center px-8 select-none">
         <span aria-hidden>
-          <LogoMark className="h-14 w-14 lg:h-16 lg:w-16 text-champagne" />
+          <LogoMark className="h-14 w-14 lg:h-16 lg:w-16 text-gold-mark" />
         </span>
         <p className="font-serif font-semibold text-xl lg:text-2xl tracking-tight text-foreground">
           What can I help you find?
         </p>
         {/* Subtle wedding-invite-style divider so the desktop-width state doesn't
-            read as sparse (P3-1) — small, matches the champagne hairline palette. */}
-        <span aria-hidden className="h-px w-12 bg-champagne/30" />
+            read as sparse (P3-1) — small, matches the hairline palette. */}
+        <span aria-hidden className="h-px w-12 bg-hairline" />
         <p className="text-sm text-muted-foreground max-w-xs sm:max-w-md lg:max-w-lg leading-relaxed">
           Try &ldquo;show me red summer dresses&rdquo; or &ldquo;casual blue
           jeans under ₹2,000&rdquo;
@@ -63,7 +63,7 @@ export function MessageList({
               <button
                 key={chip}
                 onClick={() => onSendSuggestion(chip)}
-                className="inline-flex items-center justify-center min-h-11 min-w-11 text-xs px-3 py-1.5 rounded-full border border-champagne/40 bg-background text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors"
+                className="inline-flex items-center justify-center min-h-11 min-w-11 text-xs px-3 py-1.5 rounded-full border border-border bg-background text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
               >
                 {chip}
               </button>

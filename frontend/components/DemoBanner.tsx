@@ -9,7 +9,7 @@ export default function DemoBanner() {
         href="/pdp-demo/snitch"
         target="_blank"
         rel="noopener noreferrer"
-        className="text-champagne hover:underline underline-offset-2"
+        className="text-gold-text hover:underline underline-offset-2"
       >
         For brands: embed this widget →
       </a>
