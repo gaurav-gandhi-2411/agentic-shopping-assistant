@@ -24,6 +24,18 @@ describe("brand tokens: WCAG AA", () => {
     expect(tokens.light["owned-foreground"]).toBe(tokens.light.foreground) // ink text on Owned badge
   })
 
+  it("a 70%-strength control border fails 3:1, so no soft-border token exists (PR polish)", () => {
+    // Why ItemCard's secondary chips keep the full border: blending #857870 to 70% toward the
+    // surface gives 2.54:1 on card and 2.36:1 on cream (< 3:1, WCAG 1.4.11). Even 80% only
+    // reaches 3.00 on card and 2.79 on cream. If this ever flips, a lighter token is allowed.
+    const onCard = ratio(resolve(tokens.light, "border/70@card")!, tokens.light.card)
+    const onBg = ratio(resolve(tokens.light, "border/70@background")!, tokens.light.background)
+    expect(onCard).toBeLessThan(NEED.ui)
+    expect(onBg).toBeLessThan(NEED.ui)
+    expect(onCard).toBeCloseTo(2.54, 1)
+    expect(Object.keys(tokens.light)).not.toContain("border-soft")
+  })
+
   it("detects a deliberately failing pair (negative test)", () => {
     const bad = { light: { a: "#B99A5F", b: "#FAF6F1" }, dark: { a: "#B99A5F", b: "#FAF6F1" } }
     const rows = evaluate(bad, [["text", "a", "b", "old champagne on cream"]])
