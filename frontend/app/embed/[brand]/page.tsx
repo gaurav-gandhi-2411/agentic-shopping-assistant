@@ -220,7 +220,7 @@ export default function EmbedPage() {
         style={{ borderColor: "rgb(var(--border))" }}
       >
         <div className="flex items-center gap-2">
-          <Logo showWordmark={false} iconClassName="h-4 w-4 text-primary shrink-0" />
+          <Logo showWordmark={false} iconClassName="h-4 w-4 text-gold-mark shrink-0" />
           <span className="text-sm font-semibold leading-none">
             Style Maitri <span className="text-muted-foreground font-normal">x</span> {brandName}
           </span>
