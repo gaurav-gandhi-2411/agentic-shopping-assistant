@@ -2698,3 +2698,57 @@ labels:
   - {article_id: "9001988686046", relevant: false, reason: type-confusion, note: "beaded cardigan -- a layering piece, not a complete party outfit though marketed party-perfect. Borderline"}
   - {article_id: "8369865261278", relevant: true, note: "printed flowy full-sleeve dress, no casual marker, party-plausible; summery print, borderline"}
   - {article_id: "9962973430057", relevant: true, note: "midi dress, desc 'classic evening charm ideal for dinners celebrations date nights'"}
+
+# ── Batch 11 (2026-11-30): query-time non-garment filter (PR #153) ────────────
+# The filter removes box/trunk rows from the retriever's fetch window, which also shifts the RRF
+# order of a few unrelated queries, so 6 items newly surfaced into the --mode pipeline top-5.
+# Same rubric as strict_gold_queries.yaml. labeled_by: Claude Code (Sonnet 5), SINGLE RATER,
+# hand-labelled on the rubric by reading each item's name/type/colour/description; NOT an LLM
+# consensus label, pending a consensus relabel; GG may overturn any label.
+# retrieval_snapshot: branch fix/non-garment-cards at the commit that adds this batch,
+# eval_strict.py --mode pipeline on the local copy of data/processed/unified (index files dated
+# 2026-07-24). The CI index (gs://asa-demo-indices-stylemaitri-prod/unified) may differ by an item.
+# 7976145289259 reuses the label the same item already has under occ_adv_004; the Anvi lehenga
+# follows the precedent of 8056452808866 (embellished lehenga = sangeet register, relevant).
+- query_id: gold_003
+  items:
+  - {article_id: "8657942806678", relevant: true, note: "A-line cotton-blend kurta, women, Rs1299; name states A-line, no opposing silhouette"}
+- query_id: gold_017
+  items:
+  - {article_id: "7976145289259", relevant: false, reason: data-mislabel, note: "same item and same finding as the occ_adv_004 label: title says wedding lehenga choli but copy and image sell a bridal chooda (hand accessory); no garment is sold"}
+  - {article_id: "8060765405346", relevant: true, note: "'Anvi Yellow (Lehenga)': silk organza lehenga, lurex zigzag embroidery, pearl/gota/ghungroo waist belt, sequin-gota dupatta -- embellished sangeet register; no budget stated, Rs45400"}
+- query_id: occ_adv_004
+  items:
+  - {article_id: "8060765405346", relevant: true, note: "same item as gold_017: embellished silk organza lehenga with gota/ghungroo/sequin work -- sangeet register; women"}
+- query_id: occ_cocktail_003
+  items:
+  - {article_id: "8458970661014", relevant: true, note: "burgundy silk-blend anarkali set with embroidered accents, statement yoke and embroidered dupatta, 'festive wear' -- ethnic-glam; same precedent as 8569458622614 (party_evening admits ethnic registers, ethnic rather than fusion). Borderline, weak evidence"}
+- query_id: occ_anniversary_001
+  items:
+  - {article_id: "7785143337182", relevant: false, reason: type-confusion, note: "loose-fit printed blouson top: a single casual top, 'Party' is only in the name and the copy is generic everyday-top text -- not a complete anniversary outfit. Borderline"}
+
+# ── Batch 12 (2026-12-01): fashion allowlist (docs/fashion-allowlist.md) ──────────────────────
+# The allowlist excludes hampers (architect decision 2026-12-01) and everything it cannot place,
+# which removes rows from the retriever's fetch window and shifts the top-5 of 2 queries, so 6
+# items newly surfaced into the --mode pipeline top-5: 5 under occ_bridal_002 ('bridal hamper')
+# and 1 under occ_adv_001. All 6 are misses. Same rubric as strict_gold_queries.yaml.
+# labeled_by: Claude Code (Sonnet 5.5), SINGLE RATER, hand-labelled on the rubric by reading each
+# item's name/type/colour/description; NOT an LLM consensus label, pending a consensus relabel;
+# GG may overturn any label.
+# retrieval_snapshot: branch feat/fashion-allowlist at the commit that adds this batch,
+# eval_strict.py --mode pipeline on the local copy of data/processed/unified (index files dated
+# 2026-07-24). The CI index (gs://asa-demo-indices-stylemaitri-prod/unified) may differ by an item.
+# FINDING (contradicts a prior shipped conclusion, reported to the coordinator): occ_bridal_002 was
+# written as the negative control "an EXPLICIT hamper request must still return hampers" and its two
+# Mortantra 'Bridal Hamper Box' labels are relevant:true. With hampers excluded that query can no
+# longer return a relevant item; its retained relevant labels simply stop being retrieved.
+- query_id: occ_adv_001
+  items:
+  - {article_id: "7913132523672", relevant: false, reason: occasion-register, note: "'Grey Silk Printed Kurta Churidar with Dupatta' (kisah, Rs4549): grey silk print is not the light/bright haldi palette; the copy also calls it a 'Men's Grey Kurta Churidar Set' while the query says women"}
+- query_id: occ_bridal_002
+  items:
+  - {article_id: "7332703305771", relevant: false, reason: type-confusion, note: "'Jute Bag With Wooden Handle' (ishhaara, bag, Rs14500): the copy is a wedding-guest room-hamper offer ('snack material cost is additional') but what is sold and typed is a bag; not a hamper product. Borderline"}
+  - {article_id: "7332705009707", relevant: false, reason: type-confusion, note: "'Jute Bag With Jute Handle' (ishhaara, bag, Rs11250): same listing family and same finding as 7332703305771"}
+  - {article_id: "7293327638571", relevant: false, reason: type-confusion, note: "'Special Laminated Traditional Bridal Chooda' (ishhaara): bridal bangles, not a hamper"}
+  - {article_id: "8945003397342", relevant: false, reason: type-confusion, note: "'Victorian Bridal Combo' (daivik, necklace set, Rs29999): bridal jewellery set, not a hamper"}
+  - {article_id: "8508470165670", relevant: false, reason: type-confusion, note: "'Vintage Filigree Designer Brass Rakhi For Brother' (voylla): a rakhi, neither bridal nor a hamper"}

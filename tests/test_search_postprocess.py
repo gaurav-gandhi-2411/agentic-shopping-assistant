@@ -21,6 +21,8 @@ def _it(
     return {
         "article_id": aid, "store": store, "prod_name": t, "display_name": t,
         "price_inr": price, "gender": gender, "colour": colour, "image_url": image,
+        # the fashion allowlist excludes anything it cannot place, and "Item 3" cannot be placed
+        "product_type": "kurta",
     }
 
 

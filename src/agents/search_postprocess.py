@@ -19,6 +19,10 @@ Rules (pre-registered in evals/retrieval/results/plain_search_gate_rule.md):
        ("Chaitanya Haldi Kurta Set" / "Abhiijeet Saawant in Chaitanya Haldi Kurta Set").
    The legacy cross-store key (normalised product name + colour) is kept so nothing the old
    de-duplication removed comes back.
+1b. Anything that does not classify into a fashion class (the allowlist,
+   `src.catalogue.fashion_allowlist.is_fashion_item`: boxes, hampers, phone cases, gift cards,
+   decor and unknown items; kill switch NON_FASHION_FILTER=0) is never shown and never counts
+   against the per-store cap; the slot is backfilled from deeper candidates.
 2. At most `MAX_PER_STORE` cards per store.
 3. Budget: with a price cap, only items priced <= cap are shown; an item with no price cannot be
    shown as "within budget" and is not shown.
@@ -36,6 +40,8 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from src.catalogue.fashion_allowlist import is_fashion_item
+from src.catalogue.hygiene import non_fashion_filter_enabled
 from src.retrieval.hybrid_search import normalize_prod_name
 
 MAX_PER_STORE = 3  # architect decision 2026-11-26 (first draft: 2); kill switch = set to 99
@@ -179,14 +185,25 @@ def select_results(
     once the window is spent, so a gender with nothing good ranked is never padded with whatever
     retrieval put next. None = the whole list.
 
-    report: n_ranked, n_shown, removed {reason: count} (duplicate, store_cap, over_budget,
-    no_price), interleaved (bool), short_reason (None, or why fewer than top_k were shown)."""
+    report: n_ranked, n_shown, removed {reason: count} (non_fashion, duplicate, store_cap,
+    over_budget, no_price), non_fashion_stores {store: count}, interleaved (bool), short_reason (None, or why fewer than top_k were shown)."""
     removed: Counter[str] = Counter()
     chosen: list[dict] = []
     legacy: set[tuple[str, str]] = set()
     per_store: Counter[str] = Counter()
 
+    nf_on = non_fashion_filter_enabled()
+    nf_stores: Counter[str] = Counter()
+
     def reject_reason(it: dict) -> str | None:
+        if nf_on and not is_fashion_item(
+            it.get("product_type") or it.get("product_type_name"),
+            _title(it),
+            it.get("tags"),
+            _store(it),
+        ):
+            nf_stores[_store(it)] += 1
+            return "non_fashion"
         if price_max is not None:
             p = _price(it)
             if p is None:
@@ -259,7 +276,6 @@ def select_results(
                 take(it)
             else:
                 removed[why] += 1
-
     short_reason = None
     if len(chosen) < top_k:
         short_reason = (
@@ -273,4 +289,5 @@ def select_results(
         "removed": dict(removed),
         "interleaved": interleaved,
         "short_reason": short_reason,
+        "non_fashion_stores": dict(nf_stores),
     }

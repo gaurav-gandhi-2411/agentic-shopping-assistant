@@ -3180,6 +3180,16 @@ def build_graph(
             if not items_out or len(items_out) >= top_k or not _pp_dropped:
                 break
             _pp_excluded |= _pp_dropped
+        if _pp_report.get("non_fashion_stores"):
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "nonfashion_dropped",
+                        "count": _pp_report["removed"].get("non_fashion", 0),
+                        "stores": _pp_report["non_fashion_stores"],
+                    }
+                )
+            )
         _pp_report["gate_dropped"] = _pp_gate_dropped
         _pp_report["n_shown_final"] = len(items_out)
         if (

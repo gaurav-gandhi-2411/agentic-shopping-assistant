@@ -75,6 +75,10 @@ spec:
         # this file exists for.
         - name: DEMO_DAILY_REQUEST_CAP
           value: "150"
+        # Set by deploy.yml (--update-env-vars); kept here so a `services replace` does not
+        # silently re-enable /docs, /redoc, /openapi.json (docs/ops/api-docs-switch.md).
+        - name: DISABLE_API_DOCS
+          value: "true"
         - name: GROQ_API_KEY
           valueFrom:
             secretKeyRef:
