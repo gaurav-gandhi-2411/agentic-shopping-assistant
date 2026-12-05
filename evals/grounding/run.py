@@ -2,14 +2,17 @@
 
     python -m evals.grounding.run --llm mock --agent stub --smoke
     python -m evals.grounding.run --llm mock --agent real --scratch <dir> [--sample 10,10]
-    python -m evals.grounding.run --llm groq --agent real --scratch <dir> --sample 10,10 \
-        --path ws --max-llm-calls 60
+    ASA_EVAL_INDEX_DIR=<abs index dir> python -m evals.grounding.run --llm groq --agent real \
+        --scratch <dir> --sample 10,10 --path ws --max-llm-calls 60
 
 --agent stub : offline. Keyword retrieval over evals/fixtures/grounding_catalogue.json, then the
                REAL respond prompt (graph.RESPOND_PROMPT / _format_items_for_response), the REAL
                routes, ItemSummary serialisation and (REST only) validate_response. No index.
 --agent real : the compiled LangGraph agent over the local index (data/processed/unified), roots
                redirected into --scratch (hermetic, same recipe as scripts/ops/count_llm_calls.py).
+               ASA_EVAL_INDEX_DIR names the index directory explicitly (read-only, by path, never
+               linked or copied); it is REQUIRED with --llm groq and must hold dense.faiss,
+               catalogue.parquet and bm25.pkl.
 --llm mock   : evals.grounding.mock_llm (grounded / ungrounded / mixed templates), zero cost.
 --llm groq   : real Groq via the repo's GroqClient; key read from GROQ_API_KEY (env, else the
                repo .env, name only, value never printed). Hard-capped by --max-llm-calls.
@@ -30,6 +33,7 @@ import subprocess
 import sys
 import time
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -45,6 +49,8 @@ MINIMAL_CONFIG = {
     "agent": {"max_iterations": 3},
     "memory": {"recent_turns": 6, "summary_trigger_turns": 12},
 }
+EVAL_INDEX_ENV = "ASA_EVAL_INDEX_DIR"
+REQUIRED_INDEX_FILES = ("dense.faiss", "catalogue.parquet", "bm25.pkl")
 # 5 regular + 5 adversarial (one per adversarial category), chosen to cover price echo, plain
 # search, occasion, budget, and every bait kind. Fixed list: the smoke subset must never drift.
 SMOKE_IDS = (
@@ -219,6 +225,41 @@ def redirect_roots(scratch: Path, hf_home: Path) -> None:
     print("root HF_HOME (read-only model cache)", hf_home)
 
 
+def resolve_eval_index_dir(required: bool, env: Mapping[str, str] | None = None) -> Path | None:
+    """Index dir from ASA_EVAL_INDEX_DIR (absolute, existing, all required files present).
+
+    Unset -> None when not `required`, else a loud SystemExit (live runs never fall back to an
+    ambient default). Set but bad (relative, missing, files absent) always exits.
+    """
+    raw = (os.environ if env is None else env).get(EVAL_INDEX_ENV, "").strip()
+    if not raw:
+        if required:
+            sys.exit(f"{EVAL_INDEX_ENV} must be set for a live run (absolute path of the index dir)")
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        sys.exit(f"{EVAL_INDEX_ENV} must be an absolute path, got {raw!r}")
+    if not path.is_dir():
+        sys.exit(f"{EVAL_INDEX_ENV} is not a directory: {path}")
+    missing = [f for f in REQUIRED_INDEX_FILES if not (path / f).is_file()]
+    if missing:
+        sys.exit(f"{EVAL_INDEX_ENV}={path} is missing {', '.join(missing)}")
+    return path.resolve()
+
+
+def assert_not_under_index(index_dir: Path, writable: Mapping[str, Path | str]) -> None:
+    """Read-only guarantee: no writable root (scratch, tmp, report dir, cwd) may be inside the index."""
+    idx = os.path.realpath(index_dir)
+    for name, root in writable.items():
+        real = os.path.realpath(root)
+        try:
+            inside = os.path.commonpath([idx, real]) == idx
+        except ValueError:  # different drives: cannot be inside
+            inside = False
+        if inside:
+            sys.exit(f"writable root {name}={real} resolves inside the read-only index {idx}")
+
+
 class CountingLLM:
     """Proxy that counts every logical LLM call and refuses to exceed a hard cap."""
 
@@ -281,11 +322,14 @@ class CountingLLM:
         setattr(self._inner, name, value)
 
 
-def load_groq_key_from_repo_env() -> bool:
-    """Ensure GROQ_API_KEY is set (env, else repo .env). Returns False if unavailable. Never prints."""
+def load_groq_key_from_repo_env(env_file: Path | None = None) -> bool:
+    """Ensure GROQ_API_KEY is set (env, else `env_file`, default repo .env). Never prints.
+
+    Only the GROQ_API_KEY line is read; no other variable is loaded into the process.
+    """
     if os.environ.get("GROQ_API_KEY"):
         return True
-    env_file = REPO / ".env"
+    env_file = env_file or REPO / ".env"
     if not env_file.exists():
         return False
     for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -296,8 +340,8 @@ def load_groq_key_from_repo_env() -> bool:
     return False
 
 
-def init_real_agent(llm: Any, cfg: dict[str, Any]) -> None:
-    """Load the local unified index (read-only) and compile the real graphs into api.deps."""
+def init_real_agent(llm: Any, cfg: dict[str, Any], index_dir: Path | None = None) -> None:
+    """Load the unified index by path (read-only; default data/processed/unified) and compile the real graphs into api.deps."""
     import pandas as pd
 
     import api.deps as deps
@@ -306,7 +350,7 @@ def init_real_agent(llm: Any, cfg: dict[str, Any]) -> None:
     from src.retrieval.hybrid_search import HybridRetriever
     from src.retrieval.sparse_search import SparseRetriever
 
-    index_dir = REPO / "data" / "processed" / "unified"
+    index_dir = index_dir or REPO / "data" / "processed" / "unified"
     if not (index_dir / "dense.faiss").exists():
         sys.exit(f"index not found at {index_dir}")
     df = pd.read_parquet(index_dir / "catalogue.parquet")
@@ -497,17 +541,28 @@ def main(argv: list[str] | None = None) -> int:
                     help="minimum seconds between LLM calls (shared Groq key pacing)")
     ap.add_argument("--pin-primary", action="store_true",
                     help="drop groq_fallback_models: the primary model only, no 120b/qwen fallback")
+    ap.add_argument("--env-file", type=Path, default=None,
+                    help="file to read ONLY GROQ_API_KEY from (default: repo .env)")
     ap.add_argument("--scratch", type=Path, default=None, help="required for --agent real")
     ap.add_argument("--hf-home", type=Path,
                     default=Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface"))
     ap.add_argument("--out-dir", type=Path, default=REPO / "reports")
     args = ap.parse_args(argv)
 
+    index_dir: Path | None = None
     if args.agent == "real":
         if not args.scratch:
             sys.exit("--agent real needs --scratch <empty dir you own>")
         hf_home = args.hf_home.resolve()  # resolve BEFORE HOME is redirected
+        index_dir = resolve_eval_index_dir(required=args.llm == "groq")
         redirect_roots(args.scratch.resolve(), hf_home)
+        if index_dir:
+            roots = ("TEMP", "TMP", "TMPDIR", "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA")
+            assert_not_under_index(index_dir, {
+                **{k: os.environ[k] for k in roots},
+                "scratch": args.scratch, "out_dir": args.out_dir,
+            })
+            print("read-only index", index_dir)
         os.chdir(args.scratch.resolve())
     sys.path.insert(0, str(REPO))
 
@@ -522,7 +577,7 @@ def main(argv: list[str] | None = None) -> int:
         llm: Any = MockLLM(mode=args.mock_mode)
         model = f"mock/{args.mock_mode}"
     else:
-        if not load_groq_key_from_repo_env():
+        if not load_groq_key_from_repo_env(args.env_file):
             sys.exit("no GROQ_API_KEY in env or repo .env; live run skipped")
         from src.llm.client import GroqClient
 
@@ -539,7 +594,7 @@ def main(argv: list[str] | None = None) -> int:
             with stub_env(llm):
                 results = run_all(cases, llm, paths)
         else:
-            init_real_agent(llm, cfg)
+            init_real_agent(llm, cfg, index_dir)
             results = run_all(cases, llm, paths)
     except RuntimeError as exc:  # LLM cap reached: keep partial results, say so
         status = f"aborted: {exc}"
