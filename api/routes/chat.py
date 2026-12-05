@@ -45,9 +45,12 @@ from api.schemas import (
     WSUserMessage,
 )
 from api.session import SessionStore
+from src.agents.grounded_render import ground_reply, grounded_rendering_enabled
+from src.agents.grounded_stream import StreamGrounder
 from src.agents.grounding import grounded_fallback_reply
 from src.agents.hamper_request import hamper_result, is_hamper_request
 from src.agents.outfit.cart_links import build_cart_action
+from src.agents.price_strip import PriceStripStream, price_strip_enabled, strip_claims
 from src.llm.client import STREAM_ERROR_SENTINEL
 from src.llm.context import llm_user_id_var
 from src.llm.resilience import LLM_BUSY_MESSAGE
@@ -685,6 +688,30 @@ async def run_chat_turn(
     _accumulated_messages: list[dict] = result.get("messages", session["messages"])
 
     if plan.get("action") == "pending_respond":
+        # V5 grounding by construction (amendment 1): with the kill switch on, tokens stream
+        # through StreamGrounder, which renders [item:ID] spans and holds a sentence from its
+        # first claim-like trigger until it can be validated (see grounded_stream.py and
+        # docs/grounding-v5-acceptance.md for the exact guarantee). Frame types are unchanged.
+        # With the switch off, tokens are forwarded live exactly as before.
+        _ground = grounded_rendering_enabled()
+        _ground_items: list[dict] = []
+        _grounder: StreamGrounder | None = None
+        if _ground:  # built only with the switch on; the constructor does nothing that can raise
+            _ground_items = list(result.get("retrieved_items", []))[:5]
+            # AMENDMENT 4: sentence mode is the default (whole judged sentences only, no lead-in
+            # fragments); GROUNDED_STREAM_MODE=token selects live word streaming (G2 applies).
+            _grounder = StreamGrounder(
+                _ground_items,
+                user_text=message,
+                hold_sentences=os.environ.get("GROUNDED_STREAM_MODE", "sentence").strip().lower()
+                != "token",
+            )
+        # PRICE_STRIP (default off, read per turn): sentence-held stripping of every price /
+        # discount / size / stock claim from whatever the model (or the grounder) emits.
+        _strip_items: list[dict] = list(result.get("retrieved_items", []))[:5]
+        _stripper: PriceStripStream | None = (
+            PriceStripStream(_strip_items, user_text=message) if price_strip_enabled() else None
+        )
         chunks: list[str] = []
         async for tok in _iter_tokens(llm, plan["prompt"]):
             if tok == STREAM_ERROR_SENTINEL:
@@ -693,9 +720,24 @@ async def run_chat_turn(
             if cancel_event.is_set():
                 await send(WSCancelledMessage())
                 return TurnOutcome("cancelled")
-            await send(WSTokenMessage(text=tok))
             chunks.append(tok)
-        full_response = "".join(chunks)
+            for _piece in _grounder.feed(tok) if _grounder is not None else [tok]:
+                for _out in _stripper.feed(_piece) if _stripper is not None else [_piece]:
+                    await send(WSTokenMessage(text=_out))
+        if _grounder is not None:
+            for _piece in _grounder.finish():
+                for _out in _stripper.feed(_piece) if _stripper is not None else [_piece]:
+                    await send(WSTokenMessage(text=_out))
+            if _grounder.flags:
+                logger.warning("[grounding] ws stream flags=%s", _grounder.flags)
+        if _stripper is not None:
+            for _out in _stripper.finish():
+                await send(WSTokenMessage(text=_out))
+            full_response = _stripper.text
+        elif _grounder is not None:
+            full_response = _grounder.text  # what the user saw is what gets persisted
+        else:
+            full_response = "".join(chunks)
         if not full_response.strip():
             # Empty stream with no error sentinel: a reasoning model spent its
             # token budget on hidden reasoning (finish_reason=length) or the
@@ -719,7 +761,15 @@ async def run_chat_turn(
                 logger.warning("ws empty-reply retry failed: %r", retry_exc)
             retry_text = (retry_text or "").strip()
             if retry_text and retry_text != STREAM_ERROR_SENTINEL:
-                full_response = retry_text
+                full_response = (
+                    ground_reply(retry_text, _ground_items, user_text=message).text
+                    if _ground
+                    else retry_text
+                )
+                if _stripper is not None:
+                    full_response = strip_claims(
+                        full_response, _strip_items, user_text=message
+                    ).text
             else:
                 logger.warning(
                     "ws empty reply persisted after retry: model=%s — "

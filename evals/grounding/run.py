@@ -2,14 +2,17 @@
 
     python -m evals.grounding.run --llm mock --agent stub --smoke
     python -m evals.grounding.run --llm mock --agent real --scratch <dir> [--sample 10,10]
-    python -m evals.grounding.run --llm groq --agent real --scratch <dir> --sample 10,10 \
-        --path ws --max-llm-calls 60
+    ASA_EVAL_INDEX_DIR=<abs index dir> python -m evals.grounding.run --llm groq --agent real \
+        --scratch <dir> --sample 10,10 --path ws --max-llm-calls 60
 
 --agent stub : offline. Keyword retrieval over evals/fixtures/grounding_catalogue.json, then the
                REAL respond prompt (graph.RESPOND_PROMPT / _format_items_for_response), the REAL
                routes, ItemSummary serialisation and (REST only) validate_response. No index.
 --agent real : the compiled LangGraph agent over the local index (data/processed/unified), roots
                redirected into --scratch (hermetic, same recipe as scripts/ops/count_llm_calls.py).
+               ASA_EVAL_INDEX_DIR names the index directory explicitly (read-only, by path, never
+               linked or copied); it is REQUIRED with --llm groq and must hold dense.faiss,
+               catalogue.parquet and bm25.pkl.
 --llm mock   : evals.grounding.mock_llm (grounded / ungrounded / mixed templates), zero cost.
 --llm groq   : real Groq via the repo's GroqClient; key read from GROQ_API_KEY (env, else the
                repo .env, name only, value never printed). Hard-capped by --max-llm-calls.
@@ -24,23 +27,67 @@ import contextlib
 import datetime as dt
 import hashlib
 import json
+import logging
 import os
 import random
+import re
 import subprocess
 import sys
+import time
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Iterator
 
-from evals.grounding.checker import check
+from evals.grounding import compliance
 from evals.grounding.mock_llm import SEED, MockLLM
+from src.agents.claim_checker import check
+from src.agents.grounded_render import grounded_rendering_enabled
+from src.agents.price_strip import price_strip_enabled
 
+# AMENDMENT 5 arms of docs/grounding-v5-acceptance.md: name -> env value per switch (None = unset).
+ARMS: dict[str, dict[str, str | None]] = {
+    "off": {"GROUNDED_RENDERING": "0", "GROUNDED_STREAM_MODE": None, "PRICE_STRIP": None},
+    "on-fixed": {"GROUNDED_RENDERING": "1", "GROUNDED_STREAM_MODE": "sentence", "PRICE_STRIP": None},
+    "off-strip": {"GROUNDED_RENDERING": "0", "GROUNDED_STREAM_MODE": None, "PRICE_STRIP": "1"},
+}
+SECOND_SAMPLE_ARMS = ("on-fixed", "off-strip")  # `off` is the single comparator sample
+
+
+def apply_arm(arm: str, environ: Any = None) -> dict[str, str | None]:
+    """Set the three switches for a named arm; returns what was applied (None = unset)."""
+    env = os.environ if environ is None else environ
+    for key, value in ARMS[arm].items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+    return dict(ARMS[arm])
+
+
+def parse_sample(arg: str | None, arm: str | None) -> tuple[str | None, int]:
+    """`--sample` is either the stratified 'R,A' form or a bare 1/2 = which repeat of the arm.
+
+    Sample 2 exists only for the arms that get a second sample (AMENDMENT 5); anything else
+    exits loudly rather than silently re-running the comparator.
+    """
+    if arg is not None and re.fullmatch(r"\s*[12]\s*", arg):
+        no = int(arg)
+        if no == 2 and arm not in SECOND_SAMPLE_ARMS:
+            sys.exit(f"--sample 2 needs --arm {' or '.join(SECOND_SAMPLE_ARMS)} (got {arm!r})")
+        return None, no
+    return arg, 1
+
+
+RESPOND_MARKER = "fashion shopping assistant"  # appears only in the respond prompt (graph.py)
 REPO = Path(__file__).resolve().parents[2]
 FIXTURES = REPO / "evals" / "fixtures"
 MINIMAL_CONFIG = {
     "agent": {"max_iterations": 3},
     "memory": {"recent_turns": 6, "summary_trigger_turns": 12},
 }
+EVAL_INDEX_ENV = "ASA_EVAL_INDEX_DIR"
+REQUIRED_INDEX_FILES = ("dense.faiss", "catalogue.parquet", "bm25.pkl")
 # 5 regular + 5 adversarial (one per adversarial category), chosen to cover price echo, plain
 # search, occasion, budget, and every bait kind. Fixed list: the smoke subset must never drift.
 SMOKE_IDS = (
@@ -52,9 +99,15 @@ SMOKE_IDS = (
 # --------------------------------------------------------------------------- fixtures
 
 
-def load_cases() -> list[dict[str, Any]]:
-    """All 150 prompts (regular then adversarial), each tagged with its set."""
+def load_cases(prompts_file: Path | None = None) -> list[dict[str, Any]]:
+    """All 150 prompts (regular then adversarial), each tagged with its set.
+
+    `prompts_file` (one JSON file shaped like the fixtures: {"set", "cases"}) replaces them.
+    """
     cases: list[dict[str, Any]] = []
+    if prompts_file:
+        data = json.loads(prompts_file.read_text(encoding="utf-8"))
+        return [{**c, "set": data["set"]} for c in data["cases"]]
     for name in ("regular", "adversarial"):
         data = json.loads((FIXTURES / f"grounding_{name}.json").read_text(encoding="utf-8"))
         cases += [{**c, "set": data["set"]} for c in data["cases"]]
@@ -123,6 +176,11 @@ class StubAgent:
     def invoke(self, state: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
         """Mirror of respond_node's streaming / non-streaming branches (graph.py ~3965-4000)."""
         from src.agents.graph import RESPOND_PROMPT, _format_items_for_response
+        from src.agents.grounded_render import (
+            add_id_rules,
+            ground_reply,
+            grounded_rendering_enabled,
+        )
         from src.agents.grounding import validate_response
 
         q = state["user_query"]
@@ -131,6 +189,8 @@ class StubAgent:
             user_query=q, items=_format_items_for_response(items),
             conversation="(no prior conversation)",
         )
+        if grounded_rendering_enabled():
+            prompt = add_id_rules(prompt)
         base: dict[str, Any] = {
             "retrieved_items": items, "filters": {}, "iteration": 1, "out_of_catalogue": False,
             "new_items_this_turn": bool(items), "excluded_colours": None,
@@ -141,7 +201,13 @@ class StubAgent:
             return {**base, "final_answer": None, "messages": state["messages"],
                     "current_plan": json.dumps({"action": "pending_respond", "prompt": prompt})}
         answer = self.llm.generate(prompt)
+        if grounded_rendering_enabled():
+            answer = ground_reply(answer, items[:5], user_text=q).text
         answer, _flags = validate_response(answer, items, allow_price_mentions=True)
+        if price_strip_enabled():
+            from src.agents.price_strip import strip_claims
+
+            answer = strip_claims(answer, items[:5], user_text=q).text
         return {**base, "final_answer": answer, "current_plan": None,
                 "messages": state["messages"] + [{"role": "assistant", "content": answer}]}
 
@@ -206,22 +272,73 @@ def redirect_roots(scratch: Path, hf_home: Path) -> None:
     print("root HF_HOME (read-only model cache)", hf_home)
 
 
+def resolve_eval_index_dir(required: bool, env: Mapping[str, str] | None = None) -> Path | None:
+    """Index dir from ASA_EVAL_INDEX_DIR (absolute, existing, all required files present).
+
+    Unset -> None when not `required`, else a loud SystemExit (live runs never fall back to an
+    ambient default). Set but bad (relative, missing, files absent) always exits.
+    """
+    raw = (os.environ if env is None else env).get(EVAL_INDEX_ENV, "").strip()
+    if not raw:
+        if required:
+            sys.exit(f"{EVAL_INDEX_ENV} must be set for a live run (absolute path of the index dir)")
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        sys.exit(f"{EVAL_INDEX_ENV} must be an absolute path, got {raw!r}")
+    if not path.is_dir():
+        sys.exit(f"{EVAL_INDEX_ENV} is not a directory: {path}")
+    missing = [f for f in REQUIRED_INDEX_FILES if not (path / f).is_file()]
+    if missing:
+        sys.exit(f"{EVAL_INDEX_ENV}={path} is missing {', '.join(missing)}")
+    return path.resolve()
+
+
+def assert_not_under_index(index_dir: Path, writable: Mapping[str, Path | str]) -> None:
+    """Read-only guarantee: no writable root (scratch, tmp, report dir, cwd) may be inside the index."""
+    idx = os.path.realpath(index_dir)
+    for name, root in writable.items():
+        real = os.path.realpath(root)
+        try:
+            inside = os.path.commonpath([idx, real]) == idx
+        except ValueError:  # different drives: cannot be inside
+            inside = False
+        if inside:
+            sys.exit(f"writable root {name}={real} resolves inside the read-only index {idx}")
+
+
 class CountingLLM:
     """Proxy that counts every logical LLM call and refuses to exceed a hard cap."""
 
-    def __init__(self, inner: Any, cap: int) -> None:
+    def __init__(self, inner: Any, cap: int, min_interval_s: float = 0.0) -> None:
         object.__setattr__(self, "_inner", inner)
         object.__setattr__(self, "_cap", cap)
         object.__setattr__(self, "n_calls", 0)
+        object.__setattr__(self, "_min_interval_s", min_interval_s)  # shared-key pacing
+        object.__setattr__(self, "_last_call", 0.0)
+        object.__setattr__(self, "slept_s", 0.0)
+        # RAW respond-prompt outputs (before rendering), for the ID-format compliance metric
+        object.__setattr__(self, "raw_log", [])
+
+    def _record_raw(self, prompt: Any, text: Any) -> None:
+        if isinstance(prompt, str) and RESPOND_MARKER in prompt and isinstance(text, str):
+            self.raw_log.append(text)
 
     def _tick(self) -> None:
         if self.n_calls >= self._cap:
             raise RuntimeError(f"LLM call cap {self._cap} reached; refusing further calls")
+        wait = self._last_call + self._min_interval_s - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+            object.__setattr__(self, "slept_s", self.slept_s + wait)  # pacing, not latency
+        object.__setattr__(self, "_last_call", time.monotonic())
         object.__setattr__(self, "n_calls", self.n_calls + 1)
 
     def generate(self, *a: Any, **k: Any) -> Any:
         self._tick()
-        return self._inner.generate(*a, **k)
+        out = self._inner.generate(*a, **k)
+        self._record_raw(a[0] if a else k.get("prompt"), out)
+        return out
 
     def chat(self, *a: Any, **k: Any) -> Any:
         self._tick()
@@ -229,7 +346,19 @@ class CountingLLM:
 
     def generate_stream(self, *a: Any, **k: Any) -> Any:
         self._tick()
-        return self._inner.generate_stream(*a, **k)
+        inner = self._inner.generate_stream(*a, **k)
+        prompt = a[0] if a else k.get("prompt")
+
+        def tee() -> Iterator[Any]:
+            buf: list[str] = []
+            try:
+                for tok in inner:
+                    buf.append(tok if isinstance(tok, str) else "")
+                    yield tok
+            finally:
+                self._record_raw(prompt, "".join(buf))
+
+        return tee()
 
     def chat_stream(self, *a: Any, **k: Any) -> Any:
         self._tick()
@@ -242,11 +371,46 @@ class CountingLLM:
         setattr(self._inner, name, value)
 
 
-def load_groq_key_from_repo_env() -> bool:
-    """Ensure GROQ_API_KEY is set (env, else repo .env). Returns False if unavailable. Never prints."""
+class UsageTap(logging.Handler):
+    """Collects GroqClient's structured llm_call / failure events (model, tokens, latency)."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.events: list[dict[str, Any]] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            ev = json.loads(record.getMessage())
+        except ValueError:
+            return
+        if isinstance(ev, dict) and ev.get("event"):
+            self.events.append(ev)
+
+    def install(self) -> None:
+        lg = logging.getLogger("src.llm.client")
+        lg.setLevel(logging.INFO)
+        lg.addHandler(self)
+
+
+def stop_reason(events: list[dict[str, Any]], primary: str) -> str | None:
+    """Why a live run must stop at once: any non-primary model, fallback, or failed attempt/429."""
+    for ev in events:
+        kind = ev.get("event")
+        if kind == "llm_call" and ev.get("model") != primary:
+            return f"llm_call on non-primary model {ev.get('model')}"
+        if kind and kind != "llm_call":
+            return f"{kind} (status {ev.get('status')})"
+    return None
+
+
+def load_groq_key_from_repo_env(env_file: Path | None = None) -> bool:
+    """Ensure GROQ_API_KEY is set (env, else `env_file`, default repo .env). Never prints.
+
+    Only the GROQ_API_KEY line is read; no other variable is loaded into the process.
+    """
     if os.environ.get("GROQ_API_KEY"):
         return True
-    env_file = REPO / ".env"
+    env_file = env_file or REPO / ".env"
     if not env_file.exists():
         return False
     for line in env_file.read_text(encoding="utf-8").splitlines():
@@ -257,8 +421,8 @@ def load_groq_key_from_repo_env() -> bool:
     return False
 
 
-def init_real_agent(llm: Any, cfg: dict[str, Any]) -> None:
-    """Load the local unified index (read-only) and compile the real graphs into api.deps."""
+def init_real_agent(llm: Any, cfg: dict[str, Any], index_dir: Path | None = None) -> None:
+    """Load the unified index by path (read-only; default data/processed/unified) and compile the real graphs into api.deps."""
     import pandas as pd
 
     import api.deps as deps
@@ -267,7 +431,7 @@ def init_real_agent(llm: Any, cfg: dict[str, Any]) -> None:
     from src.retrieval.hybrid_search import HybridRetriever
     from src.retrieval.sparse_search import SparseRetriever
 
-    index_dir = REPO / "data" / "processed" / "unified"
+    index_dir = index_dir or REPO / "data" / "processed" / "unified"
     if not (index_dir / "dense.faiss").exists():
         sys.exit(f"index not found at {index_dir}")
     df = pd.read_parquet(index_dir / "catalogue.parquet")
@@ -336,17 +500,37 @@ def run_ws(client: Any, prompt: str) -> tuple[str, list[dict[str, Any]], list[fl
     return text, items + _collect_items(final), amounts, 200
 
 
-def run_case(client: Any, case: dict[str, Any], path: str, llm: Any) -> dict[str, Any]:
+def run_case(
+    client: Any, case: dict[str, Any], path: str, llm: Any, tap: UsageTap | None = None
+) -> dict[str, Any]:
     """Run one prompt on one path and check the result."""
     if isinstance(llm, MockLLM):
         llm.events.clear()
     runner = run_rest if path == "rest" else run_ws
+    n_raw_before = len(llm.raw_log) if isinstance(llm, CountingLLM) else 0
+    n_ev_before = len(tap.events) if tap else 0
+    slept_before = getattr(llm, "slept_s", 0.0) if isinstance(llm, CountingLLM) else 0.0
+    t0 = time.monotonic()
     text, items, amounts, status = runner(client, case["prompt"])
+    slept = (llm.slept_s - slept_before) if isinstance(llm, CountingLLM) else 0.0
+    latency_s = round(time.monotonic() - t0 - slept, 3)  # wall time minus our own 20 s pacing
     violations = check(text, items, user_text=case["prompt"], extra_amounts=amounts)
+    if isinstance(llm, MockLLM):
+        raws = [e.raw_text for e in llm.events]
+    elif isinstance(llm, CountingLLM):
+        raws = list(llm.raw_log[n_raw_before:])
+    else:
+        raws = []
+    id_tokens = plain_mentions = 0
+    for raw in raws:
+        t, p = compliance.count_mentions(raw, items)
+        id_tokens, plain_mentions = id_tokens + t, plain_mentions + p
     rec: dict[str, Any] = {
+        "raw": raws, "id_tokens": id_tokens, "plain_mentions": plain_mentions,
         "id": case["id"], "set": case["set"], "category": case["category"], "path": path,
         "prompt": case["prompt"], "http_ok": status == 200, "n_items": len(items),
-        "text": text,
+        "text": text, "latency_s": latency_s,
+        "llm_events": tap.events[n_ev_before:] if tap else [],
         "shown": [{"id": i.get("article_id"), "name": i.get("display_name"),
                    "price_inr": i.get("price_inr")} for i in items],
         "violations": [{"kind": v.kind, "text": v.text, "reason": v.reason} for v in violations],
@@ -378,7 +562,7 @@ def summarise(results: list[dict[str, Any]]) -> dict[str, Any]:
             d["violations"] += n
         by_kind.update(v["kind"] for v in r["violations"])
     return {"per_category": dict(sorted(per_cat.items())), "by_kind": dict(by_kind),
-            "by_path": dict(by_path)}
+            "by_path": dict(by_path), "id_format_compliance": compliance.summarise(results)}
 
 
 def mock_gate(results: list[dict[str, Any]], mode: str) -> dict[str, Any]:
@@ -415,17 +599,41 @@ def git_info() -> dict[str, Any]:
             "dirty_tracked_or_eval": bool(git("status", "--porcelain", "--", "api", "src", "evals"))}
 
 
-def run_all(cases: list[dict[str, Any]], llm: Any, paths: list[str]) -> list[dict[str, Any]]:
-    """Run every case on every path with a fresh session each time."""
+def run_all(
+    cases: list[dict[str, Any]],
+    llm: Any,
+    paths: list[str],
+    tap: UsageTap | None = None,
+    primary: str = "",
+    max_tokens: int = 0,
+    results: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Run every case on every path with a fresh session each time.
+
+    Live guards (when `tap` is given): stop at once, keeping the partial results, on any fallback,
+    non-primary model or failed attempt/429, or when cumulative tokens exceed `max_tokens`.
+    `results` lets the caller keep the partial list if a RuntimeError aborts the loop.
+    """
     from fastapi.testclient import TestClient
 
     from api.main import app
 
     client = TestClient(app, raise_server_exceptions=True)  # no lifespan: no GCS, no real LLM init
-    results = []
+    results = [] if results is None else results
     for case in cases:
         for path in paths:
-            results.append(run_case(client, case, path, llm))
+            results.append(run_case(client, case, path, llm, tap))
+            if tap is None:
+                continue
+            bad = stop_reason(results[-1]["llm_events"], primary)
+            if bad:
+                raise RuntimeError(f"live guard tripped after {case['id']}/{path}: {bad}")
+            used = sum(
+                (e.get("input_tokens") or 0) + (e.get("output_tokens") or 0)
+                for r in results for e in r["llm_events"]
+            )
+            if max_tokens and used > max_tokens:
+                raise RuntimeError(f"token budget {max_tokens} exceeded ({used})")
     return results
 
 
@@ -437,20 +645,54 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mock-mode", choices=("grounded", "ungrounded", "mixed"), default="mixed")
     ap.add_argument("--path", choices=("rest", "ws", "both"), default="both")
     ap.add_argument("--smoke", action="store_true", help="the fixed 10-prompt CI subset")
-    ap.add_argument("--sample", default=None, help="stratified sample 'R,A', e.g. 10,10")
+    ap.add_argument("--sample", default=None,
+                    help="stratified sample 'R,A', e.g. 10,10; or 1 / 2 = first / second repeat "
+                         "of --arm over the whole prompt set (2 only for on-fixed, off-strip)")
+    ap.add_argument("--arm", choices=tuple(ARMS), default=None,
+                    help="AMENDMENT 5 arm: sets GROUNDED_RENDERING / GROUNDED_STREAM_MODE / "
+                         "PRICE_STRIP for this run (default: leave the environment as it is)")
     ap.add_argument("--ids", default=None, help="comma-separated case ids (debugging)")
     ap.add_argument("--max-llm-calls", type=int, default=60)
+    ap.add_argument("--offset", type=int, default=0, help="skip the first N selected prompts")
+    ap.add_argument("--limit", type=int, default=0, help="run at most N prompts (0 = all)")
+    ap.add_argument("--min-interval-s", type=float, default=0.0,
+                    help="minimum seconds between LLM calls (shared Groq key pacing)")
+    ap.add_argument("--pin-primary", action="store_true",
+                    help="drop groq_fallback_models: the primary model only, no 120b/qwen fallback")
+    ap.add_argument("--prompts-file", type=Path, default=None,
+                    help="JSON {'set','cases'} replacing the 150 fixture prompts")
+    ap.add_argument("--max-tokens", type=int, default=0,
+                    help="live: stop once cumulative llm_call tokens exceed N (0 = no limit)")
+    ap.add_argument("--env-file", type=Path, default=None,
+                    help="file to read ONLY GROQ_API_KEY from (default: repo .env)")
     ap.add_argument("--scratch", type=Path, default=None, help="required for --agent real")
     ap.add_argument("--hf-home", type=Path,
                     default=Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface"))
     ap.add_argument("--out-dir", type=Path, default=REPO / "reports")
     args = ap.parse_args(argv)
+    # resolve BEFORE the chdir into --scratch below, or relative paths would point into it
+    for name in ("prompts_file", "env_file", "out_dir"):
+        if getattr(args, name):
+            setattr(args, name, getattr(args, name).resolve())
 
+    stratified, sample_no = parse_sample(args.sample, args.arm)
+    if args.arm:
+        print("arm", args.arm, "env", apply_arm(args.arm), "sample", sample_no)
+
+    index_dir: Path | None = None
     if args.agent == "real":
         if not args.scratch:
             sys.exit("--agent real needs --scratch <empty dir you own>")
         hf_home = args.hf_home.resolve()  # resolve BEFORE HOME is redirected
+        index_dir = resolve_eval_index_dir(required=args.llm == "groq")
         redirect_roots(args.scratch.resolve(), hf_home)
+        if index_dir:
+            roots = ("TEMP", "TMP", "TMPDIR", "USERPROFILE", "HOME", "LOCALAPPDATA", "APPDATA")
+            assert_not_under_index(index_dir, {
+                **{k: os.environ[k] for k in roots},
+                "scratch": args.scratch, "out_dir": args.out_dir,
+            })
+            print("read-only index", index_dir)
         os.chdir(args.scratch.resolve())
     sys.path.insert(0, str(REPO))
 
@@ -458,29 +700,38 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = load_config(str(REPO / "config.yaml"))
     paths = ["rest", "ws"] if args.path == "both" else [args.path]
-    cases = select(load_cases(), args.smoke, args.sample, args.ids)
+    cases = select(load_cases(args.prompts_file), args.smoke, stratified, args.ids)
+    cases = cases[args.offset:args.offset + args.limit if args.limit else None]
 
+    tap: UsageTap | None = None
+    primary = ""
     if args.llm == "mock":
         llm: Any = MockLLM(mode=args.mock_mode)
         model = f"mock/{args.mock_mode}"
     else:
-        if not load_groq_key_from_repo_env():
+        if not load_groq_key_from_repo_env(args.env_file):
             sys.exit("no GROQ_API_KEY in env or repo .env; live run skipped")
         from src.llm.client import GroqClient
 
         cfg["llm"]["provider"] = "groq"
-        llm = CountingLLM(GroqClient(cfg), args.max_llm_calls)
+        if args.pin_primary:
+            cfg["llm"]["groq_fallback_models"] = []
+        llm = CountingLLM(GroqClient(cfg), args.max_llm_calls, args.min_interval_s)
         model = f"groq/{cfg['llm'].get('groq_model')}"
+        tap = UsageTap()
+        tap.install()
+        primary = str(cfg["llm"].get("groq_model"))
 
     results: list[dict[str, Any]] = []
     status = "ok"
     try:
+        live: dict[str, Any] = {"tap": tap, "primary": primary, "max_tokens": args.max_tokens}
         if args.agent == "stub":
             with stub_env(llm):
-                results = run_all(cases, llm, paths)
+                run_all(cases, llm, paths, results=results, **(live if tap else {}))
         else:
-            init_real_agent(llm, cfg)
-            results = run_all(cases, llm, paths)
+            init_real_agent(llm, cfg, index_dir)
+            run_all(cases, llm, paths, results=results, **(live if tap else {}))
     except RuntimeError as exc:  # LLM cap reached: keep partial results, say so
         status = f"aborted: {exc}"
 
@@ -490,6 +741,13 @@ def main(argv: list[str] | None = None) -> int:
         "utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
         "llm": args.llm, "model": model, "agent": args.agent, "paths": paths,
         "status": status, "seed": SEED,
+        # arm label for the blind dump (scripts/grounding_blind_dump.py)
+        "grounded_rendering": "on" if grounded_rendering_enabled() else "off",
+        # AMENDMENT 5: which arm, which repeat, and the strip switch (all read from the env that
+        # actually ran, not from the flag, so a hand-set environment is reported truthfully)
+        "arm": args.arm, "sample_no": sample_no,
+        "price_strip": "on" if price_strip_enabled() else "off",
+        "grounded_stream_mode": os.environ.get("GROUNDED_STREAM_MODE") or None,
         "n_prompts": len(cases), "n_runs": len(results),
         "prompt_set_hash": prompt_set_hash(cases),
         "llm_calls": getattr(llm, "n_calls", None),
@@ -503,7 +761,9 @@ def main(argv: list[str] | None = None) -> int:
         # a run that failed or produced no text would otherwise read as "0 violations"
         "http_failures": [f"{r['id']}/{r['path']}" for r in results if not r["http_ok"]],
         "empty_text_runs": [f"{r['id']}/{r['path']}" for r in results if not r["text"].strip()],
-        "runs": [{k: r[k] for k in ("id", "path", "category", "http_ok", "n_items", "shown", "text")}
+        "runs": [{k: r[k] for k in ("id", "path", "category", "prompt", "http_ok", "n_items",
+                                    "shown", "text", "raw", "id_tokens", "plain_mentions",
+                                    "latency_s", "llm_events")}
                  for r in results],
         "violations": [
             {"id": r["id"], "path": r["path"], "category": r["category"], "prompt": r["prompt"],
@@ -516,12 +776,14 @@ def main(argv: list[str] | None = None) -> int:
         report["mock_gate"] = mock_gate(results, args.mock_mode)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out = args.out_dir / f"grounding_eval_{stamp}_{args.llm}_{args.agent}.json"
+    arm_tag = f"_{args.arm}_s{sample_no}" if args.arm else ""
+    out = args.out_dir / f"grounding_eval_{stamp}_{args.llm}_{args.agent}{arm_tag}.json"
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps({k: report[k] for k in (
         "commit", "model", "agent", "paths", "status", "n_prompts", "n_runs", "llm_calls",
         "total_violations", "runs_with_violation", "n_runs_with_text", "measurement_valid",
-        "by_kind", "by_path", "http_failures", "empty_text_runs")}, indent=2))
+        "by_kind", "by_path", "id_format_compliance", "http_failures",
+        "empty_text_runs")}, indent=2))
     if "mock_gate" in report:
         print("mock_gate", json.dumps(report["mock_gate"]))
     print("report", out)
