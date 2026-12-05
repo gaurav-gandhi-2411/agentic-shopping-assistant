@@ -50,6 +50,7 @@ from src.agents.grounded_stream import StreamGrounder
 from src.agents.grounding import grounded_fallback_reply
 from src.agents.hamper_request import hamper_result, is_hamper_request
 from src.agents.outfit.cart_links import build_cart_action
+from src.agents.price_strip import PriceStripStream, price_strip_enabled, strip_claims
 from src.llm.client import STREAM_ERROR_SENTINEL
 from src.llm.context import llm_user_id_var
 from src.llm.resilience import LLM_BUSY_MESSAGE
@@ -705,6 +706,12 @@ async def run_chat_turn(
                 hold_sentences=os.environ.get("GROUNDED_STREAM_MODE", "sentence").strip().lower()
                 != "token",
             )
+        # PRICE_STRIP (default off, read per turn): sentence-held stripping of every price /
+        # discount / size / stock claim from whatever the model (or the grounder) emits.
+        _strip_items: list[dict] = list(result.get("retrieved_items", []))[:5]
+        _stripper: PriceStripStream | None = (
+            PriceStripStream(_strip_items, user_text=message) if price_strip_enabled() else None
+        )
         chunks: list[str] = []
         async for tok in _iter_tokens(llm, plan["prompt"]):
             if tok == STREAM_ERROR_SENTINEL:
@@ -714,16 +721,20 @@ async def run_chat_turn(
                 await send(WSCancelledMessage())
                 return TurnOutcome("cancelled")
             chunks.append(tok)
-            if _grounder is not None:
-                for _piece in _grounder.feed(tok):
-                    await send(WSTokenMessage(text=_piece))
-            else:
-                await send(WSTokenMessage(text=tok))
+            for _piece in _grounder.feed(tok) if _grounder is not None else [tok]:
+                for _out in _stripper.feed(_piece) if _stripper is not None else [_piece]:
+                    await send(WSTokenMessage(text=_out))
         if _grounder is not None:
             for _piece in _grounder.finish():
-                await send(WSTokenMessage(text=_piece))
+                for _out in _stripper.feed(_piece) if _stripper is not None else [_piece]:
+                    await send(WSTokenMessage(text=_out))
             if _grounder.flags:
                 logger.warning("[grounding] ws stream flags=%s", _grounder.flags)
+        if _stripper is not None:
+            for _out in _stripper.finish():
+                await send(WSTokenMessage(text=_out))
+            full_response = _stripper.text
+        elif _grounder is not None:
             full_response = _grounder.text  # what the user saw is what gets persisted
         else:
             full_response = "".join(chunks)
@@ -755,6 +766,10 @@ async def run_chat_turn(
                     if _ground
                     else retry_text
                 )
+                if _stripper is not None:
+                    full_response = strip_claims(
+                        full_response, _strip_items, user_text=message
+                    ).text
             else:
                 logger.warning(
                     "ws empty reply persisted after retry: model=%s — "

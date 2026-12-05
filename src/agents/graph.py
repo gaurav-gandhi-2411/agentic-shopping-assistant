@@ -40,6 +40,7 @@ from src.agents.outfit.slots import (
     is_athletic_footwear_item,
     resolve_look_gender,
 )
+from src.agents.price_strip import price_strip_enabled, strip_claims
 from src.agents.reranker import ASK_N, rerank_ranked
 from src.agents.state import AgentState
 from src.agents.tools import (
@@ -4149,6 +4150,9 @@ def build_graph(
         answer, flags = validate_response(answer, items, allow_price_mentions=True)
         if flags:
             logger.warning("[grounding] flags=%s query=%r", flags, state["user_query"])
+        if price_strip_enabled():
+            # PRICE_STRIP arm (default off, read per call): prices live on the cards only
+            answer = strip_claims(answer, items[:5], user_text=state["user_query"]).text
         return {
             "final_answer": answer,
             "messages": [{"role": "assistant", "content": answer}],
