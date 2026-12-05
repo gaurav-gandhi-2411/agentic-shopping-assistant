@@ -408,7 +408,7 @@ def test_the_checker_maps_a_rendered_short_name_to_its_item() -> None:
 
 def test_a_price_on_the_wrong_item_stays_a_hard_failure() -> None:
     out = _render("Try [item:1] at [price:9].")
-    assert out.replaced and "claim:price_wrong_item" in out.flags
+    assert out.replaced and "price_wrong_item:9" in out.flags  # bound by id, not by name text
     out2 = _render("Try [item:9] at [price:5].")
     assert out2.replaced
 

@@ -165,7 +165,17 @@ def strip_tail_repeat(text: str, name: str, tag: str = "") -> str:
     words = name.split()
     if words:
         tagw = tag.split()
-        lead = rf"(?:(?:{'|'.join(map(re.escape, tagw))})\W+){{0,2}}" if tagw else ""
+        # up to two typed words in front belong to the model's own label for the item: its colour
+        # tag, a colour word, or a Title-Case word ("Pink Silk Saree" for a catalogue "Silk
+        # Saree"); the label is replaced by the catalogue name, so an invented colour never
+        # survives as the item's label
+        label = "|".join([*map(re.escape, tagw), *sorted(_COLOURS)])
+        stop = (
+            "the|a|an|this|that|our|your|these|those|try|get|go|pick|see|like|love|choose|grab|"
+            "take|consider|and|or|with|for|at|of|to|in|also|then|plus|both|here|next|more|other|"
+            "another|first|second|third|each|every|any|some|all|just|only|maybe|perhaps"
+        )
+        lead = rf"(?:(?:{label}|(?-i:(?!(?i:{stop})\b)[A-Z][a-z]+))\W+){{0,2}}"
         paren = rf"(?:\s*\(\s*{_norm_pattern(tagw)}\s*\))?" if tagw else ""
         m = re.search(rf"(?i)\b{lead}{_norm_pattern(words)}{paren}\W*$", text)
         if m:

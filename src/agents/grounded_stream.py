@@ -40,6 +40,7 @@ from src.agents.grounded_render import (
     _NON_PRICE_KINDS,
     _TOKEN_RE,
     GroundResult,
+    _drop_bound,
     _record_name,
     _render_sentence,
 )
@@ -99,6 +100,9 @@ class StreamGrounder:
         self._raw = ""  # raw text of the sentence in progress (and any not yet split off)
         self._emitted_view = ""  # view-coordinates text of the current sentence already consumed
         self._prev_scope: list[dict[str, Any]] = []
+        self._ctx: list[
+            str
+        ] = []  # ids named by the last sentence that named any (binds bare prices)
         self._sent: list[str] = []  # everything handed to the caller, in order
         self._outbox: list[str] = []  # pieces not yet returned by feed()/finish()
         self._kept_any = False
@@ -268,13 +272,21 @@ class StreamGrounder:
         """Same rules as ground_reply, applied to one sentence; None = drop it."""
         # token mode must keep the rendering a prefix-extension of the live view, so it renders
         # names only; sentence mode (the default) gets the same enrichment as the batch path
+        bound: list[tuple[int, int]] = []
         rendered = _render_sentence(
-            sentence, self._ids(), self.flags, enrich=self._hold_sentences
+            sentence,
+            self._ids(),
+            self.flags,
+            enrich=self._hold_sentences,
+            ctx=self._ctx,
+            exempt=bound,
         )
         if rendered is None:
             return None
         extras = self._extras_list
-        violations = check(rendered, self._items, user_text=self._user_text, extra_amounts=extras)
+        violations = _drop_bound(
+            check(rendered, self._items, user_text=self._user_text, extra_amounts=extras), bound
+        )
         if violations:
             self.flags += [f"claim:{v.kind}" for v in violations]
             return None
