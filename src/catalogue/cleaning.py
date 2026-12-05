@@ -90,7 +90,16 @@ def is_fabric_bolt_text(text: str | None) -> bool:
 # retrieval layer (src/retrieval/hybrid_search.py) and the plain-search node
 # (src/agents/graph.py) can both apply it as an UNCONDITIONAL hard exclusion,
 # mirroring is_fabric_bolt_text above, without importing from the agents layer.
-_KIDS_MARKER_RE = re.compile(r"\b(junior|juniors|girl|girls|boy|boys|kid|kids)\b", re.IGNORECASE)
+#
+# 2026-12-06: added child/children. campusshoes titles its kids' range "<MODEL> <colour> Child
+# Running Shoes" (119 rows, gender "unknown", none carrying kid/kids/boys/girls), so the four
+# markers above let them through every unfiltered search. Read in full: all 119 names contain
+# the word "Child" as the age tier, zero false positives; no other store has a "child" title.
+# Deliberately NOT added: baby/little/teens/youth (colours "Baby Pink", "Baby Tee"/"Baby Doll
+# Top", "JadeBlue Youth" brand line, "Little Heart" jewellery, "Teens" pendants are all adult).
+_KIDS_MARKER_RE = re.compile(
+    r"\b(junior|juniors|girl|girls|boy|boys|kid|kids|child|children)\b", re.IGNORECASE
+)
 
 # 2026-08-10 (occasion-register wave, Cluster C): a bare kids-marker scan over
 # detail_desc (the same word list as _KIDS_MARKER_RE above) hits 3,492 rows
