@@ -10,7 +10,8 @@ import numpy as np
 import pandas as pd
 
 from src.catalogue.cleaning import is_fabric_bolt_text, is_kids_item
-from src.catalogue.hygiene import non_fashion_filter_enabled, non_fashion_mask
+from src.catalogue.fashion_allowlist import fashion_verdicts
+from src.catalogue.hygiene import non_fashion_filter_enabled
 from src.config.store_registry import include_non_public, public_stores
 from src.config.stores import get_inactive_stores
 
@@ -415,19 +416,32 @@ class HybridRetriever:
             )
             self._not_kids_mask = (~kids_mask).values
 
-        # Non-garment rows (boxes, trunks, organisers, gift cards, decor) the deployed index may
-        # still hold because it was built before the build-time hygiene (#130); same classifier,
-        # applied at query time. Precomputed once (distinct title/type pairs only); the kill
-        # switch NON_FASHION_FILTER=0 is read per search().
+        # Fashion ALLOWLIST (docs/fashion-allowlist.md): a row is searchable only if it classifies
+        # into a fashion class (merchant product_type, then tags, then title); non-fashion AND
+        # unknown rows (boxes, hampers, phone cases, gift cards, decor, ...) are masked out of the
+        # fetch window. One shared classifier with select_results. Precomputed once (distinct
+        # type/title/tags triples are cached); the kill switch NON_FASHION_FILTER=0 is read per
+        # search() and disables the allowlist entirely. `_not_nonfashion_mask` keeps its name: it
+        # is the "keep" mask (True = eligible).
         self._not_nonfashion_mask: np.ndarray | None = None
         self._nonfashion_ids: frozenset[str] = frozenset()
         if "prod_name" in self.catalogue_df.columns:
-            nf = non_fashion_mask(self.catalogue_df)
-            self._not_nonfashion_mask = ~nf
-            self._nonfashion_ids = frozenset(str(a) for a in self.catalogue_df.index[nf])
+            verdicts = fashion_verdicts(self.catalogue_df)
+            keep = np.fromiter((v.eligible for v in verdicts), dtype=bool, count=len(verdicts))
+            self._not_nonfashion_mask = keep
+            self._nonfashion_ids = frozenset(str(a) for a in self.catalogue_df.index[~keep])
+            sources: dict[str, int] = {}
+            for v in verdicts:
+                if not v.eligible:
+                    sources[v.source] = sources.get(v.source, 0) + 1
             logger.info(
                 json.dumps(
-                    {"event": "nonfashion_index_scan", "rows": len(nf), "count": int(nf.sum())}
+                    {
+                        "event": "nonfashion_index_scan",
+                        "rows": len(keep),
+                        "count": int((~keep).sum()),
+                        "excluded_by_source": sources,
+                    }
                 )
             )
 

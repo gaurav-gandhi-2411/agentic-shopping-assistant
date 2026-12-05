@@ -1,4 +1,4 @@
-"""Non-garment filter on the outfit path: compose_outfit (looks), more_options
+"""Fashion allowlist (and, before it, the non-garment filter) on the outfit path: compose_outfit (looks), more_options
 (`anchor_alternates`) and the `_BiasedRetriever` / `_SearchMemo` wrappers all retrieve through
 `HybridRetriever`, so a box must never reach them (docs/search-non-garment-filter.md).
 
@@ -15,6 +15,11 @@ from src.retrieval.hybrid_search import HybridRetriever
 
 # id, title, product_type, store. Boxes are ranked FIRST by the stubs: any leak is the top hit.
 ROWS = [
+    # Allowlist rows (docs/fashion-allowlist.md): nothing a denylist lists, all must stay out of
+    # every outfit path: a hamper, a phone case and a row no step can place (unknown noun).
+    ("x1", "Bridal Hamper Box A", "hampers", "mortantra"),
+    ("x2", "Gold Flower Beaded Phone Case", "Fashion", "ishhaara"),
+    ("x3", "Aristocrat Adorn", "Fashion", "ishhaara"),
     ("a1", "Brocade Lehenga Box", "lehenga", "ishhaara"),
     ("a2", "Trousseau Trunk Or Lehenga Box", "lehenga", "ishhaara"),
     ("a3", "Red Sangeet Lehenga Choli Set", "lehenga", "tjori"),
@@ -29,7 +34,7 @@ ROWS = [
     ("c1", "Embroidered Potli Bag", "bag", "tjori"),
     ("c2", "Gift Box Clutch Hamper Trunk Organiser", "bag", "ishhaara"),
 ]
-BOXES = {"a1", "a2", "b1", "b2", "c2"}
+BOXES = {"a1", "a2", "b1", "b2", "c2", "x1", "x2", "x3"}  # everything that must never surface
 
 
 class _Dense:
