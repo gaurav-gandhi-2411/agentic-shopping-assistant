@@ -128,8 +128,7 @@ Code: `src/agents/price_strip.py`; wired in `respond_node` (non-streaming) and t
   "looks great". A sentence goes whole only when nothing grammatical is left (the claim was its
   predicate, a fragment would remain, or it is a bare promo word like "a bargain").
 - Left alone: denial clauses ("I don't have size data"), the shopper's own budget echo and size
-  request, words inside an item's own name, and delivery/shipping language (outside the registered
-  scope; the checker still reports it, 4 mock cases in the offline smoke).
+  request, words inside an item's own name and counts of things. (Round 3: delivery is now stripped too, see 7.)
 - Limits, stated: the cut rules are heuristics tested on the 158-case adversarial corpus, the
   34-case clean corpus and the 15 recorded OFF replies (all strip cleanly), not proven for
   arbitrary prose. Relative price claims with no number ("at the same price", "budget‑friendly")
@@ -246,5 +245,61 @@ build output and the tally, and left unaltered in the judge file. The owner deci
 exclude them when reading the verdicts.
 
 Not fixed: "Costs about 1,5oo bucks." is now stripped only through the new typo pattern; arbitrary
-typos in amounts are not recognised. Relative price talk with no number stays. Delivery claims are
-still outside `off-strip`.
+typos in amounts are not recognised. Relative price talk with no number stays. (The round-2 note
+that delivery claims stay outside `off-strip` is superseded by section 7 and AMENDMENT 6.)
+
+## 7. Verifier round 3 and AMENDMENT 6: delivery and stock claims, closed lists, binding by id
+
+Sections 4 and 6 above describe the round-1/2 designs; where they conflict with this section, this
+one is current.
+
+**Delivery and stock-availability are now stripped and counted (AMENDMENT 6).** `off-strip` removes
+every delivery / shipping claim and every stock-availability claim, in addition to price, discount
+and size-availability. `scripts/grounding_live_analyze.py` reports `delivery_or_stock_claims` per
+arm (same checker, kinds `delivery` and `stock`) and prints the checker commit SHA, which is also
+stored per arm in `metrics.json`. A candidate qualifies only with `price_wrong_item` = 0 AND
+`delivery_or_stock_claims` = 0 AND the judge condition; `off` is the reference and is exempt.
+New checker vocabulary (delivery): will land / arrive / reach, reaches you, lands by, at your
+door, on its way, deliverable, courier, parcel, returnable, hassle-free exchange, orders go out,
+"by Friday / tomorrow", "you will get ... by", pick up at the store; (stock): in the warehouse, on
+the shelf, still around, up for grabs, waiting, awaits, can be ordered / yours / had, obtainable,
+purchasable, buyable, plentiful, abundant, plenty remain, easy / a breeze to get / find, lots of
+sizes available, still in stock. Fit: runs generous / loose / snug / roomy.
+
+**C, a price binds to an item id.** `[price:K]` is validated against item ids in the render step,
+never against name text: the adjacent item token is the binding, a list of items and a list of
+prices in the same id order binds by position ("... respectively"), a bare price in a later
+sentence must match the items last named, anything crossed or unbindable drops the sentence
+(`price_wrong_item:K`). Token prices are then exempt from the checker's name-based attribution;
+typed prices never are. Identical short names are told apart by a tag the twins do not share
+(or the store). A typed price next to a token is not printed twice. Not fixed: two identical
+cards with nothing to tell them apart still render with the same name (the price differs).
+
+**B, size echo allow-list.** The exempt sentence, once item names, the echoed size and figures are
+removed, may contain only words from a closed list: neutral presentation words (here are, see,
+check out, options, picks, below, our, these, ...) plus plain description (colours, fabrics, style
+adjectives such as vibrant, soft, elegant). Any other content word ("warehouse", "obtainable",
+"roomy", "will", "order", "have") makes it a size claim, as do the bigrams "is here / in / out / up".
+The recorded p03 sentence still passes because its words are on the list. "delivers <quality noun>"
+is figurative only when nothing but closed-list words follows the noun. Known gap: a bare
+single-letter size ("For a L kurta") is never extracted as a claim, at 5606dee either.
+
+**A, the strip decision is sentence-level and fail-closed.** Any size / stock / delivery /
+discount / percent claim drops the whole sentence (unless it sits inside a denial). A sentence with
+only price figures is cut only when the cut is provably clean: a parenthetical holding just the
+amount, or "at / for / priced at <amount>" directly after a shown item's name, or as the sentence
+opener, with nothing governing it (not, never, no, than, under, over, above, below, between, from,
+to, was, now, reduced, cheaper, ...) within a few words. Everything else drops the sentence. A
+post-cut guard requires a capital start, a verb when the original had one, no figure, no dangling
+preposition or copula and no debris. Detection now includes bare figures in price context ("is
+1499", "was 1999", "(1499)", "x 2 = 2998"), "20 dollars", "Rs 1 299" / "Rs 1.299" / "Rs 1’299" as
+one amount, digits in other scripts, number words, "2 thousand", "a grand", EMI, MRP, promo codes.
+Also fixed: `_sentences` treated any word ending in "rs" ("dollars.") as the abbreviation "Rs." and
+did not split there.
+
+**Strip fallback rate (stated, higher on purpose).** Over the verifier's 186 distinct A inputs,
+each as the only sentence: 162 serve the fallback sentence, 11 pass unchanged (denials, the
+shopper's own budget), 13 are cut. In the generated set of 372 sentences (templates x 21 amount
+spellings plus claim sentences), each between two neutral sentences: 308 dropped whole, 63 cut
+clean, 1 unchanged. On the 15 recorded OFF replies the arm still keeps most prose (p02, p03, p05,
+p06, p10, p11, p13, p15 lose nothing but prices; p09 keeps 2 sentences).

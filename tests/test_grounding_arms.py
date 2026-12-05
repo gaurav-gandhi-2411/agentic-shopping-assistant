@@ -109,8 +109,8 @@ def test_offline_smoke_for_every_arm_on_the_15_live_prompts(
 def test_off_strip_texts_carry_no_price_and_on_fixed_has_no_unbacked_claim(tmp_path: Path) -> None:
     strip = _run(tmp_path, "off-strip", mode="ungrounded")
     assert all("₹" not in r["text"] for r in strip["runs"]), [r["text"] for r in strip["runs"]]
-    # delivery language is deliberately outside the strip scope (docs: AMENDMENT 5 arms)
-    assert set(strip["by_kind"]) <= {"delivery"}
+    # AMENDMENT 6: delivery and stock claims are stripped too, so nothing is left for the checker
+    assert strip["by_kind"] == {} and strip["total_violations"] == 0
     fixed = _run(tmp_path, "on-fixed", mode="ungrounded")
     assert fixed["total_violations"] == 0
 
