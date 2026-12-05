@@ -226,3 +226,48 @@ prevent the ones where the claim sits mid-sentence.
 - Live eval: the ON arm is now sentence mode (default); the OFF arm is `GROUNDED_RENDERING=0`; an
   optional third arm is `GROUNDED_STREAM_MODE=token`. Amendment 2's "default not decided" line is
   superseded by this amendment.
+
+## AMENDMENT 5 (2026-12-05, architect decision; registered before any code that enables the new arms): live re-run protocol, three arms
+
+Why: the 2026-12-05 live eval (`docs/grounding-live-eval-2026-12-05.md`) found 0 wrong-item prices
+in ON against 3 in OFF, but both blind judge families preferred OFF (Claude 0 ON / 14 OFF / 1 tie;
+gpt-oss-120b 2 / 10 / 3). Cause on read: repeated item names, raw titles with descriptor
+fragments, prices often left out, one dropped first sentence (p03). This amendment fixes the
+protocol of the re-run BEFORE the fixes exist, so the pass rule cannot be tuned to the result.
+
+Arms (names as used by `evals/grounding/run.py --arm`):
+- `off`: current free prose, `GROUNDED_RENDERING=0`, `PRICE_STRIP` unset. Reference arm.
+- `on-fixed`: `GROUNDED_RENDERING=1`, `GROUNDED_STREAM_MODE=sentence`, with the short item names,
+  de-duplication, price-beside-item and the dropped-sentence fix.
+- `off-strip`: `GROUNDED_RENDERING=0` plus `PRICE_STRIP=1`: free prose with every price / discount /
+  size / availability claim removed by the deterministic claim checker (prices live on the cards).
+
+Protocol:
+1. Same 15 prompts (`evals/fixtures/grounding_live15.json`), one sample per prompt per arm. A
+   second sample (`--sample 2`) for `on-fixed` and `off-strip` only if budget allows.
+2. A candidate (`on-fixed` or `off-strip`) QUALIFIES if and only if:
+   (a) it has 0 wrong-item prices: the checker kind `price_wrong_item` is 0 in its final text on
+       every sample; AND
+   (b) for BOTH judge families (Claude and gpt-oss-120b), blind, A/B order randomised with seed 42,
+       pairwise against the `off` text for the same prompt: candidate wins + ties >= OFF wins.
+3. Among qualifiers ship the simplest: `off-strip` before `on-fixed`. If neither qualifies, ship
+   neither and the defaults stay as they are on the branch.
+4. Report per arm: tokens (in/out) and wall latency, median and n. No other metric is promoted to a
+   gate after the fact.
+5. Shared-key rule (CLAUDE.md): runs happen on a later UTC day than 2026-12-05, after that day's WS
+   canary has finished (~02:30 UTC), with a clean 15-minute prod-log window (no fallback path, no
+   429) before and during, `openai/gpt-oss-20b` only (`--pin-primary`), at most 30 prompts per UTC
+   day, calls paced >= 20 s. Judges (120b / qwen) only after the canary, <= 150K tokens per model
+   per day.
+6. Budget arithmetic, stated plainly: 15 prompts x 3 arms = 45 turns, which is more than the 30
+   per day, so the run cannot fit one day. Split:
+   - Day 1: `off` (15) + `on-fixed` (15) = 30 turns, one sample each. Pairwise judging of
+     `on-fixed` vs `off` follows (judge budget separate).
+   - Day 2: `off-strip` sample 1 (15 turns) + `on-fixed` sample 2 (15 turns) = 30 turns. Judge
+     `off-strip` vs `off` and `on-fixed` sample 2 vs `off`.
+   - Day 3 (optional, only if a second `off-strip` sample is wanted): `off-strip` sample 2 (15).
+   `off` has a single sample, the comparator for every pair; OFF-side sampling noise is therefore
+   not estimated (stated limit).
+7. Defaults of every existing flag are unchanged by the code that implements this amendment.
+   `PRICE_STRIP` defaults OFF. The shipping arm is chosen by the architect after the re-run, by
+   rules 2 and 3 above.
