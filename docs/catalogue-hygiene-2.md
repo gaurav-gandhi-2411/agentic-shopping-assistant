@@ -32,7 +32,7 @@ labelled by a blind two-family panel (a Claude subagent and gpt-oss-120b, 2026-1
 packet of query, rubric and item facts only; 9 of 10 agreed, and the one disagreement
 (`occ_bridal_002`, "Antique Jadau Bridal Combo": Claude true, 120b false) defaults to irrelevant.
 They were labelled AFTER being surfaced, so this is a fix-confirmation labelling, not an
-independent sample. Result: 4 relevant, 6 irrelevant; the labels are in
+independent sample. Result: 5 relevant, 5 irrelevant; the labels are in
 `eval/fixtures/strict_gold_labels.yaml` with the same note in its header.
 `--list-unlabeled` (non-gating) on `scripts/eval_strict.py` / `scripts/eval_gate.py` prints the
 unlabeled items so a CI log shows which ones the gate counted.
