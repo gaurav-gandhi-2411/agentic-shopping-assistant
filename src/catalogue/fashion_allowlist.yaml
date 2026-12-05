@@ -389,9 +389,10 @@ excluded_types:
 
 # Store context (Amendment 1 of docs/fashion-allowlist.md). Used ONLY as the last resort for a row
 # whose product_type is GENERIC (listed in generic_types) and that no tag, title head noun or extra
-# noun placed; a non-fashion title head noun has already excluded the row by then. Keyed by store,
-# then by the generic type; an unlisted (store, type) pair gets no default. Each entry was checked
-# against what the store sells (reading titles and descriptions of the rows it affects).
+# noun placed; a non-fashion title head noun or veto word has already excluded the row by then, and
+# store_default_block_words (below) blocks the default itself (Amendment 4: fail closed). Keyed by
+# store, then by the generic type; an unlisted (store, type) pair gets no default. Each entry was
+# checked against what the store sells (reading titles and descriptions of the rows it affects).
 store_type_defaults:
   chappers: {fashion: footwear}   # footwear-only brand, shoes titled by model name ("Rana - Brown")
   irasoles: {fashion: footwear}   # footwear brand, "Chevron Gold" = a sandal (description: "wear it at your feet")
@@ -406,12 +407,22 @@ store_type_defaults:
 title_fallback:
   fashion_categories: [garment, jewellery, footwear, accessory]
   excluded_groups: [hamper]
-  # Non-fashion words the keyword lexicon lacks, read off the rows the first cut left out
-  # (Amendment 1). Consulted for generic/unknown types after the lexicon and before any extra noun,
-  # store noun or store default, so none of those can admit a row carrying one of these words.
-  # Judgement calls: katar = ceremonial groom dagger (not worn); "buttons set" / pearl buttons =
-  # sherwani trim; kit, palki, garland, letters, applicator, envelope = wedding props / stationery.
-  title_veto_words: [phone case, back case, katar, buttons set, pearl buttons, kit, palki, garland, garlands, envelope, envelopes, letters, applicator, gungroo stick, tealight, badge, showpiece, bouquet, magnet, magnets, playing cards, sbox, gift, hamper, insoles]
+  # Non-fashion words, read off the rows the first cut left out (Amendment 1). Consulted for
+  # generic/unknown types BEFORE the lexicon head noun (Amendment 4; #157 ran them after it, so a
+  # lexicon hit like "achkan" or "saree" silently beat every word here), and so before every extra
+  # noun, store noun and the store default. A fashion-typed row (bag, footwear, garment) is not
+  # touched by this list. Judgement calls: katar = ceremonial groom dagger (not worn); "buttons set"
+  # / pearl buttons = sherwani trim; kit, chithi palki, garland, letters, applicator, envelopes =
+  # wedding props / stationery; rakhi gift / combo / chocolate and fridge magnets = gift items.
+  # Kept narrow on purpose: "envelope" alone is an envelope CLUTCH, "palki" alone is a ring design,
+  # "magnet" alone is a magnetic-clasp bracelet, "bouquet" alone is a ring ("Flower Bouquet Golden
+  # Ring"): each was read in the catalogue. "rakhi combo" is NOT a word: the two "Hairband And Rakhi
+  # Combo" rows contain a wearable hairband, so only "rakhi chocolate" and "gift" (which already covers every "Rakhi Gift ..." row) go.
+  title_veto_words: [phone case, back case, katar, buttons set, pearl buttons, kit, chithi palki, garland, garlands, envelopes, letters, applicator, gungroo stick, tealight, badge, showpiece, rose bouquet, fridge magnet, fridge magnets, magnet with, playing cards, sbox, gift, hamper, insoles, rakhi chocolate, keychain, keychains, key chain]
+  # Nouns that block the STORE DEFAULT only (Amendment 4: it is fail-closed). The default admits a
+  # title no noun placed, so it must not admit a non-garment the lexicon has never heard of. Not in
+  # title_veto_words because they are too common as colours or modifiers there ("Bottle Green").
+  store_default_block_words: [water bottle, sipper, yoga mat, gym mat, exercise mat, tea set, tea cup, tea towel, kitchen, towel, towels, thali, pooja, mug, mugs, duffel, lunch box, tiffin, flask, tumbler, candle, diya, lamp, planter, coaster, coasters, tray, vase]
   # Positive nouns the keyword lexicon lacks (regional names, misspellings, items the lexicon never
   # needed because a product_type decided them). Consulted ONLY when the lexicon finds no word in the
   # title, so they can never override a non-fashion head noun. Found by reading the rows the first

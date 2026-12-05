@@ -75,6 +75,8 @@ class Allowlist:
     # store -> extra nouns that only count for that store (ishhaara sells jewellery: "X Set").
     store_nouns: dict[str, tuple[tuple[str, re.Pattern[str]], ...]]
     title_veto: re.Pattern[str] | None
+    # Non-garment nouns that block the STORE DEFAULT only (too generic to veto every row).
+    store_default_block: re.Pattern[str] | None = None
 
 
 def _build(raw: dict[str, Any]) -> Allowlist:
@@ -110,6 +112,12 @@ def _build(raw: dict[str, Any]) -> Allowlist:
         if veto_words
         else None
     )
+    block_words = [_norm(w) for w in (fallback.get("store_default_block_words") or [])]
+    block_rx = (
+        re.compile(r"\b(?:" + "|".join(re.escape(w) for w in block_words) + r")\b")
+        if block_words
+        else None
+    )
     store_nouns: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {}
     for store, by_cls in (fallback.get("store_extra_nouns") or {}).items():
         pats: list[tuple[str, re.Pattern[str]]] = []
@@ -133,6 +141,7 @@ def _build(raw: dict[str, Any]) -> Allowlist:
         store_defaults=store_defaults,
         store_nouns=store_nouns,
         title_veto=veto_rx,
+        store_default_block=block_rx,
         version=int(raw["version"]),
         type_class=type_class,
         generic=generic,
@@ -251,24 +260,32 @@ def _classify(
             return FashionVerdict(False, None, "veto", status, veto)
         return FashionVerdict(True, tag_hit, "tags", status)
 
+    # Non-fashion words (phone case, katar, rakhi gift, magnet, ...). Amendment 4: they run BEFORE the
+    # lexicon head noun, so a lexicon hit ("achkan buttons set", "saree gift box") cannot beat one,
+    # and they veto every positive that follows (lexicon, extra nouns, store words, store default).
+    if al.title_veto is not None and (m := al.title_veto.search(norm_title)) is not None:
+        return FashionVerdict(False, None, "title", status, f"title veto word '{m.group(0)}'")
     head = title_head(title) if _LEXICON_ANY.search(norm_title) is not None else None
     if head is not None:
         gtype, cat = head
         if cat in al.title_categories and gtype not in al.title_excluded_groups:
             return FashionVerdict(True, cat, "title", status)
         return FashionVerdict(False, None, "title", status, f"title head noun '{gtype}'")
-    # Non-fashion words the keyword lexicon does not know (phone case, katar, palki, kit, ...). They
-    # veto every positive that follows (extra nouns, store words, the store default).
-    if al.title_veto is not None and (m := al.title_veto.search(norm_title)) is not None:
-        return FashionVerdict(False, None, "title", status, f"title veto word '{m.group(0)}'")
     extra = _extra_noun_class(al, norm_title, store)
     if extra is not None:
         return FashionVerdict(True, extra, "title", status, "extra noun")
     # Store context, the last resort and only for a GENERIC type: a single-category store (a
-    # footwear brand whose shoes are titled by model name only) types everything "Fashion". A
-    # title head noun that is non-fashion never reaches this point (it returned above).
+    # footwear brand whose shoes are titled by model name only) types everything "Fashion". Fail
+    # closed (Amendment 4): the default never admits a title carrying a non-garment noun the
+    # lexicon does not know (bottle, mat, tea, kitchen, towel, thali, ...).
     store_cls = al.store_defaults.get((store, key)) if status == "generic" else None
     if store_cls is not None:
+        if al.store_default_block is not None and (
+            m := al.store_default_block.search(norm_title)
+        ) is not None:
+            return FashionVerdict(
+                False, None, "none", status, f"store default blocked by non-garment word '{m.group(0)}'"
+            )
         return FashionVerdict(True, store_cls, "store", status, f"store default for {store}")
     return FashionVerdict(False, None, "none", status, "no product_type, tag or title noun placed it")
 
