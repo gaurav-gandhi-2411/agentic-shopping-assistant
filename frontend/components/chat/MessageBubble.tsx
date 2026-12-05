@@ -220,7 +220,7 @@ export function MessageBubble({ message, onSend, brand, isLatestAssistant, signI
         return (
           <div className="w-full flex flex-wrap gap-4">
             {message.items.map((item) => (
-              <div key={item.article_id} className="flex-1 basis-[240px] min-w-[220px] max-w-[320px]">
+              <div key={item.article_id} className="flex flex-1 basis-[240px] min-w-[220px] max-w-[320px]">
                 <ItemCard item={item} onSend={onSend} />
               </div>
             ))}
