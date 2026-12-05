@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import localFont from "next/font/local"
 import { Providers } from "@/components/Providers"
+import "./tokens.generated.css"
 import "./globals.css"
 
 // Fonts are self-hosted (next/font/local, OFL licences in app/fonts/): next/font/google

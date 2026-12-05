@@ -141,13 +141,13 @@ export function MessageBubble({ message, onSend, brand, isLatestAssistant, signI
                 </div>
               ),
               thead: ({ children }) => (
-                <thead className="border-b border-border/60">{children}</thead>
+                <thead className="border-b border-hairline">{children}</thead>
               ),
               th: ({ children }) => (
                 <th className="px-2 py-1 text-left font-semibold">{children}</th>
               ),
               td: ({ children }) => (
-                <td className="px-2 py-1 border-t border-border/30">{children}</td>
+                <td className="px-2 py-1 border-t border-hairline">{children}</td>
               ),
               p: ({ children }) => <p className="mb-1 last:mb-0">{children}</p>,
               ul: ({ children }) => (
@@ -253,7 +253,7 @@ export function MessageBubble({ message, onSend, brand, isLatestAssistant, signI
               <button
                 key={`${chip}-${i}`}
                 onClick={() => onSend(chip)}
-                className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-full border border-champagne/40 bg-background text-xs px-3 py-1 text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors"
+                className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-full border border-border bg-background text-xs px-3 py-1 text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors"
               >
                 {chip}
               </button>

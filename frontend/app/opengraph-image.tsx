@@ -8,16 +8,21 @@
  */
 
 import { ImageResponse } from "next/og"
+import brandTokens from "@/lib/brand-tokens.json"
 
 export const runtime = "edge"
+
 export const alt = "Style Maitri — your AI stylist"
 export const size = { width: 1200, height: 630 }
 export const contentType = "image/png"
 
+// OG cards always render on the light brand palette (link-preview surfaces are light).
+const T = brandTokens.light
+
 export default function OpengraphImage() {
-  // exempt from design-token audit: this is a Satori/next-og render tree, which
+  // design-token note: this is a Satori/next-og render tree, which
   // runs outside the DOM/CSS runtime and cannot resolve CSS custom properties —
-  // every hex literal below (cream/ink/champagne/muted-taupe) is intentional.
+  // hex values come from lib/brand-tokens.json (light palette) via T below, never typed here.
   return new ImageResponse(
     (
       <div
@@ -28,7 +33,7 @@ export default function OpengraphImage() {
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          backgroundColor: "#FAF6F1",
+          backgroundColor: T.background,
           fontFamily: "sans-serif",
         }}
       >
@@ -36,7 +41,7 @@ export default function OpengraphImage() {
         <svg width="130" height="130" viewBox="0 0 48 48" fill="none">
           <g
             transform="translate(24,24)"
-            stroke="#B99A5F"
+            stroke={T["gold-mark"]}
             strokeWidth="3.8"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -56,14 +61,14 @@ export default function OpengraphImage() {
             marginTop: 32,
             fontSize: 68,
             fontWeight: 700,
-            color: "#3B3230",
+            color: T.foreground,
             letterSpacing: "-0.02em",
           }}
         >
-          Style <span style={{ color: "#B99A5F", marginLeft: 16 }}>Maitri</span>
+          Style <span style={{ color: T["gold-text"], marginLeft: 16 }}>Maitri</span>
         </div>
 
-        <div style={{ display: "flex", marginTop: 20, fontSize: 32, color: "#6F6259" }}>
+        <div style={{ display: "flex", marginTop: 20, fontSize: 32, color: T["muted-foreground"] }}>
           Your AI stylist for weddings, sangeets &amp; every day
         </div>
       </div>

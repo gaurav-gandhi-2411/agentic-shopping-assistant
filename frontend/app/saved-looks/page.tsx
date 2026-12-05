@@ -120,7 +120,7 @@ export default function SavedLooksPage() {
 
   return (
     <main className="min-h-screen bg-background">
-      <header className="flex shrink-0 items-center justify-between border-b border-border bg-background px-6 py-4">
+      <header className="flex shrink-0 items-center justify-between border-b border-hairline bg-background px-6 py-4">
         <Logo />
         <Link
           href="/demo"
@@ -142,7 +142,7 @@ export default function SavedLooksPage() {
         {looks.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 py-24 text-center select-none">
             <span aria-hidden>
-              <LogoMark className="h-14 w-14 text-champagne" />
+              <LogoMark className="h-14 w-14 text-gold-mark" />
             </span>
             <p className="font-serif text-xl font-semibold tracking-tight text-foreground">
               No saved looks yet

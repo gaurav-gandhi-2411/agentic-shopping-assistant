@@ -57,10 +57,10 @@ export default function DemoChatPage() {
       {/* Header — Style Maitri alone in unified mode, "Style Maitri x <Brand>" for a
           brand-specific demo (brandId is only set in the shelved per-brand path).
           Airy premium treatment: cream bg, hairline gold bottom border, generous height. */}
-      <header className="border-b border-border bg-background px-6 py-4 flex items-center justify-between shrink-0">
+      <header className="border-b border-hairline bg-background px-6 py-4 flex items-center justify-between shrink-0">
         {brandId ? (
           <span className="inline-flex items-center gap-2">
-            <Logo showWordmark={false} iconClassName="h-6 w-6 text-champagne shrink-0" />
+            <Logo showWordmark={false} iconClassName="h-6 w-6 text-gold-mark shrink-0" />
             <span className="font-serif font-semibold text-base tracking-tight text-foreground">
               Style Maitri <span className="text-muted-foreground font-sans font-normal">x</span> {brandName}
             </span>

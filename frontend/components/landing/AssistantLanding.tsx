@@ -152,7 +152,7 @@ export function AssistantLanding() {
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
-      <header className="flex shrink-0 items-center justify-between border-b border-border bg-background px-4 py-2">
+      <header className="flex shrink-0 items-center justify-between border-b border-hairline bg-background px-4 py-2">
         <Logo />
         <Link
           href="/saved-looks"

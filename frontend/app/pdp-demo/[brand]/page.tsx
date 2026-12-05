@@ -153,7 +153,7 @@ export default async function MockPdpPage({
       />
 
       <div
-        className="min-h-screen"
+        className="light min-h-screen text-foreground"
         style={{ backgroundColor: product.brandBg, fontFamily: "Inter, system-ui, sans-serif" }}
       >
         {/* ------------------------------------------------------------------ */}
