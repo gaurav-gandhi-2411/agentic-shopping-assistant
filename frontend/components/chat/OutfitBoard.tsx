@@ -892,6 +892,7 @@ function SlotCard({
           src={imageSrc}
           alt={isOwned ? "Your uploaded photo" : item.prod_name}
           sizes="(max-width: 640px) 50vw, 33vw"
+          fit="cover"
         />
         {!hideLabel && (
           <span

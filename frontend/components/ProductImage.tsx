@@ -9,6 +9,12 @@ interface Props {
   alt: string
   sizes?: string
   className?: string
+  /**
+   * "contain" (default): whole photo over a blurred backdrop (search cards).
+   * "cover": fill the frame, no backdrop. Used by outfit slot cards, where a wide photo under
+   * "contain" left hard white bands and a grey fade with the label chip sitting on the band.
+   */
+  fit?: "contain" | "cover"
 }
 
 /**
@@ -19,7 +25,7 @@ interface Props {
  * was loading or dead (defect sweep 2026-07-10, P2-11). While loading: a
  * pulsing skeleton. On error (or no URL): a neutral garment glyph.
  */
-export function ProductImage({ src, alt, sizes, className }: Props) {
+export function ProductImage({ src, alt, sizes, className, fit = "contain" }: Props) {
   const [status, setStatus] = useState<"loading" | "loaded" | "error">(
     src ? "loading" : "error"
   )
@@ -34,6 +40,26 @@ export function ProductImage({ src, alt, sizes, className }: Props) {
           👗
         </span>
       </div>
+    )
+  }
+
+  if (fit === "cover") {
+    return (
+      <>
+        {status === "loading" && (
+          <div className="absolute inset-0 animate-pulse bg-muted-foreground/10" aria-hidden />
+        )}
+        <Image
+          src={src}
+          alt={alt}
+          fill
+          sizes={sizes}
+          unoptimized
+          className={cn("object-cover", className)}
+          onLoad={() => setStatus("loaded")}
+          onError={() => setStatus("error")}
+        />
+      </>
     )
   }
 
