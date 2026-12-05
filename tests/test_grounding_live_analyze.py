@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import re
 from pathlib import Path
 
 _SPEC = importlib.util.spec_from_file_location(
@@ -95,6 +96,14 @@ def test_amendment_5_metrics_wrong_item_price_tokens_and_latency() -> None:
     assert bad["latency_median_s"] == 2.0 and bad["arm"] == "off" and bad["sample_no"] == 1
     good = an.analyse_arm(_report("off-strip", "The Cotton Kurta is a relaxed pick."))
     assert good["price_wrong_item"] == 0
+
+
+def test_delivery_or_stock_claims_are_counted_with_the_checker_commit() -> None:
+    dirty = an.analyse_arm(_report("off", "The Cotton Kurta ships free. It is in stock now."))
+    assert dirty["delivery_or_stock_claims"] == 2
+    clean = an.analyse_arm(_report("off-strip", "The Cotton Kurta is a relaxed pick."))
+    assert clean["delivery_or_stock_claims"] == 0
+    assert re.fullmatch(r"(?:[0-9a-f]{40}|unknown)(?:\+dirty)?", clean["checker_commit"])
 
 
 def test_cli_takes_any_number_of_named_arms(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]

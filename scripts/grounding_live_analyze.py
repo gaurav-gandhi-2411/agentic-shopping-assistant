@@ -20,6 +20,7 @@ import argparse
 import json
 import re
 import statistics
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -105,6 +106,23 @@ def untraced_numbers(run: dict[str, Any]) -> list[dict[str, str]]:
     return out
 
 
+def checker_commit() -> str:
+    """SHA of the last commit that touched the claim checker, '+dirty' if the file differs.
+
+    AMENDMENT 6: the rule version used to score a run is recorded with the numbers. This is the
+    checker the analysis ran with; the live report carries the commit of the run itself.
+    """
+    path = "src/agents/claim_checker.py"
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(REPO), *args], capture_output=True, text=True, check=False
+        ).stdout.strip()
+
+    sha = git("log", "-1", "--format=%H", "--", path) or "unknown"
+    return sha + ("+dirty" if git("status", "--porcelain", "--", path) else "")
+
+
 def analyse_arm(report: dict[str, Any]) -> dict[str, Any]:
     """Per-arm metrics from one report."""
     turns = []
@@ -155,6 +173,12 @@ def analyse_arm(report: dict[str, Any]) -> dict[str, Any]:
         "price_wrong_item": sum(
             v["kind"] == "price_wrong_item" for t in turns for v in t["checker_violations"]
         ),
+        # AMENDMENT 6 qualification criterion (b): delivery / stock-availability claims in the final
+        # text, same checker as the run (see checker_commit); the `off` reference is exempt
+        "delivery_or_stock_claims": sum(
+            v["kind"] in {"delivery", "stock"} for t in turns for v in t["checker_violations"]
+        ),
+        "checker_commit": checker_commit(),
         "tokens_in_total": sum(t["tokens_in"] for t in turns),
         "tokens_out_total": sum(t["tokens_out"] for t in turns),
         "tokens_per_turn_median": (
@@ -201,6 +225,7 @@ def main() -> int:
         for name, path in named.items()
     }
     args.out.write_text(json.dumps(res, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print("checker commit", checker_commit())
     for arm, summary in res.items():
         print(arm, {k: v for k, v in summary.items() if k != "turns"})
     return 0
