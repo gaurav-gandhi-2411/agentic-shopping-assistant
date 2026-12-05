@@ -253,7 +253,7 @@ export function MessageBubble({ message, onSend, brand, isLatestAssistant, signI
               <button
                 key={`${chip}-${i}`}
                 onClick={() => onSend(chip)}
-                className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-full border border-border bg-background text-xs px-3 py-1 text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors"
+                className="inline-flex items-center justify-center min-h-11 min-w-11 rounded-full border border-border bg-background text-xs px-3 py-1 text-foreground hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
               >
                 {chip}
               </button>

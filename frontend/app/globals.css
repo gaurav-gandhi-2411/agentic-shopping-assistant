@@ -33,6 +33,14 @@
        with border-border / border-input (the 3:1 token). */
     @apply border-hairline;
   }
+  /* Fallback keyboard focus ring (3:1, token colour) for any control without its own
+     focus-visible ring classes; those with `focus-visible:outline-none` + ring-* win
+     (utilities layer is later). Outline is not painted over, so the offset shows the
+     surface the element sits on, whatever its colour. */
+  :focus-visible {
+    outline: 2px solid rgb(var(--ring));
+    outline-offset: 2px;
+  }
   body {
     @apply bg-background text-foreground font-sans;
   }
