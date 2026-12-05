@@ -199,6 +199,96 @@ def _is_gift_box_title(head_type: str, title: object) -> bool:
     return head_type == "box" and _PACKAGING_ONLY.search(_norm(title)) is None
 
 
+# ---------------------------------------------------------------------------
+# Dupatta-typed full suits ("Kurta Trousers Dupatta", "Anarkali Kurta & Dupatta")
+# ---------------------------------------------------------------------------
+# The feed normaliser types a listing "dupatta" whenever the title ends in the word, so ~3.6k full
+# suits (libas 3,450, vastramay, jompers, tjori, kisah, ...) fill the dupatta/accessory slot.
+# ``derive_category`` already re-types "<Garment> Set With Dupatta" (head noun is a garment); the
+# shapes below end in the word "dupatta" itself, so the head noun is the dupatta and the title's
+# EARLIER garment words must decide. Qualifiers cut the text first: "Banarasi Dupatta for Sherwani"
+# and "Kota Dupatta matched with Kurta" name what the dupatta goes WITH, not what is sold.
+_DUPATTA_QUALIFIER = re.compile(
+    r"\b(?:for|matching|matched|featuring|paired|to (?:match|go|pair))\b"
+)
+_SET_OF_N = re.compile(r"^set of \d+\b")
+# (pattern, garment_type for hygiene, product_type_name used by the catalogue); first match wins.
+_DUPATTA_SET_WORDS: tuple[tuple[re.Pattern[str], str, str], ...] = tuple(
+    (re.compile(rf"\b(?:{pat})\b"), gtype, ptype)
+    for pat, gtype, ptype in (
+        (r"lehengas?|ghagras?|lehnga|choli", "lehenga", "lehenga"),
+        (r"sherwanis?|jodhpuri|bandhgala|achkan", "sherwani", "sherwani"),
+        (r"anarkalis?", "suit_set", "anarkali"),
+        (r"shararas?|ghararas?|ghararas?|gararas?", "suit_set", "sharara"),
+        (r"kurtas?|kurtis?", "kurta", "kurta"),
+        (r"indo ?western|indowestern", "suit_set", "indowestern"),
+        (
+            r"suits?|salwar|patiala|palazzos?|trousers?|pants?|pyjamas?|pajamas?|churidar|dhoti"
+            r"|culotte|slip",
+            "suit_set",
+            "suits",
+        ),
+        (r"gowns?|dress|dresses", "dress", "dress"),
+        (r"skirts?|tops?|blouse", "suit_set", "coord"),
+    )
+)
+
+
+def dupatta_set_type(title: object) -> tuple[str, str] | None:
+    """``(garment_type, catalogue product_type_name)`` when a dupatta-typed title is a full suit.
+
+    None for a standalone dupatta. Considers only the text BEFORE the title's dupatta word and
+    before any qualifier ("for", "matching", "matched", "to match", ...); a title opening "Set of N"
+    is a bundle, so every garment word in it counts.
+    """
+    t = _norm(title)
+    if "dupatta" not in t:
+        return None
+    if _SET_OF_N.match(t):
+        pre = t
+    else:
+        q = _DUPATTA_QUALIFIER.search(t)
+        region = t[: q.start()] if q else t
+        idx = region.rfind("dupatta")
+        if idx < 0:
+            return None
+        pre = region[:idx]
+    for rx, gtype, ptype in _DUPATTA_SET_WORDS:
+        if rx.search(pre):
+            return gtype, ptype
+    return None
+
+
+# Catalogue product_type_name for a derive_category head type (the "<Garment> Set With Dupatta" path).
+_HEAD_TO_CATALOGUE_TYPE: dict[str, str] = {"suit_set": "suits", "trousers": "suits"}
+
+
+def retype_dupatta(product_type: object, title: object) -> str | None:
+    """Corrected catalogue ``product_type_name`` for a dupatta-typed full suit, else None.
+
+    The single rule behind HYGIENE_RETYPE at index load. Only rows typed "dupatta" qualify. Either
+    the title is a garment set (``dupatta_set_type``), or ``derive_category`` finds a garment head
+    noun ("Straight Suit Set With Dupatta"); a standalone dupatta returns None.
+    """
+    if _norm(product_type) != "dupatta":
+        return None
+    hit = dupatta_set_type(title)
+    if hit is not None:
+        return hit[1]
+    res = derive_category(product_type, title)
+    if res.category == _G and res.garment_type:
+        return _HEAD_TO_CATALOGUE_TYPE.get(res.garment_type, res.garment_type)
+    return None
+
+
+RETYPE_ENV = "HYGIENE_RETYPE"
+
+
+def retype_enabled() -> bool:
+    """Kill switch for the index-load dupatta re-type: ``HYGIENE_RETYPE=0`` turns it off."""
+    return os.environ.get(RETYPE_ENV, "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
 def derive_category(product_type: object, title: object) -> CategoryResult:
     """Derive ``category``, a finer ``garment_type`` and a quarantine reason for one item.
 
@@ -234,6 +324,10 @@ def derive_category(product_type: object, title: object) -> CategoryResult:
         return CategoryResult(_NF, head[0], "title")
     if typ is not None:
         gtype, cat = typ
+        if gtype == "dupatta" and (suit := dupatta_set_type(title)) is not None:
+            # "Kurta Trousers Dupatta", "Anarkali Kurta & Dupatta": a full suit whose title ends
+            # in the word dupatta (the head noun above is then the dupatta itself).
+            return CategoryResult(_G, suit[0], "title")
         if head is not None and head[1] in (_G, _J, _F, _A) and cat in (_G, _J, _F, _A):
             if gtype == "dupatta" and head[1] == _G:
                 # The feed normaliser typed "<Garment> Set With Dupatta" listings as dupatta

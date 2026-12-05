@@ -102,6 +102,17 @@ must not fire on names where the first word is not a reliable gender signal.
   the denylist is still corrected when no product_type/tags evidence exists. The correction log
   (`gender_corrections`) is the audit trail for that.
 
+### 5b. The same rule at index load (HYGIENE_GENDER_FIX)
+
+`HybridRetriever.__init__` applies this exact rule to the served index so an index built before the
+rule existed is corrected without a rebuild: `gender_hygiene.resolve_gender_frame(df)` runs
+`resolve_gender` once per distinct `(prod_name, gender, product_type_name, tags)` tuple (the
+builder calls `resolve_gender` per new/changed row; both are the same function, parity test in
+`tests/test_hygiene_retype_gender.py`). Only `CORRECTED` outcomes change the label; ambiguous rows
+stay as labelled. The corrected label is what the gender pushdown filter and every result card
+carry. `HYGIENE_GENDER_FIX=0` (read per search) restores the stored labels. One log event
+`hygiene_gender_scan` at load reports rows changed per store and per direction.
+
 ## 6. Future item (nothing built): photo-match eval, image-to-image vs image-to-text
 
 Prod photo match embeds the uploaded photo with CLIP and searches the CLIP TEXT index of
