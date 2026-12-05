@@ -569,6 +569,37 @@ def i_adj(toks: list[str], digits: str, prev_w: str) -> bool:
     return any(toks[i] == digits and i > 0 and toks[i - 1] == prev_w for i in range(len(toks)))
 
 
+# Lead-in of a size that the reply merely repeats back as the shopper's own REQUEST: "for an XL
+# kurta", "your XL kurta". Deliberately narrow: "have an XL kurta", "in XL" or "XL is available"
+# assert availability and stay claims.
+_SIZE_ECHO_LEAD = re.compile(r"\b(?:for|your)\s+(?:(?:an?|the|some)\s+)?$", re.I)
+_SIZE_ECHO_NEXT = re.compile(r"\s+(?P<w>[A-Za-z][\w'’-]*)")
+# A following word that turns the phrase into a statement about availability / fit, not a noun
+# the size is modifying.
+_SIZE_ECHO_STOP = frozenset(
+    "is are was were will has have had fits fit comes come available in and or it they this that "
+    "these those only left sold runs run size sizes".split()
+)
+
+
+def _size_request_echo(sentence: str, start: int, end: int, size: str, user_text: str) -> bool:
+    """True when a size token only repeats the size the shopper asked for, as a noun modifier.
+
+    "For an XL kurta under 2000, the X at 1,649 ..." repeats the request; it says nothing about
+    stock. Needs all of: the token is a standalone size in the shopper's own text, it follows
+    "for"/"your" (+ article), and the next word is a plain noun-ish word (not is/available/in...).
+    Found live (p03, 2026-12-05): the check dropped a whole sentence over this echo.
+    """
+    if not user_text or not re.search(
+        rf"(?<![\w-]){re.escape(size)}(?![\w-])", user_text, re.I
+    ):
+        return False
+    if not _SIZE_ECHO_LEAD.search(sentence[max(0, start - 20) : start]):
+        return False
+    nxt = _SIZE_ECHO_NEXT.match(sentence, end)
+    return nxt is not None and nxt.group("w").lower() not in _SIZE_ECHO_STOP
+
+
 def _size_tokens(it: dict[str, Any]) -> set[str]:
     out: set[str] = set()
     for s in it.get("sizes") or []:
@@ -715,6 +746,10 @@ def check(
                     continue
                 if any(str(c.value) in t for t in tokens):
                     continue
+                if c.flavour == "" and _size_request_echo(
+                    sent, c.start - s0, c.end - s0, str(c.value), user_text
+                ):
+                    continue  # the reply repeats the shopper's own size request, no stock claim
                 if c.flavour == "free" and any("FREE" in t for t in tokens):
                     continue
                 if denial and c.flavour == "free":
