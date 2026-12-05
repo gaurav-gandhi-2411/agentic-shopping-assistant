@@ -256,6 +256,11 @@ export default async function MockPdpPage({
                 </span>
               </div>
 
+              {/* Prices, discounts and offers on this page are mock data, not real listings. */}
+              <p className="text-xs text-gray-500 -mt-3" data-testid="pdp-demo-data-notice">
+                Demo data: prices, discounts and shipping offers are illustrative.
+              </p>
+
               {/* Description */}
               <p className="text-sm text-gray-600 leading-relaxed">
                 {product.description}
