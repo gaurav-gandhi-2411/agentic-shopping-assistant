@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from src.agents.claim_checker import check
+from src.agents.claim_checker import _sentences, check
 from src.agents.grounded_names import (
     MAX_NAME_CHARS,
     collapse_repeats,
@@ -227,6 +227,8 @@ def test_recorded_reply_renders_clean(run: dict[str, Any]) -> None:
     assert not re.search(r"\((?:[A-Z][a-z]+ ){1,2}[a-z]+s?\)", text), text  # colour tags
     assert collapse_repeats(text) == text  # no immediately repeated multi-word run
     assert check(text, items[:5], user_text=run["prompt"]) == []
+    # no sentence the model wrote is dropped (p02 and p03 lost one each before the two class fixes)
+    assert len(_sentences(text)) == len(_sentences(run["raw"][0])), out.flags
 
 
 def test_recorded_p01_exact_new_text() -> None:

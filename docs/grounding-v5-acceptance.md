@@ -271,3 +271,11 @@ Protocol:
 7. Defaults of every existing flag are unchanged by the code that implements this amendment.
    `PRICE_STRIP` defaults OFF. The shipping arm is chosen by the architect after the re-run, by
    rules 2 and 3 above.
+
+Implementation notes (added after the protocol above was committed and pushed, `9fec401`; the
+protocol text above is unchanged): the mechanism of the p03 and p07 defects, the rendering and
+strip designs, before/after renderings of recorded replies and the exact day 1 / day 2 command
+lines are in `docs/grounding-render-fixes-2026-12-05.md`. Two measured facts that bear on reading
+the protocol: the p03 sentence was dropped for the shopper's own size echo ("For an XL kurta"),
+not the budget echo; and the strip arm leaves delivery / shipping language alone (outside the
+registered scope), so `off-strip` can still carry a delivery claim that the checker reports.
