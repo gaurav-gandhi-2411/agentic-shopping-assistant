@@ -1,20 +1,32 @@
 import type { Metadata } from "next"
-import { Fraunces, Inter } from "next/font/google"
+import localFont from "next/font/local"
 import { Providers } from "@/components/Providers"
 import "./globals.css"
 
+// Fonts are self-hosted (next/font/local, OFL licences in app/fonts/): next/font/google
+// fetched Google Fonts at build time and its loader intermittently crashed the
+// Vercel preview build ("Cannot read properties of null (reading '1')", loader.js:122).
+// Latin subset, variable wght axis, same CSS variables and family names as before.
+//
 // Body copy: Inter. Wired as a CSS var (not .className) so both fonts coexist
 // and Tailwind's font-sans/font-serif utilities (tailwind.config.ts) select
-// between them per-element.
-const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" })
-
-// Display/headings + the "Maitri" wordmark: Fraunces (variable font, optical
-// sizing on by default via next/font).
-const fraunces = Fraunces({
-  subsets: ["latin"],
-  variable: "--font-serif",
-  weight: ["500", "600"],
+// between them per-element. adjustFontFallback keeps the size-adjusted fallback
+// face (no layout shift on swap), as the Google loader did.
+const inter = localFont({
+  src: "./fonts/inter-latin-wght-normal.woff2",
+  variable: "--font-sans",
+  weight: "100 900",
   display: "swap",
+  adjustFontFallback: "Arial",
+})
+
+// Display/headings + the "Maitri" wordmark: Fraunces (variable wght axis).
+const fraunces = localFont({
+  src: "./fonts/fraunces-latin-wght-normal.woff2",
+  variable: "--font-serif",
+  weight: "100 900",
+  display: "swap",
+  adjustFontFallback: "Times New Roman",
 })
 
 export const metadata: Metadata = {
