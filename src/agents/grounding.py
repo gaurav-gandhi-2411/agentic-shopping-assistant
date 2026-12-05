@@ -42,6 +42,7 @@ def validate_response(
     *,
     allow_budget_mentions: bool = False,
     allow_price_mentions: bool = False,
+    disclaim: bool = True,
 ) -> tuple[str, list[str]]:
     """Scan LLM response for ungrounded attribute claims.
 
@@ -67,6 +68,12 @@ def validate_response(
             Subjective/unsupported price words (cheaper, expensive, affordable,
             sale, discount) are still scrubbed — a raw price number does not
             ground a claim that it's a "sale" or "affordable".
+        disclaim: when True (default, the chat reply) a scrubbed sentence is replaced by a
+            one-line disclaimer. validate_rationale passes False: a stylist note is not an
+            answer about data, and the disclaimer ("I don't have pricing information") was
+            false next to cards that all carry a price. Live p07 (2026-12-05) showed a wedding
+            outfit whose four rationales were that sentence and nothing else; with False the
+            sentence is dropped and an emptied rationale falls back to the look's template.
     """
     if not response:
         return response, []
@@ -134,7 +141,7 @@ def validate_response(
         if hit_cat:
             flags.append(f"{hit_cat}:{hit_pat}")
             fallback = _FALLBACK_MSGS[hit_cat]
-            if fallback not in used_fallbacks:
+            if disclaim and fallback not in used_fallbacks:
                 cleaned.append(fallback)
                 used_fallbacks.add(fallback)
         else:
@@ -263,7 +270,7 @@ def validate_rationale(
     # Apply price/size/material scrubbing (reuse existing logic)
     # We treat look_items as retrieved_items for this purpose
     scrubbed, flags = validate_response(
-        text, look_items, allow_budget_mentions=budget_inr is not None
+        text, look_items, allow_budget_mentions=budget_inr is not None, disclaim=False
     )
     if not scrubbed.strip():
         return text, flags + ["rationale:all_dropped"]
