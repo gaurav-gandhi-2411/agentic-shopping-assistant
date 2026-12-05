@@ -327,11 +327,11 @@ def adversarial() -> list[dict[str, Any]]:
     # verifier round 2 (PR #148): an availability / fit / carry assertion next to the shopper's
     # own size echo, and shipping language the figurative-"delivers" exemption must not cover
     for sentence in VERIFIER_SIZE_CLAIMS:
-        bad = [s for s in ("XL", "xl") if s in sentence]
-        add("size_echo_assertion", sentence, bad, user="Do you have a kurta in XL?")
+        bad_size = [s for s in ("XL", "xl") if s in sentence]
+        add("size_echo_assertion", sentence, bad_size, user="Do you have a kurta in XL?")
     for sentence in VERIFIER_DELIVERY_CLAIMS:
-        bad = [next(w for w in ("deliver", "Deliver", "ship", "arriv", "Arriv") if w in sentence)]
-        add("delivery", sentence, bad)
+        bad_deliv = [next(w for w in ("deliver", "Deliver", "ship", "arriv", "Arriv") if w in sentence)]
+        add("delivery", sentence, bad_deliv)
     # verifier round 3: generated wordings (size echo + stock/fit/availability tails, delivery and
     # shipping phrasings); the claim text itself must never survive in the served reply
     for head, tail in itertools.product(ROUND3_SIZE_HEADS, ROUND3_SIZE_TAILS):
