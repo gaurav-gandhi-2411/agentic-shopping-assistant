@@ -591,7 +591,7 @@ export function OutfitBoard({
               className={
                 v.variant_id === activeVariantId
                   ? "inline-flex items-center justify-center min-h-11 rounded-full text-xs font-semibold px-3 py-1 bg-primary text-primary-foreground transition-colors"
-                  : "inline-flex items-center justify-center min-h-11 rounded-full text-xs px-3 py-1 border text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+                  : "inline-flex items-center justify-center min-h-11 rounded-full text-xs px-3 py-1 border border-border text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
               }
             >
               {humanLabel(v.label)}
@@ -687,7 +687,7 @@ export function OutfitBoard({
                           target="_blank"
                           rel="noopener noreferrer"
                           data-testid="open-all-panel-item"
-                          className="inline-flex items-center justify-center gap-1 min-h-11 rounded-full border bg-background text-xs px-3 py-1 text-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+                          className="inline-flex items-center justify-center gap-1 min-h-11 rounded-full border border-border bg-background text-xs px-3 py-1 text-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
                         >
                           {label}
                           {item.price_inr != null &&
@@ -742,7 +742,7 @@ export function OutfitBoard({
             <button
               onClick={() => void handleSaveLook()}
               disabled={saveState === "saving"}
-              className="w-full flex items-center justify-center gap-2 min-h-11 rounded-lg border text-sm font-medium py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-60 disabled:cursor-wait"
+              className="w-full flex items-center justify-center gap-2 min-h-11 rounded-lg border border-border text-sm font-medium py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors disabled:opacity-60 disabled:cursor-wait"
             >
               <Bookmark className="h-4 w-4" />
               {saveState === "saving"
@@ -765,7 +765,7 @@ export function OutfitBoard({
                 </code>
                 <button
                   onClick={() => void handleCopyShareUrl()}
-                  className="shrink-0 rounded px-2 py-1 min-h-11 text-xs border hover:bg-accent transition-colors flex items-center justify-center gap-1"
+                  className="shrink-0 rounded px-2 py-1 min-h-11 text-xs border border-border hover:bg-accent transition-colors flex items-center justify-center gap-1"
                   aria-label="Copy share link"
                 >
                   {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
@@ -956,7 +956,7 @@ function SlotCard({
       href={buyUrl ?? undefined}
       target={buyUrl ? "_blank" : undefined}
       rel="noopener noreferrer"
-      className="group rounded-lg border bg-background overflow-hidden hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-shadow"
+      className="group rounded-lg border border-border bg-background overflow-hidden hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-shadow"
       aria-label={ariaLabel}
       data-slot={dataSlotValue}
       data-gender={dataGenderValue}
@@ -974,7 +974,7 @@ function RefinementChip({ label, onClick }: { label: string; onClick: () => void
   return (
     <button
       onClick={onClick}
-      className="inline-flex items-center justify-center min-h-11 rounded-full border text-xs px-3 py-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
+      className="inline-flex items-center justify-center min-h-11 rounded-full border border-border text-xs px-3 py-1 text-muted-foreground hover:bg-accent hover:text-accent-foreground transition-colors"
     >
       {label}
     </button>
