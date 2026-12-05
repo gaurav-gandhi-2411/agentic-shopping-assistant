@@ -26,8 +26,8 @@ Code: `src/agents/grounded_names.py`, `src/agents/grounded_render.py` (`_render_
   mode renders short names only because its live view must stay a prefix of what was sent.
 - Safety properties untouched: the claim checker, StreamGrounder, both kill switches read per
   call, the 800-character open-sentence cap, fail-closed validator. Corpus report after the
-  change (`python scripts/grounding_corpus_report.py`): adversarial survivors 0 of 89, clean
-  changed 0 of 34, batch p95 0.94 ms, stream mode checks ok. Oracle in
+  change (`python scripts/grounding_corpus_report.py`): adversarial survivors 0 of 158 (89 + 42 size + 27 delivery verifier sentences, see 6), clean
+  changed 0 of 34, batch p95 1.3 ms, stream mode checks ok. Oracle in
   `tests/_grounding_v5_corpus.py` updated for the appended price.
 
 ### Before / after on recorded ON replies
@@ -130,7 +130,7 @@ Code: `src/agents/price_strip.py`; wired in `respond_node` (non-streaming) and t
 - Left alone: denial clauses ("I don't have size data"), the shopper's own budget echo and size
   request, words inside an item's own name, and delivery/shipping language (outside the registered
   scope; the checker still reports it, 4 mock cases in the offline smoke).
-- Limits, stated: the cut rules are heuristics tested on the 89-case adversarial corpus, the
+- Limits, stated: the cut rules are heuristics tested on the 158-case adversarial corpus, the
   34-case clean corpus and the 15 recorded OFF replies (all strip cleanly), not proven for
   arbitrary prose. Relative price claims with no number ("at the same price", "budget‑friendly")
   stay, because the checker does not see them.
@@ -176,3 +176,75 @@ python scripts/grounding_blind_pairs.py tally --key <scratch>\keys\blind_key_on-
 `metrics.json` carries, per arm, `price_wrong_item` (criterion (a)), tokens per turn (median) and
 `n_latency` / `latency_median_s`. The judge files hold no arm labels; the keys are written
 outside the repository (the script refuses a key directory inside it) and are never committed.
+
+## 6. Independent verifier, round 2: what broke and what changed
+
+Reproducers are the verifier's verbatim inputs; every one is a regression test
+(`tests/test_grounding_verifier_round2.py`, and the sentences are added to the adversarial corpus
+in `tests/_grounding_v5_corpus.py`: 89 -> 158 cases, survivors still 0, clean 34/34 unchanged).
+
+**PRICE_STRIP word-number residue.** Cause: the checker extracts claims on a same-length copy in
+which a number-word run is replaced by its digits plus padding, so the claim span covers only the
+first letters of the words ("fift" of "fifteen hundred"); the cut left "een hundred". The checker
+also mis-parses some runs ("nineteen ninety nine" reads as 118) and does not see "2 thousand" at
+all. Fix: claim spans are widened to whole number-word runs; the arm adds its own detection of
+"N thousand/lakh/hundred/k", "a grand", compound or tens/teens number-word runs (not "fifty
+percent", not "twelve options"), "last piece/one/unit", "while stocks last" and "1,5oo bucks";
+then the result is re-checked and, if ANY claim, number-word fragment or currency figure is left
+(shopper-echoed budgets excepted), the sentence is dropped. The property test runs the verifier's 85 distinct
+inputs plus 248 templated cases and asserts no price figure, no number-word fragment, no
+stock/size claim and no broken grammar in any output.
+
+**PRICE_STRIP meaning change.** "The Blue Kurta is ₹1,649 and the Brown Kurta is ₹1,449." became
+"The Blue Kurta is the Brown Kurta." because the copula was kept when a second clause followed. A
+following new subject (determiner, pronoun or a capitalised name) now drops the sentence; the copula
+is kept only before a complement ("are under ₹2,000 and perfect" -> "are perfect"). Guards after
+every cut: a leftover fragment start (Is/Are/Off/"Selling,"), debris ("at .", ", ,", "and ."), a
+copula spliced onto an item name, and a start-of-sentence cut that leaves a lowercase word which
+cannot open a clause ("A grand gets you a kurta" -> "gets you a kurta") each drop the sentence.
+"Selling at 1,649 INR, the Blue Kurta is bold." now yields "The Blue Kurta is bold."
+
+**Size-echo exemption (checker).** The lead-in test alone let "For an XL kurta, yes we have it",
+"... fits perfectly", "... no worries, we carry it", "... the Blue one has your size" through. The
+exemption now also requires that the rest of the sentence (item names removed) holds no
+have/has/carry/available/stock/fit/size/sizing/true/yes/news/match/right-size/ready/ship/sold/left/
+only assertion. Deliberately broad: a false positive drops a sentence, a false negative lets an
+invented stock statement through. Not a regression: "For an L kurta, here are two." (shopper asked
+XL) was never detected, at 5606dee either: the checker only extracts the multi-letter sizes bare.
+
+**Delivery verb.** The first exemption (any article or quality word after "delivers") passed "We
+deliver the order to your door", "It delivers real fast" and the like. Now only third-person
+"delivers" + optional article + up to two plain words + an abstract quality noun (cut, polish, look,
+style, value, drama, elegance, comfort, shape, silhouette, ...) is exempt; "we deliver",
+delivered/delivering and anything about speed, orders, doors, places stays a claim. "delivers
+great value" stays a claim ("great" blocks the exemption; conservative).
+
+**Names.** (a) "Pack of 3 | Cotton Socks | Zudio" -> "Pack of 3 Cotton Socks" (a generic head is
+joined with the second segment; a two-segment generic head gets the catalogue product_type).
+(b) The 60-character cap keeps a garment noun (first match in a list, plus "set/suit/choli/pants"),
+else appends the catalogue product_type: "Extra Long Embroidered Anarkali". (c) One-word names and
+typed colour-tag forms are removed before the token ("The plain Wine Dress [item]" -> "The plain
+Dress (₹999)", "Dress (Wine) [item]"), a single repeated word of four letters or more collapses
+("Kurta Kurta"), and two retyped words in a row are treated as a copy. (d) A price the model typed
+right after the token is not duplicated by the appended one. (e) The typed full name of ANOTHER
+shown item right before a token drops the sentence (`name_mismatch`). (f) The checker now also
+treats the rendered short name as a candidate for the item, so "Women Brown Cotton Kurta (₹1,449)"
+is one span and a one-word item literally named "Kurta" cannot take the price; identical names
+(two cards with the same title) stay a tie group. A price on the wrong item is still a hard failure
+(tested). Not handled: a hallucinated name that matches no shown item, typed before a token
+("Women Brown Silk Kurta [item:5]" prints both).
+
+**Behaviour change vs master, stated plainly.** `validate_rationale` now scrubs with
+`disclaim=False` unconditionally: a stylist-note sentence with a price-ish word is dropped, never
+replaced by "I don't have pricing information" (intended; see 3). Chat replies are unchanged.
+
+**Blind pairs.** The registered rule is silent on identical-text pairs: they are skipped (not shown
+to the judge) and NOT counted as ties; the tally reports their number. A pair whose side is exactly
+a template-fallback string (grounded fallback, empty-reply template or the strip fallback) could
+reveal its arm to a blind judge; such pairs are flagged in the key (`fallback_pairs`), counted in the
+build output and the tally, and left unaltered in the judge file. The owner decides whether to
+exclude them when reading the verdicts.
+
+Not fixed: "Costs about 1,5oo bucks." is now stripped only through the new typo pattern; arbitrary
+typos in amounts are not recognised. Relative price talk with no number stays. Delivery claims are
+still outside `off-strip`.
