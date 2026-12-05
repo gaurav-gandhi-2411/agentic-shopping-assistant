@@ -12,6 +12,42 @@ export interface OgFont {
   style: "normal"
 }
 
+export interface NotoOgFont {
+  name: "Noto Sans"
+  data: ArrayBuffer
+  weight: 400 | 600
+  style: "normal"
+}
+
+/** Noto Sans file URLs, bundled via `new URL(..., import.meta.url)` (no request-time network). */
+export const NOTO_OG_FONT_URLS: ReadonlyArray<readonly [400 | 600, URL]> = [
+  [400, new URL("../app/fonts/og/NotoSans-Regular.ttf", import.meta.url)],
+  [600, new URL("../app/fonts/og/NotoSans-SemiBold.ttf", import.meta.url)],
+]
+
+/**
+ * Self-hosted Noto Sans (latin subset + the rupee sign, U+20B9) for product names and prices on
+ * the /look/[id] card. Never throws: if a file cannot be read, the faces that did load are
+ * returned (possibly none) and the route falls back to Satori's built-in sans-serif, so the
+ * card still renders (the rupee sign then shows as a missing glyph, as it did before this font).
+ * `sources` exists so a test can force the failure path.
+ */
+export async function loadNotoOgFonts(
+  sources: ReadonlyArray<readonly [400 | 600, URL]> = NOTO_OG_FONT_URLS,
+): Promise<NotoOgFont[]> {
+  const faces: NotoOgFont[] = []
+  for (const [weight, url] of sources) {
+    try {
+      const res = await fetch(url)
+      if (!res.ok) continue
+      faces.push({ name: "Noto Sans", data: await res.arrayBuffer(), weight, style: "normal" })
+    } catch {
+      // Missing/unreadable font file: degrade to the built-in font rather than fail the route.
+    }
+  }
+  return faces
+}
+
 export async function loadFrauncesOgFonts(): Promise<OgFont[]> {
   const [regular, semibold] = await Promise.all([
     fetch(new URL("../app/fonts/og/Fraunces-400.ttf", import.meta.url)).then((r) => r.arrayBuffer()),

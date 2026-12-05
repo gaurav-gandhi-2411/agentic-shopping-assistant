@@ -12,7 +12,7 @@
 
 import { ImageResponse } from "next/og"
 import brandTokens from "@/lib/brand-tokens.json"
-import { loadFrauncesOgFonts } from "@/lib/ogBrandFonts"
+import { loadFrauncesOgFonts, loadNotoOgFonts } from "@/lib/ogBrandFonts"
 import type { SharedLook } from "@/lib/api/types"
 
 export const runtime = "edge"
@@ -30,40 +30,9 @@ const DEFAULT_BACKEND =
 
 // Satori's built-in fallback font has no glyph for ₹ (U+20B9) — it rendered
 // as a tofu box in the live share preview (found 2026-07-16 live-proof of
-// batch 3). Fetching a Noto Sans subset explicitly covering the glyphs this
-// route actually emits (ASCII + ₹ + the ellipsis/middle-dot template chars)
-// guarantees Satori always has the glyph, regardless of what product name
-// text happens to come back from the catalogue.
-const OG_FONT_CHARS =
-  "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" +
-  " .,'&-:%()/₹…·"
-
-type OgFontFace = { weight: 400 | 700; data: ArrayBuffer }
-
-async function loadOgFonts(): Promise<OgFontFace[]> {
-  try {
-    const cssRes = await fetch(
-      `https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;700&text=${encodeURIComponent(OG_FONT_CHARS)}`,
-      { headers: { "User-Agent": "Mozilla/5.0 (compatible; Satori font fetch)" } }
-    )
-    const css = await cssRes.text()
-    const faces: OgFontFace[] = []
-    for (const block of css.split("@font-face").slice(1)) {
-      const weightMatch = block.match(/font-weight:\s*(400|700)/)
-      const urlMatch = block.match(/src: url\(([^)]+)\) format\('(?:opentype|truetype)'\)/)
-      if (!weightMatch || !urlMatch) continue
-      const fontRes = await fetch(urlMatch[1])
-      if (!fontRes.ok) continue
-      faces.push({
-        weight: Number(weightMatch[1]) as 400 | 700,
-        data: await fontRes.arrayBuffer(),
-      })
-    }
-    return faces
-  } catch {
-    return []
-  }
-}
+// batch 3). A self-hosted Noto Sans subset (latin + ₹, app/fonts/og/, loaded
+// by lib/ogBrandFonts.ts with no request-time network call) guarantees Satori
+// has the glyph for product names and prices.
 
 function formatOccasion(slug: string): string {
   return slug.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
@@ -107,18 +76,11 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
   const heroItem = items.find((it) => it.slot_role === "seed") ?? items[0] ?? null
   const heroName = heroItem?.prod_name ?? heroItem?.display_name ?? null
 
-  const ogFontFaces = await loadOgFonts()
-  // Fraunces (self-hosted, no network) for the wordmark/tagline; Noto Sans stays for product
-  // names and the rupee sign, which Fraunces Basic Latin does not cover.
-  const fonts = [
-    ...(await loadFrauncesOgFonts()),
-    ...ogFontFaces.map((f) => ({
-      name: "Noto Sans",
-      data: f.data,
-      style: "normal" as const,
-      weight: f.weight,
-    })),
-  ]
+  // Fraunces for the wordmark/tagline; Noto Sans for product names and the rupee sign, which
+  // Fraunces Basic Latin does not cover. Both self-hosted; Noto never throws (falls back to
+  // the built-in sans-serif when a file cannot be read).
+  const ogFontFaces = await loadNotoOgFonts()
+  const fonts = [...(await loadFrauncesOgFonts()), ...ogFontFaces]
   const fontFamily = ogFontFaces.length ? "Noto Sans" : "sans-serif"
 
   // Generic fallback — no look, or a look with no items/image to show. Keeps
@@ -248,7 +210,7 @@ export default async function OpengraphImage({ params }: { params: Promise<{ id:
                 display: "flex",
                 marginTop: 12,
                 fontSize: 44,
-                fontWeight: 700,
+                fontWeight: 600,
                 color: T.foreground,
                 lineHeight: 1.15,
               }}
