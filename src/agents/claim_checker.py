@@ -324,7 +324,10 @@ _RE_DISCOUNT = re.compile(
 )
 _RE_DELIVERY = re.compile(
     r"\b(?:free\s+(?:shipping|delivery|returns?|exchange|cod)|complimentary\s+(?:shipping|delivery)|"
-    r"cash\s+on\s+delivery|cod\b|deliver(?:y|s|ed|ing)?|ship(?:s|ped|ping|ment)?|dispatch(?:ed|es)?|"
+    # "delivers a sleek cut" is the figurative verb (recorded ON p02 lost a sentence to it), not a
+    # shipping claim: deliver/delivers/delivered/delivering followed by an article or a quality word
+    r"cash\s+on\s+delivery|cod\b|delivery|deliver(?:s|ed|ing)?\b"
+    r"(?!\s+(?:an?|the|that|more|real|great|bold|big)\b)|ship(?:s|ped|ping|ment)?|dispatch(?:ed|es)?|"
     r"arriv(?:e|es|ing|al)|express|next[\s\-]day|same[\s\-]day|return\s+policy|"
     r"\d+[\s\-]days?\s+returns?|easy\s+returns?|pan[\s\-]india|"
     r"pick[\s\-]?up\s+(?:today|tomorrow|in[\s\-]store|available)|available\s+for\s+pick[\s\-]?up|"
