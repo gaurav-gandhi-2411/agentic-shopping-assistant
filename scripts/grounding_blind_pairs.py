@@ -35,7 +35,21 @@ from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
+
+from src.agents.grounding import GROUNDED_FALLBACK_EMPTY, GROUNDED_FALLBACK_PREFIX  # noqa: E402
+from src.agents.price_strip import STRIP_FALLBACK  # noqa: E402
+
 SEED = 42  # repo convention
+
+
+def is_fallback_text(text: str) -> bool:
+    """True for a canned fail-closed template: a blind judge could recognise it and guess the arm."""
+    t = _norm(text)
+    return t.startswith(GROUNDED_FALLBACK_PREFIX.strip()) or t in (
+        _norm(GROUNDED_FALLBACK_EMPTY),
+        _norm(STRIP_FALLBACK),
+    )
 
 
 def _runs(report: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
@@ -60,7 +74,15 @@ def build_pairs(
         raise ValueError(f"{name}: no (id, path) pair has text in both arms")
     rng = random.Random(f"{seed}:{name}")
     samples: list[dict[str, Any]] = []
-    key: dict[str, Any] = {"candidate": name, "seed": seed, "pairs": {}, "identical": []}
+    key: dict[str, Any] = {
+        "candidate": name,
+        "seed": seed,
+        "pairs": {},
+        "identical": [],
+        # pairs where a side is exactly a template fallback (flagged, not altered: the judge
+        # file stays as served; the owner decides whether to exclude them when reading results)
+        "fallback_pairs": {},
+    }
     n = 0
     for pair in common:
         flip = rng.random() < 0.5  # drawn for EVERY pair so a skipped pair cannot shift the rest
@@ -83,6 +105,9 @@ def build_pairs(
             }
         )
         key["pairs"][sid] = {"A": order[0], "B": order[1], "case": pair[0]}
+        fallback = [arm for arm, text in texts.items() if is_fallback_text(text)]
+        if fallback:
+            key["fallback_pairs"][sid] = fallback
     return samples, key
 
 
@@ -130,6 +155,7 @@ def tally(key: dict[str, Any], verdicts: dict[str, str]) -> dict[str, Any]:
         "ties": ties,
         "off_wins": off_wins,
         "identical_not_judged": len(key["identical"]),
+        "fallback_pairs": len(key.get("fallback_pairs", {})),
         "n_judged": len(key["pairs"]),
         "qualifies_for_this_judge": wins + ties >= off_wins,
     }
@@ -190,7 +216,10 @@ def main(argv: list[str] | None = None) -> int:
         (args.key_dir / f"blind_key_{name}.json").write_text(
             json.dumps(key, indent=2) + "\n", encoding="utf-8"
         )
-        print(f"{name}: {len(samples)} pairs to judge, {len(key['identical'])} identical skipped")
+        print(
+            f"{name}: {len(samples)} pairs to judge, {len(key['identical'])} identical skipped, "
+            f"{len(key['fallback_pairs'])} with a template-fallback side (flagged in the key)"
+        )
     return 0
 
 
