@@ -252,6 +252,12 @@ _GOVERN = frozenset(
     "saves saving extra additional per each minus plus within beyond exceeds exceed exceeding "
     "costs cost costing worth around about approximately roughly nearly almost just only".split()
 )
+# a verb / copula / modifier right before the cut would be left without its object
+_BAD_PREV = frozenset(
+    "is are was were be been being comes come sells sell selling goes go runs run starts start "
+    "available priced listed sold stocked offered retails retail stands stand costs cost only just "
+    "get gets got buy buys grab pay pays paying".split()
+)
 _LEAD_PAREN = re.compile(r"\(\s*(?:(?:priced\s+at|at|about|around|approx\.?)\s+)?$", re.I)
 _LEAD_AT = re.compile(r"(?:,\s*)?\b(?:priced\s+at|priced|at|for)\s+$", re.I)
 _TRAILER = re.compile(r"(?:\s*/[-=])?(?:\s+(?:only|each|apiece))?", re.I)
@@ -273,7 +279,8 @@ _BAD_AFTER_COMMA = re.compile(
     re.I,
 )
 _DEBRIS = re.compile(
-    r"\b(?:at|for|of|and|or|with|than)\s*[.,;:!?]|[,;]\s*[,;]|\(\s*\)|-\s+-|\|\s*\||\*|\s[,.;:!?]", re.I
+    r"\b(?:at|for|of|and|or|with|than)\s*[.,;:!?]|[,;]\s*[,;]|\(\s*\)|-\s+-|\|\s*\||\*|\s[,.;:!?]",
+    re.I,
 )
 _NUM_FRAGMENT = re.compile(r"\b(?:een|teen|ety|ty)\b", re.I)
 _CURRENCY_DIGIT = re.compile(
@@ -303,7 +310,9 @@ def _amount_span(sent: str, c: _Claim) -> tuple[int, int]:
     return a, b
 
 
-def _clean_cut(sent: str, claims: list[_Claim]) -> str | None:
+def _clean_cut(
+    sent: str, claims: list[_Claim], name_spans: Sequence[tuple[int, int]]
+) -> str | None:
     """The sentence with every price figure cut out, or None when any cut is not provably clean."""
     spans: list[tuple[int, int]] = []
     for c in sorted(claims, key=lambda c: c.start):
@@ -328,11 +337,19 @@ def _clean_cut(sent: str, claims: list[_Claim]) -> str | None:
                 if not re.match(r"\s*,", sent[b:]):
                     return None  # "At ₹999 the Blue Kurta ...": no clean seam
                 hi = b + re.match(r"\s*,", sent[b:]).end()  # type: ignore[union-attr]
-            elif lm.group(0).lstrip().startswith(",") and not re.match(r"\s*,", sent[b:]):
-                pass  # ", priced at ₹9 for contrast": the whole aside goes
+            elif lm.group(0).lstrip().startswith(",") and re.match(r"\s*,", sent[b:]):
+                hi = b + re.match(r"\s*,", sent[b:]).end()  # type: ignore[union-attr]
+                # ", priced at ₹9, is ...": the aside's closing comma goes with it
             lo_gov, hi_gov = lo, hi
         if _words_near(sent, lo_gov, hi_gov) & _GOVERN:
             return None
+        before = re.findall(r"[A-Za-z']+", sent[:lo])
+        if before and before[-1].lower() in _BAD_PREV:
+            return None  # "sells at 1499 and ..." -> "sells and ...": the verb lost its object
+        if sent[:lo].strip() and not any(
+            ne <= lo and not sent[ne:lo].strip(" ,") for _, ne in name_spans
+        ):
+            return None  # only "<item name> at ₹X" is provably clean; "..., all for ₹X" is not
         spans.append((lo, hi))
     pieces: list[str] = []
     last = 0
@@ -387,7 +404,7 @@ def _strip_sentence(
     gone = [sent[c.start : c.end] for c in claims]
     if any(c.kind != "price" for c in claims):
         return None, gone  # size / stock / delivery / discount / percent: no clause to cut around
-    cut = _clean_cut(sent, claims)
+    cut = _clean_cut(sent, claims, _mentions(sent, list(items))[1])
     if cut is None:
         return None, gone
     lead_ws = sent[: len(sent) - len(sent.lstrip())]

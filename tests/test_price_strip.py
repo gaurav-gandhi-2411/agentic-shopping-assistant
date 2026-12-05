@@ -108,54 +108,19 @@ def test_the_switch_is_read_on_every_call(monkeypatch: pytest.MonkeyPatch) -> No
         # parenthetical price
         ("The Black Kurta (₹999) is a great pick.", "The Black Kurta is a great pick."),
         ("The Black Kurta (about ₹999) is a great pick.", "The Black Kurta is a great pick."),
-        # aside with a lead-in verb, commas on both sides
+        # an aside right after an item name
         (
-            "Pair it with the Blue Kurta in red, priced at ₹1,299, for a balanced contrast.",
-            "Pair it with the Blue Kurta in red, for a balanced contrast.",
+            "The Blue Kurta, priced at ₹1,299, is a balanced contrast.",
+            "The Blue Kurta is a balanced contrast.",
         ),
-        # tail clause
-        (
-            "The Black Kurta pairs well with jeans, all for ₹15,524.",
-            "The Black Kurta pairs well with jeans.",
-        ),
-        (
-            "The Black Kurta is a great pick and is priced at ₹999.",
-            "The Black Kurta is a great pick.",
-        ),
-        # two prices, one cut
+        # two prices, one cut each (both are "for <amount>" directly after a name)
         (
             "The Black Kurta for ₹999 and the Blue Kurta for ₹1,299 both look great.",
             "The Black Kurta and the Blue Kurta both look great.",
         ),
-        # ranges
-        (
-            "Priced between ₹1,000 and ₹1,500, the Black Kurta suits a wedding.",
-            "The Black Kurta suits a wedding.",
-        ),
-        (
-            "The Black Kurta, ₹900 to ₹1,200 depending on the store, suits a wedding.",
-            "The Black Kurta, depending on the store, suits a wedding.",
-        ),
-        # copula kept when a second predicate follows; second verb takes over otherwise
-        (
-            "Both pieces are under ₹2,000 and perfect for a festive occasion.",
-            "Both pieces are perfect for a festive occasion.",
-        ),
-        (
-            "The Black Kurta comes in at 1,499 rupees and looks great.",
-            "The Black Kurta looks great.",
-        ),
-        # opening phrase
-        ("Under ₹2,000, here are two options.", "Here are two options."),
-        # discount with a number, size lists, stock
-        (
-            "Available in sizes S, M, L and XL, the Black Kurta suits everyone.",
-            "The Black Kurta suits everyone.",
-        ),
-        (
-            "The Black Kurta is 50% off, so grab it while you can. Pick one.",
-            "Pick one.",
-        ),
+        # sentence opener "At / For / Priced at <amount>,"
+        ("At ₹1,499, the Black Kurta is airy.", "The Black Kurta is airy."),
+        ("Priced at ₹1,499, the Black Kurta is airy.", "The Black Kurta is airy."),
     ],
 )
 def test_the_claim_clause_goes_and_the_sentence_stays_grammatical(text: str, expected: str) -> None:
@@ -177,6 +142,20 @@ def test_the_claim_clause_goes_and_the_sentence_stays_grammatical(text: str, exp
         "It costs two thousand rupees.",
         "The Black Kurta is half price today.",
         "Buy one get one free on the Blue Kurta!",
+        # round 3: a cut is only made when provably clean; verbs, ranges, comparisons, negations,
+        # size lists and delivery wording drop the whole sentence
+        "The Black Kurta pairs well with jeans, all for ₹15,524.",
+        "The Black Kurta is a great pick and is priced at ₹999.",
+        "Priced between ₹1,000 and ₹1,500, the Black Kurta suits a wedding.",
+        "The Black Kurta, ₹900 to ₹1,200 depending on the store, suits a wedding.",
+        "Both pieces are under ₹2,000 and perfect for a festive occasion.",
+        "The Black Kurta comes in at 1,499 rupees and looks great.",
+        "Under ₹2,000, here are two options.",
+        "Available in sizes S, M, L and XL, the Black Kurta suits everyone.",
+        "The Black Kurta is 50% off, so grab it while you can.",
+        "The Black Kurta ships free across India.",
+        "We deliver across India.",
+        "Pair it with the Blue Kurta in red, priced at ₹1,299, for a balanced contrast.",
     ],
 )
 def test_a_sentence_that_is_only_a_claim_is_removed_whole(text: str) -> None:
@@ -191,8 +170,7 @@ def test_a_sentence_that_is_only_a_claim_is_removed_whole(text: str) -> None:
         "The Black Kurta at ₹999 offers a relaxed fit.",
         "The Black Kurta at two thousand rupees offers a relaxed fit.",
         "Pair it with the Blue Kurta in red, priced at ₹1,299, for a balanced contrast.",
-        "Available in sizes S, M, L and XL, the Black Kurta suits everyone.",
-        "Both pieces are under ₹2,000 and perfect for a festive occasion.",
+        "At ₹1,499, the Black Kurta is airy.",
     ],
 )
 def test_no_dangling_punctuation_or_connectives_remain(text: str) -> None:
@@ -238,9 +216,9 @@ def test_figures_inside_an_item_name_are_not_prices() -> None:
     assert strip_claims(text, items).text == text
 
 
-def test_delivery_language_is_out_of_scope_and_left_to_the_checker() -> None:
-    text = "The Black Kurta ships free across India."
-    assert strip(text) == text
+def test_delivery_language_is_stripped_since_amendment_6() -> None:
+    out = strip_claims("Lovely pick. The Black Kurta ships free across India. Pick one.", ITEMS)
+    assert out.text == "Lovely pick. Pick one."
 
 
 def test_newlines_and_markdown_between_sentences_survive() -> None:

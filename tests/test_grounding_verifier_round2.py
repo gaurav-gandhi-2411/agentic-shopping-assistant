@@ -220,7 +220,7 @@ def test_every_verifier_strip_input_leaves_no_claim_residue_and_no_broken_gramma
         ("It costs fifteen hundred.", STRIP_FALLBACK),
         ("It costs eighteen hundred, which is fair.", STRIP_FALLBACK),
         ("It costs nineteen ninety nine, which is fair.", STRIP_FALLBACK),
-        ("Costing around 2 thousand, it is good.", "It is good."),
+        ("Costing around 2 thousand, it is good.", STRIP_FALLBACK),
         ("Rupees one thousand only, and it is lovely.", STRIP_FALLBACK),
         ("Last piece available!", STRIP_FALLBACK),
         ("The Blue Kurta is ₹1,649 and the Brown Kurta is ₹1,449.", STRIP_FALLBACK),
@@ -228,7 +228,7 @@ def test_every_verifier_strip_input_leaves_no_claim_residue_and_no_broken_gramma
         ("₹1,649 is what the Blue Kurta costs.", STRIP_FALLBACK),
         ("Two hundred rupees off the Blue Kurta, great.", STRIP_FALLBACK),
         ("USD 20 is the price.", STRIP_FALLBACK),
-        ("Selling at 1,649 INR, the Blue Kurta is bold.", "The Blue Kurta is bold."),
+        ("Selling at 1,649 INR, the Blue Kurta is bold.", STRIP_FALLBACK),
         ("A grand gets you a kurta.", STRIP_FALLBACK),
     ],
 )
