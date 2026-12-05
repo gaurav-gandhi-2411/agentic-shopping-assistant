@@ -23,3 +23,16 @@ Load events (one JSON log line each): `hygiene_retype_scan` (re-typed per store,
 `hygiene_gender_scan` (changed per store and per direction, ms), existing `nonfashion_index_scan`.
 The allowlist scan runs on the ORIGINAL product types, before the re-type, so its census is
 unaffected by `HYGIENE_RETYPE`.
+
+## Strict-gold labels added for items this change surfaced
+
+The strict-gold CI gate (`--max-unlabeled 3`) failed with 9 unlabeled top-5 items once the gender fix
+let different rows into the top 5. The 10 items (9 in CI, plus one that only a local run showed) were
+labelled by a blind two-family panel (a Claude subagent and gpt-oss-120b, 2026-12-06) from the
+packet of query, rubric and item facts only; 9 of 10 agreed, and the one disagreement
+(`occ_bridal_002`, "Antique Jadau Bridal Combo": Claude true, 120b false) defaults to irrelevant.
+They were labelled AFTER being surfaced, so this is a fix-confirmation labelling, not an
+independent sample. Result: 4 relevant, 6 irrelevant; the labels are in
+`eval/fixtures/strict_gold_labels.yaml` with the same note in its header.
+`--list-unlabeled` (non-gating) on `scripts/eval_strict.py` / `scripts/eval_gate.py` prints the
+unlabeled items so a CI log shows which ones the gate counted.
