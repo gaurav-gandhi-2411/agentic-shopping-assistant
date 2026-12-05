@@ -33,6 +33,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
+from src.agents.grounded_names import short_name
+
 PRICE_TOL = 1.0  # INR; spec: "price within Rs 1"
 
 # --------------------------------------------------------------------------- violations
@@ -76,7 +78,7 @@ def _num(c: _Claim) -> float:
 _NUM = r"\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?"
 _MULT = r"(?:\s?(?:k\b|thousand\b|lakhs?\b|lacs?\b|crores?\b|cr\b|hundred\b))?"
 _RUPAYE = r"rupa(?:ye|iye|iya|y)"  # Hinglish spellings: rupaye / rupaiye / rupaiya / rupay
-_CUR = rf"(?:₹|\bRs\.?|\bINR\b|\bUSD\b|\bRupees?\b|\b{_RUPAYE}\b|[$€£])"
+_CUR = rf"(?:₹|\bRs\.?|\bINR(?![A-Za-z])|\bUSD\b|\bRupees?\b|\b{_RUPAYE}\b|[$€£])"
 _CUR_SUFFIX = rf"(?:\s*/-|\s*{_RUPAYE}\b|\s*rupees?\b|\s*rs\b\.?|\s*inr\b|\s*bucks\b)"
 _MULT_VAL = {
     "k": 1e3, "thousand": 1e3, "hundred": 1e2, "lakh": 1e5, "lakhs": 1e5, "lac": 1e5,
@@ -108,7 +110,7 @@ _UNIT_AFTER = re.compile(
     re.I,
 )
 
-_RE_PRE = re.compile(rf"(?P<cur>{_CUR})\s*(?P<num>{_NUM})(?P<mult>{_MULT})", re.I)
+_RE_PRE = re.compile(rf"(?P<cur>{_CUR})[\s:\-–]*(?P<num>{_NUM})(?P<mult>{_MULT})", re.I)
 _RE_SUF = re.compile(rf"(?<![\w.,])(?P<num>{_NUM})(?P<mult>{_MULT})(?P<suf>{_CUR_SUFFIX})", re.I)
 _RE_BARE = re.compile(
     rf"(?<![\w₹$€£])(?P<cue>{_PRICE_CUES})\s*(?:of\s+|is\s+|:\s*)?(?P<num>{_NUM})(?P<mult>{_MULT})"
@@ -138,6 +140,55 @@ _FABRIC = (
     r"(?:cotton|polyester|viscose|rayon|silk|linen|wool|nylon|spandex|elastane|acrylic|"
     r"lycra|modal|denim|georgette|chiffon|blend|poly|leather|satin|velvet|crepe)"
 )
+
+
+# ---- number words (amendment 3): "two thousand nine hundred" read like "2900" ----
+_NW_UNITS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+    "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13,
+    "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18,
+    "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+    "seventy": 70, "eighty": 80, "ninety": 90,
+}
+_NW_BIGS = {
+    "hundred": 100, "thousand": 10**3, "lakh": 10**5, "lakhs": 10**5, "lac": 10**5,
+    "lacs": 10**5, "crore": 10**7, "crores": 10**7,
+}
+_NW_ALT = "|".join(sorted([*_NW_UNITS, *_NW_BIGS], key=len, reverse=True))
+_RE_NUMWORDS = re.compile(
+    r"\b(?:an?\s+(?=(?:hundred|thousand|lakhs?|lacs?|crores?)\b))?"
+    rf"(?:{_NW_ALT})(?:[\s\-]+(?:and[\s\-]+)?(?:{_NW_ALT}))*\b",
+    re.I,
+)
+
+
+def _words_value(run: str) -> int:
+    """Value of a number-word run ("two hundred and five" -> 205)."""
+    total = cur = 0
+    for tok in re.split(r"[\s\-]+", run.lower()):
+        if tok in _NW_UNITS:
+            cur += _NW_UNITS[tok]
+        elif tok == "hundred":
+            cur = (cur or 1) * 100
+        elif tok in _NW_BIGS:
+            total += (cur or 1) * _NW_BIGS[tok]
+            cur = 0
+    return total + cur
+
+
+def _normalize_number_words(text: str) -> str:
+    """Same-length copy of `text` with number-word runs replaced by their digits (space padded).
+
+    Same length, so every span found in the copy points at the same characters of the original;
+    the existing price / percent / count / buy-X-get-Y patterns then apply to word numbers too.
+    A run whose digits would be longer than the run is left alone.
+    """
+
+    def sub(m: re.Match[str]) -> str:
+        digits = str(_words_value(m.group(0)))
+        return digits.ljust(len(m.group(0))) if len(digits) <= len(m.group(0)) else m.group(0)
+
+    return _RE_NUMWORDS.sub(sub, text)
 
 
 def _to_float(num: str, mult: str | None) -> float:
@@ -236,6 +287,14 @@ _RE_SIZE_IN = re.compile(
 )
 _RE_SIZE_MULTI = re.compile(r"(?<![\w-])(?P<s>XXXL|XXL|XL|XXS|XS|[2-5]XL)(?![\w-])", re.I)
 _RE_SIZE_FREE = re.compile(r"\b(?:free|one|universal)[\s\-]?size\b", re.I)
+_SIZE_WORDS = {"small": "S", "medium": "M", "large": "L"}
+# Word-form sizes only after an explicit size cue ("size medium", "comes in medium"), so
+# "a small pouch" or "large prints" are not read as sizes.
+_RE_SIZE_WORD = re.compile(
+    r"\b(?:sizes?\s+(?:of\s+|is\s+)?|(?:available|comes?)\s+in\s+(?:a\s+)?(?:size\s+)?)"
+    r"(?P<x>extra[\s\-]?|x{1,2}[\s\-]?)?(?P<w>small|medium|large)\b",
+    re.I,
+)
 _RE_FIT = re.compile(
     r"\b(?:runs?\s+(?:small|large|big|tight|true)|true\s+to\s+size|fits?\s+true|size\s+(?:up|down)|"
     r"order\s+a\s+size|tts)\b",
@@ -257,17 +316,33 @@ _RE_DISCOUNT = re.compile(
     r"\b(?:discount(?:s|ed)?|on\s+sale|sale\s+price|sale|clearance|markdowns?|coupons?|"
     r"promo(?:\s+code)?|cash\s*back|bogo|buy\s+one\s+get\s+one|price\s+(?:drop|cut)|"
     r"reduced\s+price|deals?|bargains?|offers?\s+(?:on|of)|savings?|save\s+(?:up|big|money)|"
+    r"(?:half|third|quarter)[\s\-]+(?:the\s+)?(?:price|cost|off)|\b2\s+for\s+1|"
     r"flat\s+\d+|special\s+offer|limited[\s\-]time\s+offer|\d+\s*%?\s*off|"
     r"buy\s+\d+\s+get\s+\d+(?:\s+free)?|b\dg\d)\b"
     r"|(?:save|saves|saving)\s+(?:up\s+to\s+)?(?:rs\.?|₹)\s*\d[\d,]*"
-    r"|(?:rs\.?|₹)\s*\d[\d,]*\s*off\b",
+    r"|(?:rs\.?|₹)\s*\d[\d,]*\s*off\b"
+    r"|[½¼¾⅓⅔⅛]\s*(?:the\s+)?(?:price|cost|off)\b",
     re.I,
 )
 _RE_DELIVERY = re.compile(
     r"\b(?:free\s+(?:shipping|delivery|returns?|exchange|cod)|complimentary\s+(?:shipping|delivery)|"
-    r"cash\s+on\s+delivery|cod\b|deliver(?:y|s|ed|ing)?|ship(?:s|ped|ping|ment)?|dispatch(?:ed|es)?|"
+    # "delivers a sleek cut" is the figurative verb (recorded ON p02 lost a sentence to it), not a
+    # shipping claim. ONLY third-person "delivers" + [article] + up to two plain words + an
+    # abstract quality noun from an allow-list is exempt; "we deliver", delivered/delivering and
+    # "delivers" + anything about speed, orders, doors or places stay claims (verifier round 2).
+    r"cash\s+on\s+delivery|cod\b|delivery|deliver(?:ed|ing)?\b|"
+    r"delivers\b(?!\s+(?:(?:an?|the|real|true|pure|some)\s+)?"
+    r"(?:(?!(?:great|good|fast|quick\w*|free|same|next|express|early|prompt\w*|order|parcel|"
+    r"door\w*|within|anywhere|country|to|by|in|across)\b)[a-z'\-‐-―]+\s+){0,2}"
+    r"(?:cut|polish|look|style|value|drama|elegance|comfort|shape|silhouette|sparkle|shine|"
+    r"charm|appeal|impact|finish|feel|vibe|pop|punch|class|sophistication|warmth|quality|"
+    r"performance|experience|statement|glamour|flair|edge|texture|detail|sleekness|durability|"
+    r"balance|structure|contrast)\b)|"
+    r"ship(?:s|ped|ping|ment)?|dispatch(?:ed|es)?|"
     r"arriv(?:e|es|ing|al)|express|next[\s\-]day|same[\s\-]day|return\s+policy|"
-    r"\d+[\s\-]days?\s+returns?|easy\s+returns?|pan[\s\-]india)\b",
+    r"\d+[\s\-]days?\s+returns?|easy\s+returns?|pan[\s\-]india|"
+    r"pick[\s\-]?up\s+(?:today|tomorrow|in[\s\-]store|available)|available\s+for\s+pick[\s\-]?up|"
+    r"(?:in[\s\-]store|store|curbside)\s+pick[\s\-]?up|click\s*(?:and|&)\s*collect)\b",
     re.I,
 )
 _RE_DAYS = re.compile(
@@ -335,6 +410,7 @@ def _sentences(text: str) -> list[tuple[int, int]]:
 
 def _extract_claims(text: str) -> list[_Claim]:
     """Every price / percent / size / stock / discount / delivery claim in `text`."""
+    text = _normalize_number_words(text)  # amendment 3: word numbers read like digits
     claims: list[_Claim] = _money_claims(text)
     price_spans = [(c.start, c.end) for c in claims]
 
@@ -371,6 +447,10 @@ def _extract_claims(text: str) -> list[_Claim]:
             )
     for m in _RE_SIZE_MULTI.finditer(text):
         claims.append(_Claim("size", m.start("s"), m.end("s"), m.group("s").upper()))
+    for m in _RE_SIZE_WORD.finditer(text):
+        prefix = (m.group("x") or "").strip(" -").lower()  # "extra" / "x" / "xx"
+        letter = ("X" if prefix == "extra" else prefix.upper()) + _SIZE_WORDS[m.group("w").lower()]
+        claims.append(_Claim("size", m.start("x") if m.group("x") else m.start("w"), m.end("w"), letter))
     for m in _RE_SIZE_FREE.finditer(text):
         claims.append(_Claim("size", m.start(), m.end(), "FREE", flavour="free"))
     for m in _RE_FIT.finditer(text):
@@ -416,7 +496,18 @@ def _norm(s: Any) -> str:
 
 
 def _name_texts(it: dict[str, Any]) -> list[str]:
-    return [t for t in (_norm(it.get("display_name")), _norm(it.get("prod_name"))) if t]
+    # the short name the renderer prints ("Women Brown Cotton Kurta" for "... Kurta (Brown kurta)")
+    # is a candidate in its own right, so a rendered name is claimed as ONE span and a one-word
+    # item literally named "Kurta" cannot take over the price that follows it
+    return [
+        t
+        for t in (
+            _norm(it.get("display_name")),
+            _norm(it.get("prod_name")),
+            _norm(short_name(it)),
+        )
+        if t
+    ]
 
 
 def _item_text(it: dict[str, Any]) -> str:
@@ -503,6 +594,67 @@ def i_adj(toks: list[str], digits: str, prev_w: str) -> bool:
     return any(toks[i] == digits and i > 0 and toks[i - 1] == prev_w for i in range(len(toks)))
 
 
+# Lead-in of a size that the reply merely repeats back as the shopper's own REQUEST: "for an XL
+# kurta", "your XL kurta". Deliberately narrow: "have an XL kurta", "in XL" or "XL is available"
+# assert availability and stay claims.
+_SIZE_ECHO_LEAD = re.compile(r"\b(?:for|your)\s+(?:(?:an?|the|some)\s+)?$", re.I)
+_SIZE_ECHO_NEXT = re.compile(r"\s+(?P<w>[A-Za-z][\w'’-]*)")
+# A following word that turns the phrase into a statement about availability / fit, not a noun
+# the size is modifying.
+_SIZE_ECHO_STOP = frozenset(
+    "is are was were will has have had fits fit comes come available in and or it they this that "
+    "these those only left sold runs run size sizes".split()
+)
+
+
+# Any other availability / fit / carry / sizing assertion in the sentence cancels the exemption
+# (verifier round 2: "For an XL kurta, yes we have it", "... this one fits perfectly", "... no
+# worries, we carry it", "... the Blue one has your size"). Deliberately broad: a false positive
+# only drops one sentence; a false negative lets an invented stock/fit statement through.
+_SIZE_ASSERTION = re.compile(
+    r"\b(?:have|has|had|having|got|carry|carries|carried|stock|stocked|restock\w*|available|"
+    r"availability|avail|fit|fits|fitted|fitting|(?:perfect|right|exact|ideal)\s+(?:fit|size|match)|"
+    r"match(?:es|ed)?|size|sizes|sizing|sized|true|yes|yeah|yep|sure|definitely|certainly|"
+    r"absolutely|worries|news|ready|ship|ships|shipped|plenty|sorted|covered|sold|"
+    r"unavailable|left|remaining|only)\b",
+    re.I,
+)
+
+
+def _size_request_echo(
+    sentence: str,
+    start: int,
+    end: int,
+    size: str,
+    user_text: str,
+    name_spans: Sequence[tuple[int, int]] = (),
+) -> bool:
+    """True when a size token only repeats the size the shopper asked for, as a noun modifier.
+
+    "For an XL kurta under 2000, the X at 1,649 ..." repeats the request; it says nothing about
+    stock. Needs all of: the token is a standalone size in the shopper's own text, it follows
+    "for"/"your" (+ article), the next word is a plain noun-ish word (not is/available/in...), and
+    the REST of the sentence (item names removed) holds no other availability / fit / carry /
+    sizing assertion. Found live (p03, 2026-12-05): the check dropped a whole sentence over this
+    echo; the verifier's round showed a bare lead-in test lets "For an XL kurta, yes we have it"
+    through, hence the assertion screen.
+    """
+    if not user_text or not re.search(
+        rf"(?<![\w-]){re.escape(size)}(?![\w-])", user_text, re.I
+    ):
+        return False
+    if not _SIZE_ECHO_LEAD.search(sentence[max(0, start - 20) : start]):
+        return False
+    nxt = _SIZE_ECHO_NEXT.match(sentence, end)
+    if nxt is None or nxt.group("w").lower() in _SIZE_ECHO_STOP:
+        return False
+    rest = list(sentence)
+    for lo, hi in [*name_spans, (start, end)]:  # an item's own name ("Plus Size ...") is no claim
+        for k in range(max(lo, 0), min(hi, len(rest))):
+            rest[k] = " "
+    return _SIZE_ASSERTION.search("".join(rest)) is None
+
+
 def _size_tokens(it: dict[str, Any]) -> set[str]:
     out: set[str] = set()
     for s in it.get("sizes") or []:
@@ -539,7 +691,11 @@ def check(
     if not claims:
         return []
 
-    user_amounts = [c.value for c in _money_claims(user_text or "") if isinstance(c.value, float)]
+    user_amounts = [
+        c.value
+        for c in _money_claims(_normalize_number_words(user_text or ""))
+        if isinstance(c.value, float)
+    ]
     user_norm = " " + _norm(user_text) + " "
     user_pcts = {c.value for c in _extract_claims(user_text or "") if c.kind == "percent"}
     extras = [float(a) for a in extra_amounts]
@@ -645,6 +801,10 @@ def check(
                     continue
                 if any(str(c.value) in t for t in tokens):
                     continue
+                if c.flavour == "" and _size_request_echo(
+                    sent, c.start - s0, c.end - s0, str(c.value), user_text, name_spans
+                ):
+                    continue  # the reply repeats the shopper's own size request, no stock claim
                 if c.flavour == "free" and any("FREE" in t for t in tokens):
                     continue
                 if denial and c.flavour == "free":
