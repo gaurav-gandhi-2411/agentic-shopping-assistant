@@ -304,7 +304,7 @@ jobs:
 
       - name: Relevance regression gate
         if: steps.wif.outputs.available == 'true'
-        run: python scripts/eval_gate.py --max-unlabeled 3
+        run: python scripts/eval_gate.py --max-unlabeled 3 --list-unlabeled
         # Deterministic (zero LLM calls: intent/r1/gates) + hand-audited strict gold
         # eval — see scripts/eval_gate.py for thresholds. Replaces the old
         # `python -m eval.run --provider ollama` step, which needed Ollama (never
