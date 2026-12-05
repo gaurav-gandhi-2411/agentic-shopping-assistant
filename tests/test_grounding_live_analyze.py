@@ -60,3 +60,54 @@ def test_bare_price_echoing_the_shopper_budget_stays_compliant() -> None:
 
 def test_shopper_number_echo_is_traced() -> None:
     assert an.untraced_numbers(_run("Under 1500 you have this", "office wear under 1500")) == []
+
+
+def _report(arm: str, text: str, latency: float = 1.0) -> dict[str, object]:
+    return {
+        "arm": arm,
+        "sample_no": 1,
+        "commit": "abc",
+        "status": "ok",
+        "runs": [
+            {
+                "id": "p01",
+                "prompt": "show kurta",
+                "raw": [],
+                "text": text,
+                "latency_s": latency,
+                "llm_events": [
+                    {"event": "llm_call", "input_tokens": 100, "output_tokens": 20},
+                    {"event": "llm_call", "input_tokens": 50, "output_tokens": 10},
+                ],
+                "shown": [
+                    {"id": "1", "name": "Cotton Kurta", "price_inr": 1499.0},
+                    {"id": "2", "name": "Linen Shirt", "price_inr": 999.0},
+                ],
+            }
+        ],
+    }
+
+
+def test_amendment_5_metrics_wrong_item_price_tokens_and_latency() -> None:
+    bad = an.analyse_arm(_report("off", "The Cotton Kurta is Rs 999 today.", 2.0))
+    assert bad["price_wrong_item"] == 1  # 999 is the Linen Shirt's price
+    assert bad["tokens_per_turn_median"] == 180.0 and bad["n_latency"] == 1
+    assert bad["latency_median_s"] == 2.0 and bad["arm"] == "off" and bad["sample_no"] == 1
+    good = an.analyse_arm(_report("off-strip", "The Cotton Kurta is a relaxed pick."))
+    assert good["price_wrong_item"] == 0
+
+
+def test_cli_takes_any_number_of_named_arms(tmp_path, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import json
+    import sys
+
+    paths = {}
+    for name in ("off", "on-fixed", "off-strip"):
+        p = tmp_path / f"{name}.json"
+        p.write_text(json.dumps(_report(name, "The Cotton Kurta is a relaxed pick.")), "utf-8")
+        paths[name] = p
+    out = tmp_path / "m.json"
+    argv = ["x", "--out", str(out)] + [a for n, p in paths.items() for a in ("--arm", f"{n}={p}")]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert an.main() == 0
+    assert set(json.loads(out.read_text("utf-8"))) == {"off", "on-fixed", "off-strip"}

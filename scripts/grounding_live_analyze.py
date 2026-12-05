@@ -151,28 +151,58 @@ def analyse_arm(report: dict[str, Any]) -> dict[str, Any]:
         "replies_with_bare_price": sum(bool(c["bare_prices"]) for c in comp_all),
         "untraced_total": sum(len(t["untraced"]) for t in turns),
         "checker_violations_total": sum(len(t["checker_violations"]) for t in turns),
+        # AMENDMENT 5 qualification criterion (a): wrong-item prices in the FINAL text, must be 0
+        "price_wrong_item": sum(
+            v["kind"] == "price_wrong_item" for t in turns for v in t["checker_violations"]
+        ),
         "tokens_in_total": sum(t["tokens_in"] for t in turns),
         "tokens_out_total": sum(t["tokens_out"] for t in turns),
+        "tokens_per_turn_median": (
+            round(statistics.median(t["tokens_in"] + t["tokens_out"] for t in turns), 1)
+            if turns
+            else None
+        ),
         "llm_calls_total": sum(t["llm_calls"] for t in turns),
         "latency_median_s": round(statistics.median(lat), 3) if lat else None,
         "latency_mean_s": round(statistics.fmean(lat), 3) if lat else None,
+        "n_latency": len(lat),
+        "arm": report.get("arm"),
+        "sample_no": report.get("sample_no"),
         "turns": turns,
     }
 
 
 def main() -> int:
-    """CLI entry point."""
+    """CLI entry point.
+
+    Either the original pair (--on / --off) or any number of named arms
+    (--arm off=<json> --arm on-fixed=<json> --arm off-strip=<json> [--arm on-fixed-s2=<json>]).
+    """
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--on", type=Path, required=True)
-    ap.add_argument("--off", type=Path, required=True)
+    ap.add_argument("--on", type=Path)
+    ap.add_argument("--off", type=Path)
+    ap.add_argument("--arm", action="append", default=[], metavar="NAME=PATH")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
-    on = json.loads(args.on.read_text(encoding="utf-8"))
-    off = json.loads(args.off.read_text(encoding="utf-8"))
-    res = {"on": analyse_arm(on), "off": analyse_arm(off)}
+    named: dict[str, Path] = {}
+    if args.on and args.off:
+        named.update({"on": args.on, "off": args.off})
+    elif args.on or args.off:
+        ap.error("--on and --off go together")
+    for spec in args.arm:
+        name, sep, path = spec.partition("=")
+        if not sep or not name or not path:
+            ap.error(f"--arm needs NAME=PATH, got {spec!r}")
+        named[name] = Path(path)
+    if not named:
+        ap.error("give --on/--off or at least one --arm NAME=PATH")
+    res = {
+        name: analyse_arm(json.loads(path.read_text(encoding="utf-8")))
+        for name, path in named.items()
+    }
     args.out.write_text(json.dumps(res, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    for arm in ("on", "off"):
-        print(arm, {k: v for k, v in res[arm].items() if k != "turns"})
+    for arm, summary in res.items():
+        print(arm, {k: v for k, v in summary.items() if k != "turns"})
     return 0
 
 

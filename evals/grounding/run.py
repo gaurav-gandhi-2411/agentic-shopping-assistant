@@ -30,6 +30,7 @@ import json
 import logging
 import os
 import random
+import re
 import subprocess
 import sys
 import time
@@ -42,6 +43,41 @@ from evals.grounding import compliance
 from evals.grounding.mock_llm import SEED, MockLLM
 from src.agents.claim_checker import check
 from src.agents.grounded_render import grounded_rendering_enabled
+from src.agents.price_strip import price_strip_enabled
+
+# AMENDMENT 5 arms of docs/grounding-v5-acceptance.md: name -> env value per switch (None = unset).
+ARMS: dict[str, dict[str, str | None]] = {
+    "off": {"GROUNDED_RENDERING": "0", "GROUNDED_STREAM_MODE": None, "PRICE_STRIP": None},
+    "on-fixed": {"GROUNDED_RENDERING": "1", "GROUNDED_STREAM_MODE": "sentence", "PRICE_STRIP": None},
+    "off-strip": {"GROUNDED_RENDERING": "0", "GROUNDED_STREAM_MODE": None, "PRICE_STRIP": "1"},
+}
+SECOND_SAMPLE_ARMS = ("on-fixed", "off-strip")  # `off` is the single comparator sample
+
+
+def apply_arm(arm: str, environ: Any = None) -> dict[str, str | None]:
+    """Set the three switches for a named arm; returns what was applied (None = unset)."""
+    env = os.environ if environ is None else environ
+    for key, value in ARMS[arm].items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+    return dict(ARMS[arm])
+
+
+def parse_sample(arg: str | None, arm: str | None) -> tuple[str | None, int]:
+    """`--sample` is either the stratified 'R,A' form or a bare 1/2 = which repeat of the arm.
+
+    Sample 2 exists only for the arms that get a second sample (AMENDMENT 5); anything else
+    exits loudly rather than silently re-running the comparator.
+    """
+    if arg is not None and re.fullmatch(r"\s*[12]\s*", arg):
+        no = int(arg)
+        if no == 2 and arm not in SECOND_SAMPLE_ARMS:
+            sys.exit(f"--sample 2 needs --arm {' or '.join(SECOND_SAMPLE_ARMS)} (got {arm!r})")
+        return None, no
+    return arg, 1
+
 
 RESPOND_MARKER = "fashion shopping assistant"  # appears only in the respond prompt (graph.py)
 REPO = Path(__file__).resolve().parents[2]
@@ -168,6 +204,10 @@ class StubAgent:
         if grounded_rendering_enabled():
             answer = ground_reply(answer, items[:5], user_text=q).text
         answer, _flags = validate_response(answer, items, allow_price_mentions=True)
+        if price_strip_enabled():
+            from src.agents.price_strip import strip_claims
+
+            answer = strip_claims(answer, items[:5], user_text=q).text
         return {**base, "final_answer": answer, "current_plan": None,
                 "messages": state["messages"] + [{"role": "assistant", "content": answer}]}
 
@@ -605,7 +645,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--mock-mode", choices=("grounded", "ungrounded", "mixed"), default="mixed")
     ap.add_argument("--path", choices=("rest", "ws", "both"), default="both")
     ap.add_argument("--smoke", action="store_true", help="the fixed 10-prompt CI subset")
-    ap.add_argument("--sample", default=None, help="stratified sample 'R,A', e.g. 10,10")
+    ap.add_argument("--sample", default=None,
+                    help="stratified sample 'R,A', e.g. 10,10; or 1 / 2 = first / second repeat "
+                         "of --arm over the whole prompt set (2 only for on-fixed, off-strip)")
+    ap.add_argument("--arm", choices=tuple(ARMS), default=None,
+                    help="AMENDMENT 5 arm: sets GROUNDED_RENDERING / GROUNDED_STREAM_MODE / "
+                         "PRICE_STRIP for this run (default: leave the environment as it is)")
     ap.add_argument("--ids", default=None, help="comma-separated case ids (debugging)")
     ap.add_argument("--max-llm-calls", type=int, default=60)
     ap.add_argument("--offset", type=int, default=0, help="skip the first N selected prompts")
@@ -630,6 +675,10 @@ def main(argv: list[str] | None = None) -> int:
         if getattr(args, name):
             setattr(args, name, getattr(args, name).resolve())
 
+    stratified, sample_no = parse_sample(args.sample, args.arm)
+    if args.arm:
+        print("arm", args.arm, "env", apply_arm(args.arm), "sample", sample_no)
+
     index_dir: Path | None = None
     if args.agent == "real":
         if not args.scratch:
@@ -651,7 +700,7 @@ def main(argv: list[str] | None = None) -> int:
 
     cfg = load_config(str(REPO / "config.yaml"))
     paths = ["rest", "ws"] if args.path == "both" else [args.path]
-    cases = select(load_cases(args.prompts_file), args.smoke, args.sample, args.ids)
+    cases = select(load_cases(args.prompts_file), args.smoke, stratified, args.ids)
     cases = cases[args.offset:args.offset + args.limit if args.limit else None]
 
     tap: UsageTap | None = None
@@ -694,6 +743,11 @@ def main(argv: list[str] | None = None) -> int:
         "status": status, "seed": SEED,
         # arm label for the blind dump (scripts/grounding_blind_dump.py)
         "grounded_rendering": "on" if grounded_rendering_enabled() else "off",
+        # AMENDMENT 5: which arm, which repeat, and the strip switch (all read from the env that
+        # actually ran, not from the flag, so a hand-set environment is reported truthfully)
+        "arm": args.arm, "sample_no": sample_no,
+        "price_strip": "on" if price_strip_enabled() else "off",
+        "grounded_stream_mode": os.environ.get("GROUNDED_STREAM_MODE") or None,
         "n_prompts": len(cases), "n_runs": len(results),
         "prompt_set_hash": prompt_set_hash(cases),
         "llm_calls": getattr(llm, "n_calls", None),
@@ -722,7 +776,8 @@ def main(argv: list[str] | None = None) -> int:
         report["mock_gate"] = mock_gate(results, args.mock_mode)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out = args.out_dir / f"grounding_eval_{stamp}_{args.llm}_{args.agent}.json"
+    arm_tag = f"_{args.arm}_s{sample_no}" if args.arm else ""
+    out = args.out_dir / f"grounding_eval_{stamp}_{args.llm}_{args.agent}{arm_tag}.json"
     out.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(json.dumps({k: report[k] for k in (
         "commit", "model", "agent", "paths", "status", "n_prompts", "n_runs", "llm_calls",
