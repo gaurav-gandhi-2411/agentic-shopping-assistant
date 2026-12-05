@@ -38,8 +38,12 @@ _BARE_PRICE = re.compile(
 _NUM = re.compile(r"(?<![\w-])\d[\d,]*(?:\.\d+)?")
 
 
-def raw_compliance(raw: str, shown_ids: set[str]) -> dict[str, Any]:
-    """Token-level breakdown of one raw reply."""
+def raw_compliance(raw: str, shown_ids: set[str], prompt: str = "") -> dict[str, Any]:
+    """Token-level breakdown of one raw reply.
+
+    A bare price equal to a number the shopper typed (budget echo, "under 1500") is not a
+    catalogue price claim and does not break compliance.
+    """
     good = bad = invalid_id = 0
     for tok in _BRACKET.findall(raw):
         if not _PRICEISH.match(tok):
@@ -52,7 +56,12 @@ def raw_compliance(raw: str, shown_ids: set[str]) -> dict[str, Any]:
         else:
             good += 1
     stripped = _BRACKET.sub(" ", raw)
-    bare = _BARE_PRICE.findall(stripped)
+    typed = {_val(n) for n in _NUM.findall(_normalize_number_words(prompt))}
+    bare = [
+        b
+        for b in _BARE_PRICE.findall(stripped)
+        if not any(abs(_val(n) - t) <= 0.5 for n in _NUM.findall(b) for t in typed)
+    ]
     compliant = good > 0 and bad == 0 and invalid_id == 0 and not bare
     return {
         "good": good,
@@ -83,6 +92,14 @@ def untraced_numbers(run: dict[str, Any]) -> list[dict[str, str]]:
         v = _val(m.group(0))
         if any(abs(v - a) <= 0.5 for a in allowed):
             continue
+        # "Pick one", "One-Piece Dress": the claim checker's word-number pass reads the pronoun
+        # or a name word as 1; that is not a claim.
+        word = next(
+            (w for w in re.finditer(r"[A-Za-z]+", run["text"]) if w.start() <= m.start() < w.end()),
+            None,
+        )
+        if word and word.group(0).lower() in {"one", "a", "an"}:
+            continue
         lo = max(0, m.start() - 50)
         out.append({"number": m.group(0), "context": run["text"][lo : m.end() + 50]})
     return out
@@ -93,7 +110,7 @@ def analyse_arm(report: dict[str, Any]) -> dict[str, Any]:
     turns = []
     for r in report["runs"]:
         shown_ids = {str(i["id"]) for i in r["shown"] if i.get("id") is not None}
-        comps = [raw_compliance(x, shown_ids) for x in r["raw"]]
+        comps = [raw_compliance(x, shown_ids, r["prompt"]) for x in r["raw"]]
         calls = [e for e in r["llm_events"] if e.get("event") == "llm_call"]
         items = [
             {"article_id": i["id"], "display_name": i["name"], "price_inr": i["price_inr"]}

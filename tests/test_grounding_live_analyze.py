@@ -44,5 +44,19 @@ def test_untraced_numbers_flag_digits_and_word_numbers() -> None:
     assert [w["number"].strip() for w in words] == ["2000"]
 
 
+def test_pronoun_one_and_name_word_one_are_not_claims() -> None:
+    assert an.untraced_numbers(_run("Pick one and I can help")) == []
+    assert an.untraced_numbers(_run("The Lavender One-Piece Dress is nice")) == []
+
+
+def test_bare_price_echoing_the_shopper_budget_stays_compliant() -> None:
+    c = an.raw_compliance(
+        "[item:101] fits your ₹1,500 budget", IDS, "I have fifteen hundred rupees"
+    )
+    assert c["compliant"] and c["bare_prices"] == []
+    c2 = an.raw_compliance("[item:101] is ₹1,299", IDS, "I have fifteen hundred rupees")
+    assert not c2["compliant"]
+
+
 def test_shopper_number_echo_is_traced() -> None:
     assert an.untraced_numbers(_run("Under 1500 you have this", "office wear under 1500")) == []
