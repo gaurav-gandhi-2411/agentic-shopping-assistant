@@ -36,9 +36,12 @@ export const COPY = {
     queuedPhoto: "Photo", // label of a queued photo upload while the stylist wakes up
   },
   slowStart: {
-    // Shown when the API has not answered within 4 s (cold start can take about a minute).
+    // Shown when the API has not answered within 4 s. Measured cold start of the current (ONNX)
+    // image: 45.8-51.8 s, n=5 true cold starts (PR #140 cold-start A/B, Dec 2026), hence
+    // "up to about a minute".
     title: "The stylist is waking up",
-    message: "This can take about a minute. Please keep this page open.",
+    message:
+      "The first request after a long idle period can take up to about a minute. Please keep this page open.",
     skeletonLabel: "Loading the stylist",
   },
   notices: {
