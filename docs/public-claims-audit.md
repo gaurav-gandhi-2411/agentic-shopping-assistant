@@ -62,7 +62,7 @@ and 24/25/31/38 no longer count as open.
 | 22 **R2** | Tech stack LLM | README:175 | "Groq llama-3.1-8b-instant" | "Groq; model set in config.yaml (currently openai/gpt-oss-20b, as of 2026-12-01), with fallback models" | same | CONTRADICTED | edited, wording per decision 8 |
 | 23 **R2** | Streamlit page LLM | spaces/README.md:25 | "Groq (Llama 3.1 8B)" | "Groq (model set in the API's config.yaml, currently openai/gpt-oss-20b, as of 2026-12-01)" | same | CONTRADICTED | edited, wording per decision 8 |
 | 24 **R2** | Test count | README:190 | "106 passed, ~50 skipped, 0 errors" | "The full test suite runs in CI on every PR." (no number) | was `reports/soldout_filter_fix_2026-07-12.txt:33` @ db4a6ed (1,325 passed); number removed per GG decision 2 | STALE | number removed |
-| 25 **R2** | Eval claim | README:196 | "Eval suite (57 queries)" | "nDCG@5 0.890 (production reranker) vs 0.864 (eval-C variant), diff +0.026, CI [-0.007, +0.076]; 53 queries, 49 with defined nDCG@5; LLM-consensus labels (three model families), not human ground truth; 2026-11-26" | `reports/rerank_gate_2026-11-26/gate_live.md:3-4,9` @ 62d77bb (tracked); judges `scripts/rerank_gate.py:75` (gpt-oss-120b, qwen3.8-27b, claude) | CONTRADICTED | replaced (R1: 32/31 baseline; R2: reranker gate). Krippendorff alpha NOT cited: see Unverified |
+| 25 **R2** | Eval claim | README:196 | "Eval suite (57 queries)" | "nDCG@5 0.890 (production reranker) vs 0.864 (eval-C variant), diff +0.026, CI [-0.007, +0.076]; 53 queries, 49 with defined nDCG@5; LLM-consensus labels (three model families), not human ground truth; 2026-11-26" | `reports/rerank_gate_2026-11-26/gate_live.md:3-4,9` @ 62d77bb (tracked); judges `scripts/rerank_gate.py:75` (gpt-oss-120b, qwen3.8-27b, claude) | CONTRADICTED | replaced (R1: 32/31 baseline; R2: reranker gate). ordinal alpha 0.866 (nominal 0.700) now cited with definition and link, see Unverified |
 | 26 | Initial JS 269.5 KB | README:212 | as quoted | unchanged | `reports/performance-baseline-2026-07-12.md:22` @ b7bb2c2 | SUPPORTED | none (single cold load) |
 | 27 | LCP 812 ms | README:213 | as quoted | unchanged | same:11 | SUPPORTED | none (single run) |
 | 28 | TBT 2.5 ms | README:214 | as quoted | unchanged | same:12 | SUPPORTED | none (single run) |
@@ -119,9 +119,11 @@ Not applied: GG applies it in GitHub Settings. The topics list is also still to 
 
 ## Unverified
 
-- "Krippendorff alpha 0.866, three model families": three families is confirmed
-  (`reports/rerank_gate_2026-11-26/gate_live.md:9`; `scripts/rerank_gate.py:75`). Alpha 0.866 appears in no
-  tracked file, the PR #144 body, or STATE.md, so it is left out of the README. A nominal alpha recomputed
-  with the repo's formula (`eval/consensus_labeling.py:128`) over the 961 items in the untracked
-  `reports/wave1b/v4e/labels_*.json` gave 0.700, not 0.866 (different item set or metric possible); this
-  recomputation is not committed and is not a claim.
+- "Krippendorff alpha 0.866, three model families": RESOLVED. Three families is confirmed
+  (`reports/rerank_gate_2026-11-26/gate_live.md:9`; `scripts/rerank_gate.py:75`). 0.866 is the ORDINAL-metric
+  alpha over the 961 stage-2 retrieval-eval items (graded 0/1/2, three judges), bootstrap CI [0.848, 0.884];
+  the NOMINAL alpha on the same data is 0.700 [0.671, 0.729]. Both are reproduced exactly by
+  `evals/retrieval/label_agreement.py` and documented in `docs/evals/stage2-labelling.md` (folded in from
+  PR #155). The README now cites 0.866 with that definition and the link, and states 0.700 beside it. These
+  are agreement among LLM judges, not agreement with human ground truth, and they describe the stage-2
+  retrieval labels, not the reranker-gate labels.

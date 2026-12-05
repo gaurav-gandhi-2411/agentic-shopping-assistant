@@ -204,6 +204,10 @@ variant (diff +0.026, paired bootstrap 95% CI [-0.007, +0.076], 10,000 resamples
 gate ran on 53 queries; 49 have a defined nDCG@5 and enter the paired analysis. Relevance labels
 are LLM-consensus (three model families: gpt-oss-120b, qwen3.8-27b, claude), not human ground
 truth. Source: [`reports/rerank_gate_2026-11-26/gate_live.md`](reports/rerank_gate_2026-11-26/gate_live.md).
+Agreement among the three judges on the 961 stage-2 retrieval-eval items: Krippendorff's alpha
+(ordinal metric, graded 0/1/2 labels) 0.866, bootstrap 95% CI [0.848, 0.884]; the nominal-metric
+alpha on the same data is 0.700. Definition and reproduction:
+[`docs/evals/stage2-labelling.md`](docs/evals/stage2-labelling.md).
 
 **Reference eval harness:** the committed baseline is 32 queries, 31/32 pass (April 2026, Groq;
 `reports/eval_baseline_groq.md`). Later quality gates live in `scripts/eval_gate.py` (see
