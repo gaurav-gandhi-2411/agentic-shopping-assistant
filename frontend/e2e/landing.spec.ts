@@ -162,7 +162,7 @@ test("slow start: nothing before 4 s, then skeleton + 'waking up'; the queued ta
 
   await expect(waking).toBeVisible({ timeout: 4_000 }) // appears at ~4 s
   await expect(waking).toContainText(/waking up/i)
-  await expect(waking).toContainText(/about a minute/i)
+  await expect(waking).toContainText(/up to about a minute/i)
 
   // Session arrives at ~7 s; the request was kept alive, the queued query goes out
   // once, and the answer replaces the skeleton.
