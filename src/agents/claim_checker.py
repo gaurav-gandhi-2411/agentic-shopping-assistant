@@ -33,6 +33,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, Iterable, Sequence
 
+from src.agents.grounded_names import short_name
+
 PRICE_TOL = 1.0  # INR; spec: "price within Rs 1"
 
 # --------------------------------------------------------------------------- violations
@@ -325,9 +327,18 @@ _RE_DISCOUNT = re.compile(
 _RE_DELIVERY = re.compile(
     r"\b(?:free\s+(?:shipping|delivery|returns?|exchange|cod)|complimentary\s+(?:shipping|delivery)|"
     # "delivers a sleek cut" is the figurative verb (recorded ON p02 lost a sentence to it), not a
-    # shipping claim: deliver/delivers/delivered/delivering followed by an article or a quality word
-    r"cash\s+on\s+delivery|cod\b|delivery|deliver(?:s|ed|ing)?\b"
-    r"(?!\s+(?:an?|the|that|more|real|great|bold|big)\b)|ship(?:s|ped|ping|ment)?|dispatch(?:ed|es)?|"
+    # shipping claim. ONLY third-person "delivers" + [article] + up to two plain words + an
+    # abstract quality noun from an allow-list is exempt; "we deliver", delivered/delivering and
+    # "delivers" + anything about speed, orders, doors or places stay claims (verifier round 2).
+    r"cash\s+on\s+delivery|cod\b|delivery|deliver(?:ed|ing)?\b|"
+    r"delivers\b(?!\s+(?:(?:an?|the|real|true|pure|some)\s+)?"
+    r"(?:(?!(?:great|good|fast|quick\w*|free|same|next|express|early|prompt\w*|order|parcel|"
+    r"door\w*|within|anywhere|country|to|by|in|across)\b)[a-z'\-‐-―]+\s+){0,2}"
+    r"(?:cut|polish|look|style|value|drama|elegance|comfort|shape|silhouette|sparkle|shine|"
+    r"charm|appeal|impact|finish|feel|vibe|pop|punch|class|sophistication|warmth|quality|"
+    r"performance|experience|statement|glamour|flair|edge|texture|detail|sleekness|durability|"
+    r"balance|structure|contrast)\b)|"
+    r"ship(?:s|ped|ping|ment)?|dispatch(?:ed|es)?|"
     r"arriv(?:e|es|ing|al)|express|next[\s\-]day|same[\s\-]day|return\s+policy|"
     r"\d+[\s\-]days?\s+returns?|easy\s+returns?|pan[\s\-]india|"
     r"pick[\s\-]?up\s+(?:today|tomorrow|in[\s\-]store|available)|available\s+for\s+pick[\s\-]?up|"
@@ -485,7 +496,18 @@ def _norm(s: Any) -> str:
 
 
 def _name_texts(it: dict[str, Any]) -> list[str]:
-    return [t for t in (_norm(it.get("display_name")), _norm(it.get("prod_name"))) if t]
+    # the short name the renderer prints ("Women Brown Cotton Kurta" for "... Kurta (Brown kurta)")
+    # is a candidate in its own right, so a rendered name is claimed as ONE span and a one-word
+    # item literally named "Kurta" cannot take over the price that follows it
+    return [
+        t
+        for t in (
+            _norm(it.get("display_name")),
+            _norm(it.get("prod_name")),
+            _norm(short_name(it)),
+        )
+        if t
+    ]
 
 
 def _item_text(it: dict[str, Any]) -> str:
@@ -585,13 +607,37 @@ _SIZE_ECHO_STOP = frozenset(
 )
 
 
-def _size_request_echo(sentence: str, start: int, end: int, size: str, user_text: str) -> bool:
+# Any other availability / fit / carry / sizing assertion in the sentence cancels the exemption
+# (verifier round 2: "For an XL kurta, yes we have it", "... this one fits perfectly", "... no
+# worries, we carry it", "... the Blue one has your size"). Deliberately broad: a false positive
+# only drops one sentence; a false negative lets an invented stock/fit statement through.
+_SIZE_ASSERTION = re.compile(
+    r"\b(?:have|has|had|having|got|carry|carries|carried|stock|stocked|restock\w*|available|"
+    r"availability|avail|fit|fits|fitted|fitting|(?:perfect|right|exact|ideal)\s+(?:fit|size|match)|"
+    r"match(?:es|ed)?|size|sizes|sizing|sized|true|yes|yeah|yep|sure|definitely|certainly|"
+    r"absolutely|worries|news|ready|ship|ships|shipped|plenty|sorted|covered|sold|"
+    r"unavailable|left|remaining|only)\b",
+    re.I,
+)
+
+
+def _size_request_echo(
+    sentence: str,
+    start: int,
+    end: int,
+    size: str,
+    user_text: str,
+    name_spans: Sequence[tuple[int, int]] = (),
+) -> bool:
     """True when a size token only repeats the size the shopper asked for, as a noun modifier.
 
     "For an XL kurta under 2000, the X at 1,649 ..." repeats the request; it says nothing about
     stock. Needs all of: the token is a standalone size in the shopper's own text, it follows
-    "for"/"your" (+ article), and the next word is a plain noun-ish word (not is/available/in...).
-    Found live (p03, 2026-12-05): the check dropped a whole sentence over this echo.
+    "for"/"your" (+ article), the next word is a plain noun-ish word (not is/available/in...), and
+    the REST of the sentence (item names removed) holds no other availability / fit / carry /
+    sizing assertion. Found live (p03, 2026-12-05): the check dropped a whole sentence over this
+    echo; the verifier's round showed a bare lead-in test lets "For an XL kurta, yes we have it"
+    through, hence the assertion screen.
     """
     if not user_text or not re.search(
         rf"(?<![\w-]){re.escape(size)}(?![\w-])", user_text, re.I
@@ -600,7 +646,13 @@ def _size_request_echo(sentence: str, start: int, end: int, size: str, user_text
     if not _SIZE_ECHO_LEAD.search(sentence[max(0, start - 20) : start]):
         return False
     nxt = _SIZE_ECHO_NEXT.match(sentence, end)
-    return nxt is not None and nxt.group("w").lower() not in _SIZE_ECHO_STOP
+    if nxt is None or nxt.group("w").lower() in _SIZE_ECHO_STOP:
+        return False
+    rest = list(sentence)
+    for lo, hi in [*name_spans, (start, end)]:  # an item's own name ("Plus Size ...") is no claim
+        for k in range(max(lo, 0), min(hi, len(rest))):
+            rest[k] = " "
+    return _SIZE_ASSERTION.search("".join(rest)) is None
 
 
 def _size_tokens(it: dict[str, Any]) -> set[str]:
@@ -750,7 +802,7 @@ def check(
                 if any(str(c.value) in t for t in tokens):
                     continue
                 if c.flavour == "" and _size_request_echo(
-                    sent, c.start - s0, c.end - s0, str(c.value), user_text
+                    sent, c.start - s0, c.end - s0, str(c.value), user_text, name_spans
                 ):
                     continue  # the reply repeats the shopper's own size request, no stock claim
                 if c.flavour == "free" and any("FREE" in t for t in tokens):

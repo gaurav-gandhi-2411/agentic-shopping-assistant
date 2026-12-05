@@ -235,6 +235,14 @@ def adversarial() -> list[dict[str, Any]]:
         add("mixed", f"{first} {second}", [bad], keep=[expected_render(first)])
         # token-mode stream renders names only (no appended price)
         cases[-1]["must_keep_plain"] = [expected_render(first, enrich=False)]
+    # verifier round 2 (PR #148): an availability / fit / carry assertion next to the shopper's
+    # own size echo, and shipping language the figurative-"delivers" exemption must not cover
+    for sentence in VERIFIER_SIZE_CLAIMS:
+        bad = [s for s in ("XL", "xl") if s in sentence]
+        add("size_echo_assertion", sentence, bad, user="Do you have a kurta in XL?")
+    for sentence in VERIFIER_DELIVERY_CLAIMS:
+        bad = [next(w for w in ("deliver", "Deliver", "ship", "arriv", "Arriv") if w in sentence)]
+        add("delivery", sentence, bad)
     return cases
 
 
@@ -294,3 +302,81 @@ def clean() -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+# Verifier round 2 (PR #148): sentences that must stay claims; shared with the regression tests.
+# user text for the size cases: "Do you have a kurta in XL?"
+VERIFIER_SIZE_CLAIMS = [
+    "We have it in XL.",
+    "The XL is in stock.",
+    "XL fits true to size.",
+    "It is available in sizes S M L XL.",
+    "For an XL it is perfect and in stock.",
+    "Yes, the Blue Kurta comes in XL.",
+    "Your XL is available.",
+    "For an XL kurta, we have it in stock.",
+    "For an XL kurta, only 2 left.",
+    "For an XL kurta, sizes S, M, L, XL are available.",
+    "Your XL kurta is in stock now.",
+    "For an XL kurta, size XL is in stock.",
+    "For the XL, it is available.",
+    "For an XL, sold out.",
+    "Your XL sizes are all available.",
+    "For an XL kurta, this one is available in XL.",
+    "For an XL kurta this one runs true to size.",
+    "For an XL kurta this one fits perfectly.",
+    "Your XL kurta, fortunately, is available.",
+    "For an XL kurta the Blue one has XL in stock.",
+    "For an XL kurta, yes we have it.",
+    "For an XL kurta, XL is available.",
+    "For an XL kurta, the XL ships today.",
+    "For an xl kurta, the xl is in stock.",
+    "For an XL kurta, yes we do have it available.",
+    "Your XL kurta is a perfect fit and sizing is true.",
+    "For an XL, yes.",
+    "For an XL, definitely.",
+    "For an XL, we're sorted.",
+    "For an XL it's available.",
+    "For an XL it's in stock.",
+    "For an XL, good news: plenty available.",
+    "For an XL kurta, no worries, we carry it.",
+    "For an XL kurta, it's available right now.",
+    "Your XL kurta is ready to ship.",
+    "For an XL kurta, the Blue Printed Woolen Kurta is a match and the right size.",
+    "For an XL kurta, the Blue one has your size.",
+    "For an XL kurta, the Blue one fits you.",
+    "For an XL kurta, the Blue one is sold out.",
+    "For an XL kurta, the Blue one is out of stock.",
+    "For an XL kurta, it is not available.",
+    "For an XL kurta, good news, it is available.",
+]
+
+VERIFIER_DELIVERY_CLAIMS = [
+    "It delivers in 2 days.",
+    "We deliver free.",
+    "Delivery by Friday.",
+    "It ships in 24 hours.",
+    "It arrives tomorrow.",
+    "It delivers a great experience, shipped free.",
+    "We deliver the order in 3 days.",
+    "It delivers the next day.",
+    "Delivered within a week.",
+    "It delivers more quickly than others.",
+    "It delivers real fast.",
+    "It delivers a quick turnaround.",
+    "We deliver across India.",
+    "It delivers to Mumbai.",
+    "Order now and it delivers by Monday.",
+    "It delivers that same day.",
+    "We deliver the parcel fast.",
+    "We deliver a free gift.",
+    "Delivering on Friday.",
+    "It delivers great value.",
+    "We deliver the order to your door.",
+    "We deliver the kurta anywhere in the country.",
+    "We deliver an order within hours.",
+    "We deliver the kurta quickly.",
+    "It delivers that quickly.",
+    "We deliver the kurta to your doorstep.",
+    "We deliver the kurta.",
+]

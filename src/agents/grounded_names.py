@@ -47,15 +47,56 @@ def _is_colour_tag(content: str, name: str) -> bool:
     )
 
 
-def _cap(name: str) -> str:
+# garment / product-type nouns: a capped name keeps the first one so it never loses "what it is"
+_GARMENTS = frozenset(
+    "kurta kurti kurtas kurtis anarkali lehenga saree sari dress dresses shirt shirts tshirt tee "
+    "top tops blouse trousers pants jeans shorts skirt jacket coat blazer sweater hoodie cardigan "
+    "sherwani dupatta stole scarf jutti juttis mojari sandals sneakers shoes heels flats loafers "
+    "boots bag clutch handbag watch belt gown jumpsuit palazzo salwar churidar leggings joggers "
+    "socks".split()
+)
+_TYPE_SUFFIX = frozenset("set suit choli pants".split())  # "Kurta Set", "Saree ... " pairs
+# a head that says nothing about WHAT the item is: "Pack of 3", "2 Pack", "Size M"
+_GENERIC_HEAD = re.compile(
+    r"(?i)^(?:(?:pack|set|combo|pair|lot|bundle)\s+of\s+\d+|\d+\s*-?\s*(?:pack|pcs|pieces|pairs?)|"
+    r"size\s+\w+|free\s+size)$"
+)
+
+
+def _cap(name: str, product_type: str = "") -> str:
+    """At most MAX_NAME_CHARS on a word boundary, always keeping a product-type noun."""
     if len(name) <= MAX_NAME_CHARS:
         return name
+    words = name.split()
+    idx = next((i for i, w in enumerate(words) if w.lower().strip(",.()") in _GARMENTS), None)
+    if idx is not None:
+        end = idx + 1 if idx + 1 < len(words) and words[idx + 1].lower() in _TYPE_SUFFIX else idx
+        kind = " ".join(words[idx : end + 1])
+        taken: list[str] = []
+        for w in words[:idx]:
+            if len(" ".join([*taken, w, kind])) > MAX_NAME_CHARS:
+                break
+            taken.append(w)
+        return " ".join([*taken, kind])
     cut = name[:MAX_NAME_CHARS]
     cut = cut[: cut.rfind(" ")] if " " in cut else cut
     parts = cut.split()
     while len(parts) > 1 and parts[-1].lower().strip(",") in _DANGLING_END:
         parts.pop()
-    return " ".join(parts).rstrip(" ,-:")
+    out = " ".join(parts).rstrip(" ,-:")
+    if product_type and product_type.lower() not in out.lower():
+        room = MAX_NAME_CHARS - len(product_type) - 1
+        out = (
+            f"{out[:room].rsplit(' ', 1)[0]} {product_type}"
+            if len(out) > room
+            else f"{out} {product_type}"
+        )
+    return out
+
+
+def _product_type(item: dict[str, Any]) -> str:
+    pt = str(item.get("product_type") or "").replace("_", " ").strip()
+    return pt if pt and pt.lower() != "nan" and "," not in pt and len(pt.split()) <= 3 else ""
 
 
 def name_parts(item: dict[str, Any]) -> tuple[str, str]:
@@ -64,8 +105,14 @@ def name_parts(item: dict[str, Any]) -> tuple[str, str]:
     if not raw:
         return "", ""
     tag = ""
-    head, sep, _store = raw.partition(_STORE_SEP)
-    base = head.strip() if sep and len(re.findall(r"[A-Za-z]", head)) >= 2 else raw
+    segs = [s.strip() for s in raw.split(_STORE_SEP)]
+    head = segs[0]
+    if len(segs) == 1 or len(re.findall(r"[A-Za-z]", head)) < 2:
+        base = raw  # no store suffix, or a head too short to be a name
+    elif _GENERIC_HEAD.match(head) and len(segs) >= 3:
+        base = f"{head} {segs[1]}"  # "Pack of 3 | Cotton Socks | Zudio": the 2nd segment says what
+    else:
+        base = head
     # the colour tag may sit before or after the store suffix: look at the original tail first
     m = _TRAIL_PAREN.search(raw)
     if m and _is_colour_tag(m.group(1), base):
@@ -74,7 +121,11 @@ def name_parts(item: dict[str, Any]) -> tuple[str, str]:
     if m2 and _is_colour_tag(m2.group(1), base[: m2.start()]):
         tag = tag or m2.group(1).strip()
         base = base[: m2.start()].strip()
-    return _cap(base) or raw, tag
+    pt = _product_type(item)
+    out = _cap(base, pt) or raw
+    if _GENERIC_HEAD.match(out) and pt:
+        out = f"{out} {pt}"  # "Pack of 3 | Zudio" alone would read "Pack of 3"
+    return out, tag
 
 
 def short_name(item: dict[str, Any]) -> str:
@@ -85,7 +136,9 @@ def short_name(item: dict[str, Any]) -> str:
 _WORD = re.compile(r"[A-Za-z0-9]+")
 _BLANK = re.compile(r"[\s\-‐-―]*")  # whitespace and hyphens/dashes between name words
 _HYPHEN = re.compile(r"[\-‐-―]")
-_MIN_FUZZY_WORDS = 3  # a 1-2 word overlap ("kurta set") is ordinary prose, not a retyped name
+_MIN_FUZZY_WORDS = (
+    2  # one shared word is ordinary prose; two in a row before a token is a retyped name
+)
 _FUNCTION_WORDS = frozenset("the a an and or of with in for to at on by from is are as".split())
 
 
@@ -102,12 +155,21 @@ def _norm_pattern(words: list[str]) -> str:
     return r"\W+".join(re.escape(w) for w in words)
 
 
-def strip_tail_repeat(text: str, name: str) -> str:
+def strip_tail_repeat(text: str, name: str, tag: str = "") -> str:
     """Remove a typed copy of ``name`` (or its first >= 2 words) that ends ``text``.
 
     "the plain Black Cotton Plain Kurta " + token for that item would print the name twice.
+    One-word names count too, with up to two typed colour-tag words in front and a typed
+    "(tag)" after: "Wine Dress " / "Dress (Wine) " before the token of an item named "Dress".
     """
     words = name.split()
+    if words:
+        tagw = tag.split()
+        lead = rf"(?:(?:{'|'.join(map(re.escape, tagw))})\W+){{0,2}}" if tagw else ""
+        paren = rf"(?:\s*\(\s*{_norm_pattern(tagw)}\s*\))?" if tagw else ""
+        m = re.search(rf"(?i)\b{lead}{_norm_pattern(words)}{paren}\W*$", text)
+        if m:
+            return text[: m.start()]
     for k in range(min(len(words), 8), 1, -1):
         m = re.search(rf"(?i)\b{_norm_pattern(words[:k])}\W*$", text)
         if m:
@@ -148,6 +210,8 @@ def strip_head_repeat(text: str, name: str, tag: str) -> str:
     if tag:
         patterns.append(rf"\(\s*{_norm_pattern(tag.split())}\s*\)")
     patterns += [_norm_pattern(words[:k]) for k in range(min(len(words), 8), 1, -1)]
+    if len(words) == 1:
+        patterns.append(_norm_pattern(words))  # "[item:9] kurta" for an item named "Kurta"
     if tag:
         patterns.append(_norm_pattern(tag.split()))
         tw = tag.split()
@@ -165,10 +229,24 @@ def strip_head_repeat(text: str, name: str, tag: str) -> str:
 _REPEAT = re.compile(r"(?i)\b((?:[\w'’-]+\s+){1,7}[\w'’-]+)\s+\1\b")
 
 
+_REPEAT_WORD = re.compile(r"(?i)\b([A-Za-z]{4,})\s+\1\b")
+_REPEAT_OK = frozenset(
+    "that they this very well many much more most even were been have than".split()
+)
+
+
+def _one_word(m: re.Match[str]) -> str:
+    return m.group(0) if m.group(1).lower() in _REPEAT_OK else m.group(1)
+
+
 def collapse_repeats(text: str) -> str:
-    """Collapse a run of two or more words that is immediately repeated ("Name Name" -> "Name")."""
+    """Collapse an immediately repeated run: "Name Name" -> "Name", "Kurta Kurta" -> "Kurta".
+
+    A single repeated word is collapsed only from four letters up and not for words that can
+    legitimately double ("that that").
+    """
     for _ in range(3):
-        new = _REPEAT.sub(r"\1", text)
+        new = _REPEAT_WORD.sub(_one_word, _REPEAT.sub(r"\1", text))
         if new == text:
             break
         text = new

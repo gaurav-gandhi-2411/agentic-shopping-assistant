@@ -87,6 +87,25 @@ def _record_price(item: dict[str, Any]) -> str | None:
     return f"₹{price:,.0f}"
 
 
+# a price the model typed itself right after the token ("(₹1,449)", "for Rs 999"): the checker
+# judges it; appending the catalogue price as well would print two
+_TYPED_PRICE = re.compile(r"\s*(?:\(\s*|(?:at|for|@|:|-|—|,)\s*)?(?:₹|Rs\.?|INR)\s*\d", re.I)
+
+
+def _types_another_items_name(
+    before: str, name: str, item_id: str, by_id: dict[str, dict[str, Any]]
+) -> bool:
+    """True when the words right before a token are the (>= 2 word) short name of ANOTHER item."""
+    for other_id, other in by_id.items():
+        other_name = short_name(other)
+        if other_id == item_id or other_name == name or len(other_name.split()) < 2:
+            continue
+        pattern = r"\W+".join(re.escape(w) for w in other_name.split())
+        if re.search(rf"(?i)\b{pattern}\W*$", before):
+            return True
+    return False
+
+
 def _render_sentence(
     sentence: str,
     by_id: dict[str, dict[str, Any]],
@@ -122,10 +141,14 @@ def _render_sentence(
             rendered = _record_name(item)
             if rendered and enrich:
                 name, tag = name_parts(item)
-                out = strip_tail_repeat(out, name)
+                out = strip_tail_repeat(out, name, tag)
+                if _types_another_items_name(out, name, m.group("id"), by_id):
+                    flags.append(f"name_mismatch:{m.group('id')}")
+                    bad = True  # "<name of X> [item:Y]" would print two names: fail closed
                 segs[i + 1] = strip_head_repeat(segs[i + 1], name, tag)
                 price = _record_price(item)
-                if price and m.group("id") not in priced:
+                typed_price = bool(_TYPED_PRICE.match(segs[i + 1]))  # "[item] (₹1,449)", "for ₹9"
+                if price and m.group("id") not in priced and not typed_price:
                     rendered = f"{name} ({price})"
                     priced.add(m.group("id"))  # one price per item per sentence
         elif kind == "price":
