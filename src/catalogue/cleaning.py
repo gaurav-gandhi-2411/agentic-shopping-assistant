@@ -21,8 +21,10 @@ Covers:
 
 from __future__ import annotations
 
+import os
 import re
 
+import numpy as np
 import pandas as pd
 
 from src.agents.intent_parser import _COLOUR_SORTED
@@ -205,6 +207,41 @@ def has_gender_text_conflict(prod_name: str | None, look_gender: str) -> bool:
     if look_gender == "women":
         return bool(_MEN_NAME_RE.search(name) or _LEADING_MEN_RE.search(name))
     return bool(_WOMEN_NAME_RE.search(name) or _LEADING_WOMEN_RE.search(name))
+
+
+# Plain-search use of the same rule (docs/gender-mix.md). Kill switch GENDER_TEXT_CONFLICT=0 is
+# read per call. Every pattern behind has_gender_text_conflict starts a word with one of these
+# stems ("men"/"women" cover men's/mens/for men/womens), so the full rule only runs on rows that
+# have one; the prefilter is checked against the full scan in tests and in reports/gender-mix.
+GENDER_TEXT_CONFLICT_ENV = "GENDER_TEXT_CONFLICT"
+_GENDER_WORD_HINT_RE = re.compile(r"\b(?:wo)?men|\bboy|\bgirl|\blad(?:y|ies)", re.IGNORECASE)
+
+
+def gender_text_conflict_enabled() -> bool:
+    """Kill switch for the plain-search name-conflict exclusion: ``GENDER_TEXT_CONFLICT=0``."""
+    return os.environ.get(GENDER_TEXT_CONFLICT_ENV, "1").strip().lower() not in {
+        "0",
+        "false",
+        "off",
+        "no",
+    }
+
+
+def gender_text_conflict_mask(names: pd.Series, look_gender: str) -> np.ndarray:
+    """Boolean array aligned with `names`: True where `has_gender_text_conflict(name, gender)`.
+
+    Same result as calling it on every row; the cheap substring pre-pass only skips rows that
+    cannot match (asserted in tests/test_gender_text_conflict_search.py).
+    """
+    texts = names.fillna("").astype(str)
+    out: np.ndarray = np.zeros(len(texts), dtype=bool)
+    if look_gender not in ("men", "women"):
+        return out
+    candidates = np.flatnonzero(texts.str.contains(_GENDER_WORD_HINT_RE, regex=True).to_numpy())
+    values = texts.to_numpy()
+    for i in candidates:
+        out[i] = has_gender_text_conflict(values[i], look_gender)
+    return out
 
 
 # ---------------------------------------------------------------------------

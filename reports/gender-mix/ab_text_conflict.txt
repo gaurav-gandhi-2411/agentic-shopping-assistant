@@ -1,0 +1,23 @@
+rows 112425 queries 100
+n queries = 100; queries whose top-5 changed: 7
+base      nDCG@5(unlabelled=0) 0.7696  P@5 0.8344  unlabelled 0
+conflict  nDCG@5(unlabelled=0) 0.7682  P@5 0.8341  unlabelled 1
+conflict nDCG@5  paired diff -0.0013 CI95 [-0.0039, +0.0000] n=100
+conflict P@5     paired diff -0.0004 CI95 [-0.0066, +0.0055] n=100
+
+changed queries (base top-5 -> conflict top-5, new items only):
+- gold_003 'a-line kurta for women' (women)
+    - libas      label=1 Plus Size Pink Yoke Design Silk Blend A-Line Kurta
+    + libas      label=1 Off White Geometric Printed Cotton Blend A-Line Kurta
+- gold_004 'straight fit kurta for women' (women)
+    - libas      label=1 White Printed Cotton Straight Kurta
+    + libas      label=1 Pink Embellished Silk Blend Straight Kurta
+- gold_018 'bright yellow kurta for haldi' (women)
+- occ_adv_003 'office wear for women' (women)
+- multi_008 'wine anarkali kurta for reception under 8000' (women)
+    - libas      label=0 Burgundy Printed Cotton Straight Kurta
+    + libas      label=None Burgundy Printed Silk Blend Straight Kurta
+- occ_office_001 'office wear for women' (women)
+- occ_anniversary_001 'anniversary party outfit for women' (women)
+    - virgio     label=1 Joelle|Viscose Draped Bodice Midi Dress
+    + globalrepublic label=0 Floral Printed Black Loose Fit Party Blouson Top

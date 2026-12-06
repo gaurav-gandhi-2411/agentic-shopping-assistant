@@ -3165,6 +3165,7 @@ def build_graph(
                 price_max=_pp_cap,
                 interleave_genders=_pp_gender is None,
                 mix_window=ASK_N,
+                min_per_gender=_pp.MIX_MIN_PER_GENDER if _pp.gender_mix_enabled() else 0,
             )
             items_out = _result_gates(_pp_selected)
             _pp_dropped = {it["article_id"] for it in _pp_selected} - {

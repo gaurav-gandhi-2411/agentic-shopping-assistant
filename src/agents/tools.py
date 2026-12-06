@@ -50,7 +50,15 @@ def search_catalogue(
         from src.agents.intent_parser import colour_filter_values
 
         filters = {**filters, "colour_group_name": colour_filter_values(filters["colour_group_name"])}
-    items = retriever.search(query, top_k=top_k, filters=filters or None)
+    # exclude_gender_conflict: plain search drops rows whose title states the opposite gender of
+    # the query's gender (outfit mode calls retriever.search directly and has its own check).
+    # Only the real retriever takes the flag; the many test fakes keep the 3-argument signature.
+    if isinstance(retriever, HybridRetriever):
+        items = retriever.search(
+            query, top_k=top_k, filters=filters or None, exclude_gender_conflict=True
+        )
+    else:
+        items = retriever.search(query, top_k=top_k, filters=filters or None)
     return {"items": items, "query": query, "n_results": len(items)}
 
 
