@@ -1,0 +1,6 @@
+36-query set: both-gender queries n=22
+before(GENDER_MIX=0)   >=2 of each: 14/22  mean minority(all 36) 0.83
+floor 0.20             >=2 of each: 19/22  mean minority(all 36) 1.11
+floor 0.25             >=2 of each: 18/22  mean minority(all 36) 1.08
+floor 0.30             >=2 of each: 18/22  mean minority(all 36) 1.06
+pools with both genders among the 30 extras (refine): 16

@@ -37,7 +37,7 @@ searches. Fixing the helper would also change outfit mode, so it is left to a se
 **What.** `select_results` already alternated women's and men's cards when the query states no
 gender, but only among the reranker's 8 picks (`mix_window`). Rule 4b: a gender with fewer than 2
 cards among the picks is topped up from deeper in the ranked list, best-ranked first, using only
-cards that score at least 0.30 x the best RRF score in the list. Each gender keeps its own rank
+cards that score at least 0.20 x the best RRF score in the list. Each gender keeps its own rank
 order, the existing alternation then interleaves them, unisex/unknown cards never count toward a
 gender and are never pulled, and a gender with no card above the floor is not padded. Applied only
 when the query fixed no gender (`interleave_genders`); outfit mode never calls `select_results`.
@@ -62,12 +62,27 @@ almost none, so the alternation had nothing to alternate.
   rank: at raw rank they sat behind every unisex card in the window and the alternation starved the
   other gender (found on "formal shirt for work": M U U U W instead of M W M U M).
 
-**Floor.** 0.30 is a conservative choice, not a fitted optimum. Sensitivity over the 36 queries
-(`measure_before_after.txt`): 0.20 gives one more both-gender query with 2+ of each (19/22 vs 18/22,
-and puts a second woman into "Haldi kurta set"); 0.50 and above stop pulling most of the cards.
-At 0.30 "Haldi kurta set" still shows 4 men and 1 woman: the pool's other women's kurta sets are
-black (removed by the existing haldi colour gate) or score below the floor. The knob is
-`MIX_FLOOR_RATIO` in `src/agents/search_postprocess.py`.
+**Floor.** 0.20 (architect rule, measured 2026-12-06; was 0.30). The first draft's sweep
+(`measure_before_after.txt`) had 0.50 and above stop pulling most of the cards. Re-measured on the
+22 both-gender queries of the 36 (`reports/gender-mix/floor/sweep.txt`, ENCODER_BACKEND=torch,
+LLM stubbed so the reranker falls back to retrieval order):
+
+| floor | queries with >=2 of each gender | mean minority-gender cards (36 queries) |
+|---|---|---|
+| GENDER_MIX=0 | 14/22 | 0.83 |
+| 0.30 | 18/22 | 1.06 |
+| 0.25 | 18/22 | 1.08 |
+| 0.20 | 19/22 | 1.11 |
+
+nDCG@5 / P@5 on the 100 strict-gold queries are identical for 0.20, 0.30 and GENDER_MIX=0
+(0.7682 / 0.8341; paired diff +0.0000, CI95 [0.0000, 0.0000]): every strict-gold query states a
+gender, so Part B cannot change them and that guard is uninformative for the floor. Relevance was
+therefore hand-checked on 66 gender-free queries (the 36 + 30 more): 0.20 and 0.30 differ on 3
+queries, one card each. The 0.20 cards: a women's mustard kurta set on "Haldi kurta set" and a
+women's sleeveless cotton shirt on "casual shirt under Rs 1,000" (both on-topic), and a men's
+printed formal shirt on "analog watch" (clearly irrelevant; 0.30 shows a watch bracelet there).
+So 0.20 adds 1 irrelevant pulled card over 66 queries. The knob is `MIX_FLOOR_RATIO` in
+`src/agents/search_postprocess.py`.
 
 **Kill switch.** `GENDER_MIX=0` (also `false`/`off`/`no`), read on every search.
 
@@ -78,10 +93,11 @@ black (removed by the existing haldi colour gate) or score below the floor. The 
   gendered search even when no row is excluded (e.g. `women accessories`: 3 non-conflicting cards
   leave the top 50 and 3 enter; `kurta for women` top 5 changes one card). The swaps are lateral:
   the 100-query A/B shows nDCG@5 -0.0013 (CI95 -0.0039..0.0000).
-- **Part B's relative floor** (0.30 x best RRF) admits unrelated cards on junk queries (empty,
+- **Part B's relative floor** (0.20 x best RRF) admits unrelated cards on junk queries (empty,
   non-Latin or injection-style strings). They already returned garbage before this change.
 - **Sukkhi dual-marketed earrings**: 1 listing mainly for women ("... for Women & Girls |Jewellery
-  for Men & Boys") is hidden from women's search (1 false exclusion of 112 rows).
+  for Men & Boys") is hidden from women's search (1 false exclusion of 112 rows). Left as is (architect decision
+  2026-12-06).
 - Within-gender order can invert only when scores are None or non-monotone (18 of 20,000 fuzzed
   lists with 5% None scores; 0 with monotone scores).
 

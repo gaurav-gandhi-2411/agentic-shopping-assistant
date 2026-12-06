@@ -1,0 +1,30 @@
+Loading retrieval indices from C:\Users\gaura\ml-projects\agentic-shopping-assistant\data\processed\unified...
+n queries = 100 (all state a gender; part B cannot change them by construction)
+master_nomix  nDCG@5 0.7682  P@5 0.8341
+floor030      nDCG@5 0.7682  P@5 0.8341
+floor020      nDCG@5 0.7682  P@5 0.8341
+floor030 nDCG@5  diff vs master(GENDER_MIX=0) +0.0000 CI95 [+0.0000, +0.0000] n=100
+floor030 P@5     diff vs master(GENDER_MIX=0) +0.0000 CI95 [+0.0000, +0.0000] n=100
+floor020 nDCG@5  diff vs master(GENDER_MIX=0) +0.0000 CI95 [+0.0000, +0.0000] n=100
+floor020 P@5     diff vs master(GENDER_MIX=0) +0.0000 CI95 [+0.0000, +0.0000] n=100
+per-query counts identical 0.20 vs 0.30: True
+per-query counts identical mix vs master: True
+36-query set: both-gender queries n=22
+before(GENDER_MIX=0)   >=2 of each: 14/22  mean minority(all 36) 0.83
+floor 0.20             >=2 of each: 19/22  mean minority(all 36) 1.11
+floor 0.25             >=2 of each: 18/22  mean minority(all 36) 1.08
+floor 0.30             >=2 of each: 18/22  mean minority(all 36) 1.06
+pools with both genders among the 30 extras (refine): 16
+queries total 66 differing 0.20 vs 0.30: 3
+
+### 'Haldi kurta set' 0.30=MWMMM 0.20=MWMWM
+   only@0.30: men kalpraag Chaitanya Haldi Kurta Set
+   only@0.20: women globalrepublic Mustard Knit Regular Fit Kurta Set
+
+### 'casual shirt under ₹1,000' 0.30=MMMMM 0.20=MWMMM
+   only@0.30: men jadeblue Black Printed Slim Fit Semi Casual Shirt | Greenfibre
+   only@0.20: women virgio Saanvi|100% Cotton Sleeveless Button-Down Shirt
+
+### 'analog watch' 0.30=WWWWW 0.20=WMWWW
+   only@0.30: women daivik Heritage Golden Beads Watch Bracelet
+   only@0.20: men jadeblue Dark Rust & Blue Printed Slim Fit Formal Shirt | JadeBlue
