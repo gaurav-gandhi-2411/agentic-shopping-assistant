@@ -210,10 +210,11 @@ def has_gender_text_conflict(prod_name: str | None, look_gender: str) -> bool:
 
 
 # Plain-search use of the same rule (docs/gender-mix.md). Kill switch GENDER_TEXT_CONFLICT=0 is
-# read per call. Every pattern behind has_gender_text_conflict needs one of these substrings
-# ("men" covers men's/mens/women's/womens), so the regex pass only runs on the rows that have one.
+# read per call. Every pattern behind has_gender_text_conflict starts a word with one of these
+# stems ("men"/"women" cover men's/mens/for men/womens), so the full rule only runs on rows that
+# have one; the prefilter is checked against the full scan in tests and in reports/gender-mix.
 GENDER_TEXT_CONFLICT_ENV = "GENDER_TEXT_CONFLICT"
-_GENDER_WORD_HINT_RE = re.compile(r"men|boy|girl|lad", re.IGNORECASE)
+_GENDER_WORD_HINT_RE = re.compile(r"\b(?:wo)?men|\bboy|\bgirl|\blad(?:y|ies)", re.IGNORECASE)
 
 
 def gender_text_conflict_enabled() -> bool:
