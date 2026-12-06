@@ -72,14 +72,14 @@ class TestSelectResults:
         assert rep["gender_mix_pulled"] == 1  # a07 was already in the window
 
     def test_women_below_the_relevance_floor_are_not_pulled(self) -> None:
-        scores = [1.0] * 10 + [0.29, 0.29, 0.29]  # floor = 0.30 x best = 0.30
+        scores = [1.0] * 10 + [0.19, 0.19, 0.19]  # floor = 0.20 x best = 0.20
         ranked = _ranked("MMMMMMMMMMWWW", scores)
         after, rep = _select(ranked, min_per_gender=2)
         assert _genders(after) == "MMMMM" and rep["gender_mix_pulled"] == 0
         assert [i["article_id"] for i in after] == [i["article_id"] for i in ranked[:5]]
 
     def test_only_the_cards_above_the_floor_are_pulled(self) -> None:
-        scores = [1.0] * 10 + [0.5, 0.29, 0.29]
+        scores = [1.0] * 10 + [0.5, 0.19, 0.19]
         after, rep = _select(_ranked("MMMMMMMMMMWWW", scores), min_per_gender=2)
         assert _genders(after).count("W") == 1 and rep["gender_mix_pulled"] == 1
 

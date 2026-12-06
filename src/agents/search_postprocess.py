@@ -54,9 +54,10 @@ MAX_PER_STORE = 3  # architect decision 2026-11-26 (first draft: 2); kill switch
 GENDER_MIX_ENV = "GENDER_MIX"
 MIX_MIN_PER_GENDER = 2  # of the 5 shown: a 3/2 split at worst when both genders qualify
 # A topped-up card must score >= this share of the best card's RRF score (retrieval's own scale).
-# 0.30 admits the women's kurta sets at r=0.32-0.34 on "Haldi kurta set" and nothing near the
-# noise tail (r<=0.25 there); see docs/gender-mix.md for the pools it was read off.
-MIX_FLOOR_RATIO = 0.30
+# 0.20 (was 0.30; architect rule 2026-12-06, reports/gender-mix/floor/) tops up 19 of 22 both-gender
+# queries to 2+ of each gender vs 18 at 0.30; it admits the women's kurta sets on "Haldi kurta set" and
+# nothing near the noise tail; see docs/gender-mix.md for the pools it was read off.
+MIX_FLOOR_RATIO = 0.20
 MIN_SUBSET_WORDS = 3  # shorter title must carry >= 3 words before containment counts as a copy
 GENDERS = ("women", "men")
 # Copy sent when a shopper taps the Women / Men refine control (the query is re-run with the
