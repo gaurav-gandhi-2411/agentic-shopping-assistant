@@ -71,6 +71,20 @@ black (removed by the existing haldi colour gate) or score below the floor. The 
 
 **Kill switch.** `GENDER_MIX=0` (also `false`/`off`/`no`), read on every search.
 
+## Known side effects (independent verifier, 2026-12-06, head 29a0e96)
+
+- **Part A also shifts the candidate pool.** The mask is pushed into the dense and BM25 fetches,
+  so rows that were only there because conflict rows occupied the window can swap in or out of a
+  gendered search even when no row is excluded (e.g. `women accessories`: 3 non-conflicting cards
+  leave the top 50 and 3 enter; `kurta for women` top 5 changes one card). The swaps are lateral:
+  the 100-query A/B shows nDCG@5 -0.0013 (CI95 -0.0039..0.0000).
+- **Part B's relative floor** (0.30 x best RRF) admits unrelated cards on junk queries (empty,
+  non-Latin or injection-style strings). They already returned garbage before this change.
+- **Sukkhi dual-marketed earrings**: 1 listing mainly for women ("... for Women & Girls |Jewellery
+  for Men & Boys") is hidden from women's search (1 false exclusion of 112 rows).
+- Within-gender order can invert only when scores are None or non-monotone (18 of 20,000 fuzzed
+  lists with 5% None scores; 0 with monotone scores).
+
 ## Rollback
 
 Set `GENDER_TEXT_CONFLICT=0` and/or `GENDER_MIX=0` on the Cloud Run service (env change, no
