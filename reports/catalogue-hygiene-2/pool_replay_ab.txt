@@ -1,0 +1,8 @@
+index corrections: gender 380 retype 3616
+n queries with defined nDCG@5: 53
+base mean nDCG@5: 0.8341
+kids    mean 0.8341 paired diff +0.0000 CI95 [+0.0000, +0.0000] n=53 queries_with_changed_top5=0
+veto    mean 0.8341 paired diff +0.0000 CI95 [+0.0000, +0.0000] n=53 queries_with_changed_top5=0
+gender  mean 0.8341 paired diff +0.0000 CI95 [+0.0000, +0.0000] n=53 queries_with_changed_top5=0
+retype  mean 0.8341 paired diff +0.0000 CI95 [+0.0000, +0.0000] n=53 queries_with_changed_top5=0
+all     mean 0.8341 paired diff +0.0000 CI95 [+0.0000, +0.0000] n=53 queries_with_changed_top5=0

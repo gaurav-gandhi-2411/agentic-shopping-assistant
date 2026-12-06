@@ -4,6 +4,7 @@ import json
 import logging
 import math
 import re
+import time
 
 import faiss
 import numpy as np
@@ -11,9 +12,16 @@ import pandas as pd
 
 from src.catalogue.cleaning import is_fabric_bolt_text, is_kids_item
 from src.catalogue.fashion_allowlist import fashion_verdicts
-from src.catalogue.hygiene import non_fashion_filter_enabled
+from src.catalogue.hygiene import non_fashion_filter_enabled, retype_dupatta, retype_enabled
 from src.config.store_registry import include_non_public, public_stores
 from src.config.stores import get_inactive_stores
+from src.refresh.gender_hygiene import (
+    CORRECTED as GENDER_CORRECTED,
+)
+from src.refresh.gender_hygiene import (
+    gender_fix_enabled,
+    resolve_gender_frame,
+)
 
 from .dense_search import DenseRetriever
 from .sparse_search import SparseRetriever
@@ -445,6 +453,17 @@ class HybridRetriever:
                 )
             )
 
+        # Index-load hygiene (no rebuild needed): dupatta-typed full suits re-typed to their garment
+        # type (HYGIENE_RETYPE) and gender labels corrected by the R3 builder's leading-word rule
+        # (HYGIENE_GENDER_FIX). Both are computed once here over distinct tuples; the kill switches
+        # are read per search() and swap the original/corrected columns in (`_sync_hygiene`).
+        # Runs AFTER the allowlist scan above so the allowlist census is unchanged by it.
+        self._orig_cols: dict[str, list] = {}
+        self._fixed_cols: dict[str, list] = {}
+        self._hygiene_on: dict[str, bool] = {"retype": False, "gender": False}
+        self._init_hygiene_corrections()
+        self._sync_hygiene(retype_enabled(), gender_fix_enabled())
+
         # article_id -> position-in-FAISS-index lookup, precomputed once (mirrors
         # SparseRetriever's own _id_to_pos pattern) so the gender/colour/price
         # pushdown mask (see search()) can be translated into a faiss.IDSelectorArray
@@ -452,6 +471,100 @@ class HybridRetriever:
         self._dense_id_to_pos: dict[str, int] = {
             str(aid): i for i, aid in enumerate(self.dense.article_ids)
         }
+
+    def _init_hygiene_corrections(self) -> None:
+        """Compute the corrected ``product_type_name`` / ``gender`` columns once and log counts."""
+        df = self.catalogue_df
+        stores = (
+            df["store"].fillna("").astype(str).tolist() if "store" in df.columns else [""] * len(df)
+        )
+        if "product_type_name" in df.columns and "prod_name" in df.columns:
+            t0 = time.perf_counter()
+            orig = df["product_type_name"].tolist()
+            fixed = list(orig)
+            titles = df["prod_name"].tolist()
+            per_store: dict[str, int] = {}
+            seen: dict[tuple[str, str], str | None] = {}
+            for i, pt in enumerate(orig):
+                if not isinstance(pt, str) or pt.strip().lower() != "dupatta":
+                    continue
+                key = (pt, "" if titles[i] is None else str(titles[i]))
+                if key not in seen:
+                    seen[key] = retype_dupatta(*key)
+                new = seen[key]
+                if new is not None:
+                    fixed[i] = new
+                    per_store[stores[i]] = per_store.get(stores[i], 0) + 1
+            self._orig_cols["product_type_name"] = orig
+            self._fixed_cols["product_type_name"] = fixed
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "hygiene_retype_scan",
+                        "rows": len(orig),
+                        "retyped": sum(per_store.values()),
+                        "retyped_by_store": dict(sorted(per_store.items())),
+                        "ms": round((time.perf_counter() - t0) * 1000, 1),
+                    }
+                )
+            )
+        if "gender" in df.columns and "prod_name" in df.columns:
+            t0 = time.perf_counter()
+            decisions = resolve_gender_frame(df)
+            orig_g = df["gender"].tolist()
+            fixed_g = list(orig_g)
+            by_dir: dict[str, int] = {}
+            by_store: dict[str, int] = {}
+            for i, d in enumerate(decisions):
+                if d.outcome == GENDER_CORRECTED:
+                    fixed_g[i] = d.after
+                    k = f"{d.before}->{d.after}"
+                    by_dir[k] = by_dir.get(k, 0) + 1
+                    by_store.setdefault(stores[i], 0)
+                    by_store[stores[i]] += 1
+            self._orig_cols["gender"] = orig_g
+            self._fixed_cols["gender"] = fixed_g
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "hygiene_gender_scan",
+                        "rows": len(orig_g),
+                        "changed": sum(by_dir.values()),
+                        "changed_by_store": dict(sorted(by_store.items())),
+                        "changed_by_direction": dict(sorted(by_dir.items())),
+                        "ms": round((time.perf_counter() - t0) * 1000, 1),
+                    }
+                )
+            )
+
+    def _sync_hygiene(self, retype: bool, gender: bool) -> None:
+        """Swap corrected/original columns in when a kill switch's state differs from the loaded one.
+
+        A no-op on every search() unless an env switch was flipped since the last call, so the
+        per-request cost is two dict lookups. ``facets["product_type_name"]`` (what result cards
+        and facet filters read) is kept in step with the column.
+        """
+        for name, col, want in (
+            ("retype", "product_type_name", retype),
+            ("gender", "gender", gender),
+        ):
+            if col not in self._orig_cols or self._hygiene_on[name] == want:
+                continue
+            values = self._fixed_cols[col] if want else self._orig_cols[col]
+            self.catalogue_df[col] = pd.Series(
+                values, index=self.catalogue_df.index, dtype=self.catalogue_df[col].dtype
+            )
+            if col == "product_type_name" and "facets" in self.catalogue_df.columns:
+                orig, fixed = self._orig_cols[col], self._fixed_cols[col]
+                facets = self.catalogue_df["facets"].tolist()
+                for i, (o, f) in enumerate(zip(orig, fixed, strict=True)):
+                    if o != f and isinstance(facets[i], dict):
+                        # a copy, never an in-place edit: the dict is shared with the caller's frame
+                        facets[i] = {**facets[i], "product_type_name": f if want else o}
+                self.catalogue_df["facets"] = pd.Series(
+                    facets, index=self.catalogue_df.index, dtype=object
+                )
+            self._hygiene_on[name] = want
 
     def search(
         self,
@@ -461,6 +574,7 @@ class HybridRetriever:
     ) -> list[dict]:
         if top_k is None:
             top_k = self.config["retrieval"]["final_k"]
+        self._sync_hygiene(retype_enabled(), gender_fix_enabled())
         fetch_k = self.config["retrieval"]["top_k"]
         rrf_k = self.config["retrieval"]["rrf_k"]
 

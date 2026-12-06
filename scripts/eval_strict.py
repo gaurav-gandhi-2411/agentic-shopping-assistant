@@ -349,6 +349,9 @@ def main() -> None:
     parser.add_argument("--json-out", default=None,
                         help="Write a {precision_at_5, n_scored, n_unlabeled} summary here "
                              "(consumed by scripts/eval_gate.py)")
+    parser.add_argument("--list-unlabeled", action="store_true",
+                        help="print every unlabeled top-k item (query id, article id, store, "
+                             "title, price, gender, product type); non-gating, output only")
     parser.add_argument("--cross-encoder", action="store_true",
                         help="pipeline mode only: rerank the post-gate candidate pool with "
                              f"--cross-encoder-model (default {_CROSS_ENCODER_MODEL}), "
@@ -392,6 +395,7 @@ def main() -> None:
     mrr_scores: list[float] = []
     mrr_by_category: dict[str, list[float]] = defaultdict(list)
     mrr_excluded = 0
+    unlabeled_rows: list[tuple[str, str, int, dict]] = []
 
     for q in queries:
         if args.mode == "pipeline":
@@ -410,6 +414,7 @@ def main() -> None:
             key = (q["id"], str(it.get("article_id")))
             label = labels.get(key)
             if label is None:
+                unlabeled_rows.append((q["id"], q["query"], rank, it))
                 unl += 1
                 any_unlabeled_in_top = True
                 continue
@@ -458,6 +463,15 @@ def main() -> None:
     if n_unlabeled:
         print("  ** UNLABELED ITEMS PRESENT — retrieval changed since labeling. **")
         print("  ** Numbers below cover labeled items only; re-audit before comparing. **")
+    if args.list_unlabeled:
+        print(f"UNLABELED ITEMS ({len(unlabeled_rows)}): query_id | query | rank | article_id | "
+              "store | title | price_inr | gender | product_type")
+        for qid, qtext, rank, it in unlabeled_rows:
+            print(
+                f"  UNLABELED {qid} | {qtext!r} | #{rank} | {it.get('article_id')} | "
+                f"{it.get('store')} | {it.get('prod_name') or it.get('display_name')} | "
+                f"{it.get('price_inr')} | {it.get('gender')} | {it.get('product_type')}"
+            )
     p5 = n_relevant / n_scored if n_scored else 0.0
     print(f"\nstrict precision@{args.top_k} (overall): {p5:.3f}  ({n_relevant}/{n_scored})")
 

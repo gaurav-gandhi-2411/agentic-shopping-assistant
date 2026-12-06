@@ -160,6 +160,34 @@ class TestIsKidsItemPromoted:
     def test_junior_marker_detected(self) -> None:
         assert is_kids_item("M&H Juniors Girls Blue Straight Knee Length Denim Skirts") is True
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "NUTRO C-N Navy Child Running Shoes",
+            "SAGE CH-N Beige Child Walking Shoes",
+            "GC-22178C-N Navy Child Sandals",
+            "BLUTO JR Grey Child Running Shoes",
+            "Children's Day Special Kurta",
+        ],
+    )
+    def test_child_marker_detected(self, name: str) -> None:
+        assert is_kids_item(name) is True
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "PATRORNA Women Baby Pink Solid Maxi-Length Tulip Skirts",
+            "DressBerry Blue Vertical Striped Baby Tee",
+            "Imani|100% Cotton Lace Neck Baby Doll Top",
+            "Maroon Checked Slim Fit Formal Shirt | JadeBlue Youth",
+            "Little Heart Sterling Silver Stud Earrings",
+            "Teens Interchangeable Alphabet Pendant",
+            "Childlike Print Women Kurta",
+        ],
+    )
+    def test_adult_names_with_nearby_words_not_flagged(self, name: str) -> None:
+        assert is_kids_item(name) is False
+
     def test_adult_item_not_flagged(self) -> None:
         assert is_kids_item("Women Black Solid A-Line Dress") is False
 
