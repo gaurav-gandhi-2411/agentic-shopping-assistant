@@ -58,6 +58,13 @@ class TestSelectResults:
         assert men == ["a00", "a01", "a02"]
         assert women == ["a10", "a11"]  # the two best-ranked women, not a12
 
+    def test_unisex_cards_ahead_of_the_pulled_cards_do_not_starve_the_other_gender(self) -> None:
+        # Raw rank puts the pulled women behind every unisex card in the window; the alternation
+        # used to wait on them while the unisex cards were taken, leaving one man and no turn.
+        after, rep = _select(_ranked("MMUUUUUUWWW"), min_per_gender=2)
+        assert _genders(after) == "MWMWU"
+        assert rep["gender_mix_pulled"] == 2
+
     def test_a_gender_with_one_card_in_the_window_is_topped_up_to_two(self) -> None:
         ranked = _ranked("MMMMMMMWMMWWW")
         after, rep = _select(ranked, min_per_gender=2)

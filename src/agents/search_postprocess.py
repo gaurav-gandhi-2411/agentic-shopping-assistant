@@ -188,25 +188,36 @@ def gender_mix_enabled() -> bool:
 
 def _mix_extras(
     ranked: Sequence[dict], window: int, min_per_gender: int, floor_ratio: float
-) -> dict[str, list[tuple[int, dict]]]:
+) -> dict[str, list[tuple[float, dict]]]:
     """Per gender, the cards behind the window (rank order kept) that may top it up, or [] when
     the window already holds `min_per_gender` of that gender. Cards at or above the relevance
-    floor only; with no numeric score anywhere there is no floor to apply."""
+    floor only; with no numeric score anywhere there is no floor to apply.
+
+    Each card comes with a sort key for the alternation: the position just after the other
+    gender's card of the same ordinal ("my 2nd woman sits after the 2nd man"), never before this
+    gender's own earlier cards. Their raw rank is behind the whole window, so unisex cards would
+    otherwise all be taken first and the other gender starved while the alternation waited."""
     scores = [
         float(s) for it in ranked if isinstance(s := it.get("score"), (int, float)) and s == s
     ]
     floor = floor_ratio * max(scores) if scores else None
-    out: dict[str, list[tuple[int, dict]]] = {g: [] for g in GENDERS}
+    out: dict[str, list[tuple[float, dict]]] = {g: [] for g in GENDERS}
     for g in GENDERS:
-        if sum(gender_of(it) == g for it in ranked[:window]) >= min_per_gender:
+        own = [i for i, it in enumerate(ranked[:window]) if gender_of(it) == g]
+        if len(own) >= min_per_gender:
             continue
-        out[g] = [
-            (idx, it)
-            for idx, it in enumerate(ranked)
-            if idx >= window
-            and gender_of(it) == g
-            and (floor is None or float(it.get("score") or 0.0) >= floor)
-        ]
+        other = [i for i, it in enumerate(ranked[:window]) if gender_of(it) not in (g, "other")]
+        key = float(own[-1]) if own else -1.0
+        for j, (idx, it) in enumerate(
+            (i, c)
+            for i, c in enumerate(ranked)
+            if i >= window
+            and gender_of(c) == g
+            and (floor is None or float(c.get("score") or 0.0) >= floor)
+        ):
+            slot = len(own) + j
+            key = max(other[slot] + 0.5 if slot < len(other) else float(window + idx), key + 1e-6)
+            out[g].append((key, it))
     return out
 
 
@@ -272,21 +283,21 @@ def select_results(
     window = len(ranked) if mix_window is None else mix_window
     # Rule 4b (GENDER_MIX): cards behind the window that may top a thin gender up to
     # `min_per_gender`; empty (rule off) unless asked for.
-    extras = (
+    extras: dict[str, list[tuple[float, dict]]] = (
         _mix_extras(ranked, window, min_per_gender, mix_floor_ratio)
         if interleave_genders and min_per_gender > 0
         else {g: [] for g in GENDERS}
     )
-    mix_consumed: set[int] = set()  # ranked indices an extra was drawn from (taken or rejected)
+    mix_consumed: set[int] = set()  # id() of every card drawn from `extras` (taken or rejected)
     mix_pulled = 0
     present = {gender_of(it) for it in ranked[:window]} | {g for g in GENDERS if extras[g]}
     if interleave_genders and len(present & set(GENDERS)) == 2:
         interleaved = True
-        queues: dict[str, list[tuple[int, dict]]] = {"women": [], "men": [], "other": []}
+        queues: dict[str, list[tuple[float, dict]]] = {"women": [], "men": [], "other": []}
         for idx, it in enumerate(ranked[:window]):
             queues[gender_of(it)].append((idx, it))
 
-        def head(kind: str) -> tuple[int, dict] | None:
+        def head(kind: str) -> tuple[float, dict] | None:
             q = queues[kind]
             while True:
                 if (
@@ -296,7 +307,7 @@ def select_results(
                     and sum(gender_of(c) == kind for c in chosen) < min_per_gender
                 ):
                     q.append(extras[kind].pop(0))  # later rank than everything in the window
-                    mix_consumed.add(q[0][0])
+                    mix_consumed.add(id(q[0][1]))
                 if not q:
                     return None
                 why = reject_reason(q[0][1])
@@ -323,14 +334,14 @@ def select_results(
                 kind, pick = min(avail, key=lambda kh: kh[1][0])
             queues[kind].pop(0)
             take(pick[1])
-            mix_pulled += pick[0] in mix_consumed
+            mix_pulled += id(pick[1]) in mix_consumed
             if kind in GENDERS:
                 turn = "men" if kind == "women" else "women"
-        for idx, it in enumerate(ranked[window:], start=window):
+        for it in ranked[window:]:
             # window spent: fill remaining slots in plain ranked order
             if len(chosen) >= top_k:
                 break
-            if idx in mix_consumed:
+            if id(it) in mix_consumed:
                 continue  # already shown, or already counted as removed, by the mix above
             why = reject_reason(it)
             if why is None:
