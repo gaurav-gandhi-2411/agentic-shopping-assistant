@@ -1,0 +1,12 @@
+== 1. fast mask == full rule on every row ==
+women  rows 112425 flagged full 8850 fast 8850 identical True
+men    rows 112425 flagged full 2371 fast 2371 identical True
+
+== 2. index-load cost of the mask build ==
+both genders, 112425 rows: median 600 ms (min 589, max 698, 5 runs)
+
+== 3. retriever.search, interleaved arms ==
+kurta for women        off mean  253.1 p50  249.5 p95  269.6 | on mean  258.6 p50  258.9 p95  273.4 | mean delta +5.5 ms (n=30 pairs)
+men's shirt            off mean  220.9 p50  222.1 p95  242.4 | on mean  228.4 p50  226.7 p95  271.3 | mean delta +7.5 ms (n=30 pairs)
+dupatta for women      off mean  626.8 p50  628.3 p95  687.3 | on mean  617.9 p50  623.4 p95  662.9 | mean delta -8.9 ms (n=30 pairs)
+lehenga for sangeet    off mean  646.6 p50  644.9 p95  771.3 | on mean  648.2 p50  638.6 p95  683.9 | mean delta +1.6 ms (n=30 pairs)
