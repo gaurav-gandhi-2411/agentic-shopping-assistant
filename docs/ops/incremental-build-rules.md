@@ -122,3 +122,37 @@ a labelled set of query photos with known-good catalogue items, recall@k and pre
 image->text (current) against image->image (catalogue images embedded offline) and a blend, with n
 and a noise floor stated, on a held-out query set. Only if image->image wins by a pre-registered
 margin would a separate, capped image-embedding stage be reintroduced (with its own rules section).
+
+## 7. Change-driven, resumable fetch (R3 6e, architect decision 2026-12-07)
+
+`fetch_pass.py` re-crawled every feed page of every store per run and hit HTTP 429 at ~100 requests
+on the large stores (run 47774869490). `scripts/ops/delta_fetch.py` replaces it for the dry run; logic in
+`src/refresh/delta.py`, state meta in `IndexState.store_meta` (state-file header, additive: the schema
+version stays 2 and older files read as `{}`).
+
+- Etiquette is unchanged and is NOT relaxed to get data: the identified User-Agent, robots.txt, at
+  most 1 request/s per domain (`--min-gap` may only widen it), `Retry-After` honoured once when
+  <= 60 s, then the store STOPS for the run (cursor and progress kept, status `partial`). No change
+  of network, IP, User-Agent or TLS stack, ever.
+- Crawl mode (no completed crawl in the state): `/products.json` pages from the persisted cursor
+  `next_page`, at most `--pages-per-store` (default 60) per run; `crawl: complete` on a short or empty
+  page. An empty first page is `empty`, never a complete crawl.
+- Delta mode (crawl complete): `sitemap.xml` -> `sitemap_products_*.xml` (same host only, https;
+  regex-parsed, DOCTYPE/ENTITY rejected). NEW handles and handles whose `lastmod` is later than the
+  stored one are fetched one by one (`/products/<handle>.json`), at most `--pages-per-store` per
+  run; leftovers stay queued. GONE = known handle absent from the sitemap. An empty sitemap, or one
+  that drops more than half of >= 20 known handles, fails closed (status `sitemap_empty` /
+  `sitemap_shrink`, store carried over, meta unchanged).
+- Builder: a `delta_fetch` store is incremental. Previous rows that were not fetched are RETAINED;
+  once the crawl is complete `known_ids` (ids in the handle map) is authoritative and rows outside it
+  are dropped; a fetched item that is sold out or unpriced is dropped as before. The shrink guard
+  still applies; a carried-over store does not advance its cursor.
+- Embedders: `RealEmbedder` calls the production loaders (`dense_search.load_text_encoder`,
+  `get_clip_encoder`: ONNX by default), pinned by `tests/test_incremental_embedder_parity.py`
+  (cosine >= 0.9999 on 100 fixed texts, and against the stored production vectors).
+- ONNX files for `embedder=real`: produced only by `scripts/export_onnx.py` (needs torch), which the
+  dry run does not install. The workflow restores them from the Actions cache key
+  `onnx-models-<hash of export_onnx.py + requirements-export.txt>`. Nothing saves that key yet.
+  Smallest way to seed it: a `workflow_dispatch` export job (pip install CPU torch +
+  requirements-export.txt, `python scripts/export_onnx.py --out-dir onnx_models`, then
+  `actions/cache/save@v6` with that key and path), run once on the dry-run branch.
