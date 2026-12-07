@@ -152,7 +152,7 @@ def test_crawl_stops_at_the_page_budget_with_a_cursor_then_resumes_to_complete(t
     assert row2["status"] == rf.OK and row2["items"] == 10
     assert net2.count("page=1") == 0 and net2.count("page=3") == 1  # resumed, not restarted
     assert row2["meta"]["crawl"] == "complete" and len(row2["meta"]["handles"]) == 2 * PAGE + 10
-    saved = json.loads(gzip.decompress((tmp_path / f"{REC.slug}__p0001.json.gz").read_bytes()))
+    saved = json.loads(gzip.decompress((tmp_path / f"{REC.slug}__p0002.json.gz").read_bytes()))
     assert len(saved["products"]) == 10  # this run's products only
 
 
@@ -251,7 +251,7 @@ def test_delta_budget_leaves_the_rest_for_the_next_run_and_a_404_is_remembered()
     sm = {h: v[1] for h, v in KNOWN.items()}
     sm.update({"h91": "2026-12-02T00:00:00Z", "h92": "2026-12-02T00:00:00Z", "h93": "2026-12-02T00:00:00Z"})
     net = Net(delta_handler(sm, product_404={"h91"}))
-    row = df.fetch_store(fetcher(net), REC, COMPLETE, max_pages=2, raw_dir=None)
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, max_pages=60, raw_dir=None, max_products=2)
     assert row["status"] == df.PARTIAL and row["remaining"] == 1 and row["items"] == 1
     assert row["meta"]["handles"]["h91"] == ["", "2026-12-02T00:00:00Z"]  # not retried next run
     assert "h93" not in row["meta"]["handles"]  # still queued: picked up next run
@@ -274,13 +274,14 @@ def test_delta_empty_or_collapsed_sitemap_fails_closed() -> None:
     assert row["status"] == df.SITEMAP_SHRINK and row["meta"] is None
 
 
-def test_429_on_the_sitemap_stops_the_store_without_touching_products() -> None:
+def test_429_on_the_sitemap_keeps_the_cursor_and_touches_no_product() -> None:
     def handler(url: str) -> rf.HttpResponse:
         return ROBOTS if url.endswith("/robots.txt") else rf.HttpResponse(429, {}, "")
 
     net = Net(handler)
     row = df.fetch_store(fetcher(net), REC, COMPLETE, 60, None)
-    assert row["status"] == rf.RATE_LIMITED and row["meta"] is None and net.count("/products/") == 0
+    assert row["status"] == df.PARTIAL and row["meta"] == COMPLETE and row["items"] == 0  # cursor kept
+    assert "429" in row["detail"] and net.count("/products/") == 0
 
 
 # --- run(): rate floor, summary -----------------------------------------------------------------

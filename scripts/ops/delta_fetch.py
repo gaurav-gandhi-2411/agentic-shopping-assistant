@@ -36,6 +36,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -55,6 +56,16 @@ from src.refresh import state as st  # noqa: E402
 
 MIN_GAP_S = 1.0 / FEED_MAX_REQUESTS_PER_SECOND  # etiquette floor; --min-gap may only raise it
 DEFAULT_PAGES_PER_STORE = 60
+# Per-product requests per store per run (sitemap-driven mode). One product per request makes these
+# ~250x more expensive than a feed page, so the budget is separate and larger: 1,500 requests is
+# ~25 min at 1 req/s per store.
+DEFAULT_PRODUCTS_PER_STORE = 1500
+# ASSUMPTION (not verified against the live site; no network from this machine): the page-based
+# /products.json pagination ends at about 100 pages x 250 = 25,000 items. Evidence: libas stopped at
+# page 99 (429, run 47774869490) and at page ~101 with a non-429 http_error (run 47779081212), both
+# at ~25,000 items. A non-429 error with at least this many handles known switches the store to
+# sitemap-driven fetching; a transient 5xx there does the same, which is harmless (slower, not wrong).
+PAGE_CAP_ITEMS = 24_000
 SITEMAP_EMPTY = "sitemap_empty"
 SITEMAP_SHRINK = "sitemap_shrink"
 SITEMAP_INVALID = "sitemap_invalid"
@@ -66,15 +77,25 @@ _PARTIAL_OK = (rf.RATE_LIMITED, rf.NETWORK_ERROR)  # stops that keep the progres
 
 def _usable(resp: rf.HttpResponse, res: rf.FetchResult, what: str) -> bool:
     """True for a plain 200; otherwise sets the stop reason on ``res`` (same classes as fetch_store)."""
+    reason = " ".join(resp.body[:120].split())  # short, single-line: shows up in the fetch table
     if rf.looks_like_challenge(resp):
-        res.status, res.detail = rf.CHALLENGE, f"challenge page on {what}"
+        res.status, res.detail = rf.CHALLENGE, f"challenge page (HTTP {resp.status}) on {what}: {reason}"
     elif resp.status == 404:
-        res.status, res.detail = rf.NOT_SHOPIFY, f"HTTP 404 on {what}"
+        res.status, res.detail = rf.NOT_SHOPIFY, f"HTTP 404 on {what}: {reason}"
     elif resp.status != 200:
-        res.status, res.detail = rf.HTTP_ERROR, f"HTTP {resp.status} on {what}"
+        res.status, res.detail = rf.HTTP_ERROR, f"HTTP {resp.status} on {what}: {reason}"
     else:
         return True
     return False
+
+
+def _get(fx: rf.StoreFetcher, url: str, res: rf.FetchResult) -> rf.HttpResponse | None:
+    """One request through the fetcher's 429/5xx policy; a stop names the URL path it happened on."""
+    resp = fx._page(url, res)  # noqa: SLF001 - the 429/5xx policy lives there
+    if resp is None and res.detail:
+        parts = urlsplit(url)
+        res.detail += f" [{parts.path}{'?' + parts.query if parts.query else ''}]"
+    return resp
 
 
 def _handles(meta: dict[str, Any]) -> dict[str, list[str]]:
@@ -96,7 +117,7 @@ def crawl_store(
     for _ in range(max_pages):
         url = record.feed_url(page)
         assert url is not None  # noqa: S101 - shopify stores only
-        resp = fx._page(url, res)  # noqa: SLF001 - the 429/5xx policy lives there
+        resp = _get(fx, url, res)
         if resp is None or not _usable(resp, res, f"page {page}"):
             break
         try:
@@ -134,13 +155,13 @@ def delta_store(
     """Sitemap diff, then fetch up to ``max_requests`` new/changed products; return updated meta."""
     domain = record.domain or ""
     known = _handles(meta)
-    resp = fx._page(f"https://{domain}/sitemap.xml", res)  # noqa: SLF001
+    resp = _get(fx, f"https://{domain}/sitemap.xml", res)
     if resp is None or not _usable(resp, res, "sitemap.xml"):
         return meta
     sitemap: dict[str, str] = {}
     try:
         for url in delta.parse_sitemap_index(resp.body, domain):
-            sub = fx._page(url, res)  # noqa: SLF001
+            sub = _get(fx, url, res)
             if sub is None or not _usable(sub, res, "product sitemap"):
                 return meta
             sitemap.update(delta.parse_product_sitemap(sub.body))
@@ -160,7 +181,7 @@ def delta_store(
     handles = dict(known)
     done = 0
     for handle in queue[:max_requests]:
-        r = fx._page(f"https://{domain}/products/{handle}.json", res)  # noqa: SLF001
+        r = _get(fx, f"https://{domain}/products/{handle}.json", res)
         if r is None:
             break
         done += 1
@@ -180,7 +201,10 @@ def delta_store(
     for h in gone:
         handles.pop(h, None)
     info["remaining"] = len(queue) - done
-    return {"crawl": "complete", "next_page": 1, "handles": handles}
+    # Sitemap-driven first crawl (page cap): known ids are not yet authoritative while handles are
+    # still queued, so the builder must not drop rows outside the map until the queue is empty.
+    still_crawling = meta.get("crawl") == "sitemap" and info["remaining"] > 0
+    return {"crawl": "sitemap" if still_crawling else "complete", "next_page": 1, "handles": handles}
 
 
 def fetch_store(
@@ -189,22 +213,40 @@ def fetch_store(
     meta: dict[str, Any] | None,
     max_pages: int,
     raw_dir: Path | None,
+    max_products: int = DEFAULT_PRODUCTS_PER_STORE,
 ) -> dict[str, Any]:
-    """One store, one run. Returns the per-store summary row (``meta`` is None when carried over)."""
+    """One store, one run. Returns the per-store summary row (``meta`` is None when carried over).
+
+    ``max_pages`` budgets feed pages (crawl mode); ``max_products`` budgets per-product requests
+    (delta mode and the sitemap-driven first crawl of a store whose page crawl hit the page cap).
+    """
     t0 = time.monotonic()
     res = rf.FetchResult(slug=record.slug, status=rf.OK, fetched_at=fx._now().isoformat())  # noqa: SLF001
     products: list[dict] = []
     info: dict[str, Any] = {}
     new_meta: dict[str, Any] | None = None
     prev = meta or {}
-    mode = "delta" if prev.get("crawl") == "complete" else "crawl"
+    mode = "delta" if prev.get("crawl") in ("complete", "sitemap") else "crawl"
     if not record.refresh_enabled or record.source_type != "shopify" or not record.domain:
         res.status, res.detail = rf.OPTED_OUT, "refresh_enabled is False or no feed"
     elif fx._check_robots(record, res):  # noqa: SLF001
         if mode == "crawl":
             new_meta = crawl_store(fx, record, prev, res, max_pages, products)
+            if (
+                res.status in (rf.HTTP_ERROR, rf.NOT_SHOPIFY)
+                and new_meta["next_page"] > 1
+                and len(new_meta["handles"]) >= PAGE_CAP_ITEMS
+            ):  # the page cap (see PAGE_CAP_ITEMS): finish this store from the sitemap instead
+                cap_detail = res.detail
+                res.status, res.detail = rf.OK, ""
+                new_meta = {**new_meta, "crawl": "sitemap"}
+                mode = "crawl+sitemap"
+                info["page_cap"] = cap_detail
+                new_meta = delta_store(fx, record, new_meta, res, max_products, products, info)
+                if res.status != rf.OK:
+                    res.detail = f"{res.detail}; page cap at: {cap_detail}"
         else:
-            new_meta = delta_store(fx, record, prev, res, max_pages, products, info)
+            new_meta = delta_store(fx, record, prev, res, max_products, products, info)
     if res.status == rf.OK and mode == "crawl" and new_meta and not new_meta["handles"]:
         res.status, res.detail = rf.EMPTY, "feed returned no products"  # never wipe a store on this
     if res.status == rf.OK:
@@ -214,14 +256,27 @@ def fetch_store(
         elif info.get("remaining"):
             res.status = PARTIAL
             res.detail = f"{info['remaining']} new/changed products left for the next run"
-    elif res.status in _PARTIAL_OK and products and new_meta is not None:
+            if "page_cap" in info:
+                res.detail += f" (page crawl capped: {info['page_cap']})"
+    elif (
+        (res.status in _PARTIAL_OK or "page_cap" in info) and products and new_meta is not None
+    ):  # after a page cap new_meta already holds this run's crawled pages: keep them on any stop
         res.detail += f"; partial progress kept ({len(products)} products)"
         res.status = PARTIAL  # the cursor/handles in new_meta match exactly what was fetched
+    elif res.status in _PARTIAL_OK and meta:
+        # Stopped before any new progress. The previous cursor stays (partial, not carried over):
+        # raw pages restored from an earlier run whose build never finished still get built.
+        res.detail += "; no new progress, cursor kept"
+        res.status = PARTIAL
+        new_meta, products = meta, []
     else:
         new_meta = None  # a stopped store keeps its previous meta: nothing half-written
         products = []
     if raw_dir and products:
-        (raw_dir / f"{record.slug}__p0001.json.gz").write_bytes(
+        # Numbered after any page file already there (a previous run whose build never finished
+        # is restored into the same directory), so nothing is overwritten.
+        seq = len(list(raw_dir.glob(f"{record.slug}__p*.json.gz"))) + 1
+        (raw_dir / f"{record.slug}__p{seq:04d}.json.gz").write_bytes(
             gzip.compress(json.dumps({"products": products}).encode("utf-8"))
         )
     return {
@@ -247,6 +302,7 @@ def run(
     http_get: rf.HttpGet = rf.urllib_get,
     *,
     pages_per_store: int = DEFAULT_PAGES_PER_STORE,
+    products_per_store: int = DEFAULT_PRODUCTS_PER_STORE,
     min_gap_s: float = MIN_GAP_S,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, Any]:
@@ -265,13 +321,16 @@ def run(
     stores = []
     for slug in slugs:
         rec.current_slug = slug
-        row = fetch_store(fx, STORE_REGISTRY[slug], prev_meta.get(slug), pages_per_store, raw_dir)
+        row = fetch_store(
+            fx, STORE_REGISTRY[slug], prev_meta.get(slug), pages_per_store, raw_dir, products_per_store
+        )
         row["http_429"] = rec.by_slug_status[slug].get("429", 0)
         stores.append(row)
     rates = request_rate_by_domain(rec.log)
     return {
         "mode": "delta_fetch",
         "pages_per_store": pages_per_store,
+        "products_per_store": products_per_store,
         "min_gap_s": min_gap_s,
         "stores_attempted": len(stores),
         "outcomes": dict(Counter(s["status"] for s in stores)),
@@ -285,16 +344,17 @@ def run(
 
 
 def to_markdown(summary: dict[str, Any]) -> str:
-    """Per-store table (counts only)."""
+    """Per-store table (counts and the stop detail, e.g. ``HTTP 422 on page 101: ...``)."""
     lines = [
-        "| store | status | mode | pages | requests | items | new | changed | gone | 429 | seconds |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| store | status | mode | pages | requests | items | new | changed | gone | 429 | seconds | detail |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for s in summary["stores"]:
+        detail = str(s.get("detail", "")).replace("|", "/")
         lines.append(
             f"| {s['slug']} | {s['status']} | {s['mode']} | {s['pages']} | {s['requests']} "
             f"| {s['items']} | {s.get('new', '')} | {s.get('changed', '')} | {s.get('gone', '')} "
-            f"| {s['http_429']} | {s['seconds']} |"
+            f"| {s['http_429']} | {s['seconds']} | {detail} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -305,12 +365,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True, type=Path)
     ap.add_argument("--raw-dir", type=Path, default=None)
     ap.add_argument("--only", default="", help="comma-separated slugs (default: all refreshable)")
-    ap.add_argument("--state-in", type=Path, default=None, help="previous state (cursors, handles)")
+    ap.add_argument(
+        "--state-in",
+        type=Path,
+        default=None,
+        help="previous index-state.npz or fetch-state.json.gz (cursors, handles)",
+    )
+    ap.add_argument(
+        "--state-out",
+        type=Path,
+        default=None,
+        help="fetch-state.json.gz written right after the fetch (default: next to --out)",
+    )
     ap.add_argument("--pages-per-store", type=int, default=DEFAULT_PAGES_PER_STORE)
+    ap.add_argument("--products-per-store", type=int, default=DEFAULT_PRODUCTS_PER_STORE)
     ap.add_argument("--min-gap", type=float, default=MIN_GAP_S, help="seconds between requests")
     args = ap.parse_args(argv)
-    if args.min_gap < MIN_GAP_S or args.pages_per_store < 1:
-        print(f"--min-gap must be >= {MIN_GAP_S} and --pages-per-store >= 1", file=sys.stderr)
+    if args.min_gap < MIN_GAP_S or args.pages_per_store < 1 or args.products_per_store < 1:
+        print(f"--min-gap must be >= {MIN_GAP_S}; budgets must be >= 1", file=sys.stderr)
         return 2
     slugs = sorted(refreshable_stores())
     if args.only:
@@ -321,7 +393,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         slugs = wanted
     try:
-        prev_meta = st.read_store_meta(args.state_in) if args.state_in else {}
+        prev_meta = st.read_any_store_meta(args.state_in) if args.state_in else {}
     except st.StateError as exc:
         print(f"refusing to fetch: {exc}", file=sys.stderr)
         return 2
@@ -332,9 +404,14 @@ def main(argv: list[str] | None = None) -> int:
         prev_meta,
         args.raw_dir,
         pages_per_store=args.pages_per_store,
+        products_per_store=args.products_per_store,
         min_gap_s=args.min_gap,
     )
     args.out.write_text(json.dumps(summary), encoding="utf-8")
+    # Crawl progress is saved HERE, before any build runs: a failed or cancelled build must never
+    # lose cursors. Stores not fetched this run (or stopped without progress) keep their old meta.
+    merged = {**prev_meta, **{s["slug"]: s["meta"] for s in summary["stores"] if s["meta"]}}
+    st.write_fetch_state(merged, args.state_out or args.out.with_name("fetch-state.json.gz"))
     print(to_markdown(summary))
     return 0
 
