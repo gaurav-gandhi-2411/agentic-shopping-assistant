@@ -70,7 +70,7 @@ def site(sitemap_body: str | None = None, updated: dict[int, str] | None = None)
 
 def test_page_cap_with_an_empty_sitemap_falls_back_to_collections_and_resumes() -> None:
     net = Net(site())
-    row1 = df.fetch_store(fetcher(net), REC, None, max_pages=12, raw_dir=None)
+    row1 = df.fetch_store(fetcher(net), REC, None, requests=16, raw_dir=None)
     assert row1["mode"] == "crawl+collections" and row1["status"] == df.PARTIAL
     assert "400" in row1["detail"] and "collection crawl" in row1["detail"]
     assert row1["items"] == 100  # the 10 capped pages; collections ran with the 2 pages left
@@ -80,7 +80,7 @@ def test_page_cap_with_an_empty_sitemap_falls_back_to_collections_and_resumes() 
 
     meta, emitted, runs = row1["meta"], [], 0
     while meta["crawl"] != "complete":
-        row = df.fetch_store(fetcher(Net(site())), REC, meta, max_pages=12, raw_dir=None)
+        row = df.fetch_store(fetcher(Net(site())), REC, meta, requests=12, raw_dir=None)
         assert row["mode"] == "collections" and row["pages"] <= 12
         meta, runs = row["meta"], runs + 1
         emitted.append(row["items"])
@@ -97,7 +97,7 @@ def test_every_collection_request_stays_polite_and_429_stops_with_the_cursor_kep
             return rf.HttpResponse(429, {}, "")
         return inner(url)
 
-    row = df.fetch_store(fetcher(Net(handler)), REC, None, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(Net(handler)), REC, None, requests=60, raw_dir=None)
     assert row["status"] == df.PARTIAL and "429" in row["detail"]
     assert row["meta"]["coll"]["idx"] == 1 and row["meta"]["coll"]["page"] == 1  # stopped AT b
     assert row["meta"]["crawl"] == "collections"
@@ -107,7 +107,7 @@ def test_a_finished_collection_pass_restarts_next_run_and_emits_only_changed_pro
     meta = {"crawl": "complete", "via": "collections", "next_page": 1,
             "handles": {f"h{n}": [str(n), "2026-11-01T00:00:00+00:00"] for n in range(1, 161)}}
     changed = {105: "2026-12-01T00:00:00+00:00"}
-    row = df.fetch_store(fetcher(Net(site(updated=changed))), REC, meta, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(Net(site(updated=changed))), REC, meta, requests=60, raw_dir=None)
     assert row["mode"] == "collections" and row["items"] == 1  # only h105 is newer than stored
     assert row["meta"]["crawl"] == "complete" and row["meta"]["handles"]["h105"][1] == changed[105]
 
@@ -115,7 +115,7 @@ def test_a_finished_collection_pass_restarts_next_run_and_emits_only_changed_pro
 def test_delta_mode_on_a_sitemap_fallback_store_switches_to_collections() -> None:
     prev = {"crawl": "sitemap", "next_page": 1,
             "handles": {f"h{n}": [str(n), "2026-11-01T00:00:00+00:00"] for n in range(1, 101)}}
-    row = df.fetch_store(fetcher(Net(site())), REC, prev, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(Net(site())), REC, prev, requests=60, raw_dir=None)
     assert row["mode"] == "delta+collections" and row["items"] == 60
     assert row["meta"]["crawl"] == "complete"
     assert row["sitemap_diag"]["index"]["status"] == 200  # why the sitemap was abandoned stays visible

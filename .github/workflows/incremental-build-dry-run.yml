@@ -44,12 +44,9 @@ on:
         default: "fake"
         type: choice
         options: [fake, real]
-      pages_per_store:
-        description: "Max feed pages per store per run (page crawl); the rest resumes next run"
-        default: "60"
-      products_per_store:
-        description: "Max per-product requests per store per run (sitemap-driven fetching)"
-        default: "1500"
+      requests_per_store:
+        description: "Max requests per store per run, ALL kinds (feed/collection pages, sitemaps, products); the rest resumes next run. 80 keeps clear of the ~100-request 429 burst seen in run C"
+        default: "80"
       min_gap_s:
         description: "Seconds between requests to one domain (>= 1.0; raise only to be gentler)"
         default: "1.0"
@@ -86,8 +83,7 @@ jobs:
     env:
       STORES: ${{ inputs.stores }}
       EMBEDDER: ${{ inputs.embedder }}
-      PAGES: ${{ inputs.pages_per_store }}
-      PRODUCTS: ${{ inputs.products_per_store }}
+      REQUESTS: ${{ inputs.requests_per_store }}
       MIN_GAP: ${{ inputs.min_gap_s }}
       PREV_RUN: ${{ inputs.prev_run_id }}
       PREV_STATE_RUN: ${{ inputs.prev_state_run_id }}
@@ -104,8 +100,7 @@ jobs:
 
       - name: Validate inputs
         run: |
-          case "$PAGES" in ''|*[!0-9]*) echo "pages_per_store must be an integer"; exit 1;; esac
-          case "$PRODUCTS" in ''|*[!0-9]*) echo "products_per_store must be an integer"; exit 1;; esac
+          case "$REQUESTS" in ''|*[!0-9]*) echo "requests_per_store must be an integer"; exit 1;; esac
           case "$MIN_GAP" in ''|*[!0-9.]*) echo "min_gap_s must be a number"; exit 1;; esac
           case "$PREV_RUN" in *[!0-9]*) echo "prev_run_id must be digits"; exit 1;; esac
           case "$PREV_STATE_RUN" in *[!0-9]*) echo "prev_state_run_id must be digits"; exit 1;; esac
@@ -169,7 +164,7 @@ jobs:
           if [ -f prev/fetch-state.json.gz ]; then PREV_ARG="--state-in prev/fetch-state.json.gz";
           elif [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
           python scripts/ops/delta_fetch.py --out fetch.json --raw-dir raw --only "$STORES" \
-            --pages-per-store "$PAGES" --products-per-store "$PRODUCTS" --min-gap "$MIN_GAP" \
+            --requests-per-store "$REQUESTS" --min-gap "$MIN_GAP" \
             $PREV_ARG | tee fetch.md
           { echo "## Fetch"; cat fetch.md; } >> "$GITHUB_STEP_SUMMARY"
 

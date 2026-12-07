@@ -52,6 +52,8 @@ def capped_site(error: rf.HttpResponse | None = None):  # noqa: ANN201
     def handler(url: str) -> rf.HttpResponse:
         if url.endswith("/robots.txt"):
             return ROBOTS
+        if "/collections.json" in url:  # a store without collections: the pass ends at once
+            return rf.HttpResponse(200, {}, json.dumps({"collections": []}))
         if "/products.json" in url:
             page = int(url.rsplit("page=", 1)[1])
             if page > CAP // PAGE:
@@ -72,18 +74,23 @@ def capped_site(error: rf.HttpResponse | None = None):  # noqa: ANN201
 
 def test_page_cap_error_switches_to_the_sitemap_and_finishes_across_runs(tmp_path: Path) -> None:
     net = Net(capped_site())
-    row1 = df.fetch_store(fetcher(net), REC, None, max_pages=60, raw_dir=tmp_path, max_products=12)
+    # ONE budget of 26 = 11 feed pages (the 11th is the capped one) + 2 sitemap requests + 1
+    # collections discovery request + 12 per-product requests
+    row1 = df.fetch_store(fetcher(net), REC, None, requests=26, raw_dir=tmp_path)
+    assert row1["requests"] == 26 + 1  # + robots.txt, which is not counted
     assert row1["mode"] == "crawl+sitemap" and row1["status"] == df.PARTIAL
     assert "422" in row1["detail"] and "page crawl capped" in row1["detail"]
     assert row1["items"] == CAP + 12 and row1["remaining"] == 18
     assert row1["meta"]["crawl"] == "sitemap" and len(row1["meta"]["handles"]) == CAP + 12
     assert net.count("page=11") == 1  # the capped page was asked once, not hammered
 
-    row2 = df.fetch_store(fetcher(Net(capped_site())), REC, row1["meta"], 60, tmp_path, max_products=12)
+    assert row1["baseline"] == CAP and row1["sitemap_product_count"] == TOTAL
+    row2 = df.fetch_store(fetcher(Net(capped_site())), REC, row1["meta"], 14, tmp_path)  # 2 + 12
     assert row2["mode"] == "delta" and row2["items"] == 12 and row2["remaining"] == 6
     assert row2["meta"]["crawl"] == "sitemap"  # not authoritative yet: the builder must not drop rows
+    assert row2["baseline"] == 0 and row2["changed"] == 0  # the lastmod baseline is already recorded
 
-    row3 = df.fetch_store(fetcher(Net(capped_site())), REC, row2["meta"], 60, tmp_path, max_products=12)
+    row3 = df.fetch_store(fetcher(Net(capped_site())), REC, row2["meta"], 14, tmp_path)
     assert row3["status"] == rf.OK and row3["items"] == 6 and row3["meta"]["crawl"] == "complete"
     assert len(row3["meta"]["handles"]) == TOTAL
     files = sorted(p.name for p in tmp_path.glob(f"{REC.slug}__p*.json.gz"))

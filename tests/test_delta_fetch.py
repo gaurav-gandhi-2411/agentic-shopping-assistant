@@ -130,10 +130,44 @@ def test_is_newer_compares_instants_across_offsets_and_treats_garbage_as_changed
 
 
 def test_plan_delta_new_changed_gone() -> None:
-    known = {"a": ["1", "2026-11-01T00:00:00Z"], "b": ["2", "2026-11-01T00:00:00Z"], "c": ["3", ""]}
-    sm = {"a": "2026-11-01T00:00:00Z", "b": "2026-11-05T00:00:00Z", "d": "2026-11-05T00:00:00Z"}
-    new, changed, gone = delta.plan_delta(sm, known)
-    assert (new, changed, gone) == (["d"], ["b"], ["c"])
+    lm = "2026-11-01T00:00:00Z"
+    # [id, product updated_at, stored sitemap lastmod]; "e" has no baseline yet, "f" has no slot at all
+    known = {
+        "a": ["1", "2030-01-01T00:00:00Z", lm],
+        "b": ["2", "2030-01-01T00:00:00Z", lm],
+        "c": ["3", "", lm],
+        "e": ["4", "2020-01-01T00:00:00Z", ""],
+        "f": ["5", "2020-01-01T00:00:00Z"],
+    }
+    sm = {"a": lm, "b": "2026-11-05T00:00:00Z", "d": "2026-11-05T00:00:00Z", "e": lm, "f": lm}
+    new, changed, gone, baseline = delta.plan_delta(sm, known)
+    # product updated_at plays no part: a (updated_at far in the future) is unchanged, e/f only get
+    # a baseline recorded instead of being refetched
+    assert (new, changed, gone, baseline) == (["d"], ["b"], ["c"], ["e", "f"])
+
+
+def test_sitemap_hosts_accept_the_www_apex_alias_over_https_and_nothing_else() -> None:
+    """Run C: libas.in's sitemap listed 48 children, all on www.libas.in, all rejected."""
+    kids = [f"sitemap_products_{i}.xml" for i in range(1, 46)]
+    kids += ["sitemap_agentic_discovery.xml", "sitemap_pages_1.xml", "sitemap_collections_1.xml"]
+    body = "".join(f"<sitemap><loc>https://www.libas.in/{f}</loc></sitemap>" for f in kids)
+    verdicts = dict(delta.index_children(f"<sitemapindex>{body}</sitemapindex>", "libas.in"))
+    assert len(verdicts) == 48
+    ok = [u for u, v in verdicts.items() if v == "ok"]
+    assert len(ok) == 45  # only the sitemap_products_N.xml files are followed
+    assert verdicts["https://www.libas.in/sitemap_agentic_discovery.xml"] == "not_product"
+    assert verdicts["https://www.libas.in/sitemap_pages_1.xml"] == "not_product"
+
+    def verdict(url: str, domain: str) -> str:
+        text = f"<sitemapindex><sitemap><loc>{url}</loc></sitemap></sitemapindex>"
+        return delta.index_children(text, domain)[0][1]
+
+    assert verdict("https://libas.in/sitemap_products_1.xml", "libas.in") == "ok"
+    assert verdict("https://libas.in/sitemap_products_1.xml", "www.libas.in") == "ok"  # either way round
+    assert verdict("http://www.libas.in/sitemap_products_1.xml", "libas.in") == "not_https"
+    assert verdict("https://cdn.libas.in/sitemap_products_1.xml", "libas.in") == "foreign_host"
+    assert verdict("https://evil-libas.in/sitemap_products_1.xml", "libas.in") == "foreign_host"
+    assert verdict("https://libas.in.evil.example/sitemap_products_1.xml", "libas.in") == "foreign_host"
 
 
 # --- resumable crawl ----------------------------------------------------------------------------
@@ -142,13 +176,13 @@ def test_plan_delta_new_changed_gone() -> None:
 def test_crawl_stops_at_the_page_budget_with_a_cursor_then_resumes_to_complete(tmp_path: Path) -> None:
     net = Net(paged_handler(PAGE * 2 + 10))  # 3 feed pages: 250, 250, 10
     fx = fetcher(net)
-    row1 = df.fetch_store(fx, REC, None, max_pages=2, raw_dir=tmp_path)
+    row1 = df.fetch_store(fx, REC, None, requests=2, raw_dir=tmp_path)
     assert row1["status"] == df.PARTIAL and row1["mode"] == "crawl" and row1["items"] == 2 * PAGE
     assert row1["meta"]["crawl"] == "partial" and row1["meta"]["next_page"] == 3
     assert net.count("page=") == 2
 
     net2 = Net(paged_handler(PAGE * 2 + 10))
-    row2 = df.fetch_store(fetcher(net2), REC, row1["meta"], max_pages=2, raw_dir=tmp_path)
+    row2 = df.fetch_store(fetcher(net2), REC, row1["meta"], requests=2, raw_dir=tmp_path)
     assert row2["status"] == rf.OK and row2["items"] == 10
     assert net2.count("page=1") == 0 and net2.count("page=3") == 1  # resumed, not restarted
     assert row2["meta"]["crawl"] == "complete" and len(row2["meta"]["handles"]) == 2 * PAGE + 10
@@ -160,7 +194,7 @@ def test_crawl_429_without_retry_after_stops_at_once_keeps_progress_and_cursor()
     limited = rf.HttpResponse(429, {}, "")
     net = Net(paged_handler(PAGE * 5, fail_from_page=3, fail=limited))
     sleeps: list[float] = []
-    row = df.fetch_store(fetcher(net, sleeps), REC, None, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(net, sleeps), REC, None, requests=60, raw_dir=None)
     assert row["status"] == df.PARTIAL and "429" in row["detail"] and row["items"] == 2 * PAGE
     assert row["meta"]["next_page"] == 3 and row["meta"]["crawl"] == "partial"
     assert net.count("page=3") == 1  # no retry, no hammering
@@ -181,28 +215,30 @@ def test_crawl_429_with_short_retry_after_waits_once_then_continues_and_a_second
         return feed_page(0, PAGE)
 
     sleeps: list[float] = []
-    row = df.fetch_store(fetcher(Net(handler), sleeps), REC, None, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(Net(handler), sleeps), REC, None, requests=60, raw_dir=None)
     assert row["status"] == rf.OK and row["items"] == PAGE + 3 and 30.0 in sleeps
 
     always = Net(paged_handler(PAGE * 5, 2, rf.HttpResponse(429, {"retry-after": "5"}, "")))
-    row = df.fetch_store(fetcher(always), REC, None, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(always), REC, None, requests=60, raw_dir=None)
     assert row["status"] == df.PARTIAL and always.count("page=2") == 2  # one wait, one retry, stop
 
 
 def test_429_before_any_progress_leaves_the_store_rate_limited_with_no_meta() -> None:
     net = Net(paged_handler(PAGE * 5, 1, rf.HttpResponse(429, {}, "")))
-    row = df.fetch_store(fetcher(net), REC, None, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(net), REC, None, requests=60, raw_dir=None)
     assert row["status"] == rf.RATE_LIMITED and row["meta"] is None and row["items"] == 0
 
 
 def test_empty_feed_never_becomes_a_complete_crawl() -> None:
-    row = df.fetch_store(fetcher(Net(paged_handler(0))), REC, None, max_pages=5, raw_dir=None)
+    row = df.fetch_store(fetcher(Net(paged_handler(0))), REC, None, requests=5, raw_dir=None)
     assert row["status"] == rf.EMPTY and row["meta"] is None
 
 
 # --- sitemap delta ------------------------------------------------------------------------------
 
-KNOWN = {f"h{i}": [str(i), "2026-11-01T00:00:00+00:00"] for i in range(1, 31)}
+LASTMOD = "2026-11-01T00:00:00+00:00"
+# [id, product updated_at, sitemap lastmod baseline]
+KNOWN = {f"h{i}": [str(i), "2026-11-01T00:00:00+00:00", LASTMOD] for i in range(1, 31)}
 COMPLETE = {"crawl": "complete", "next_page": 1, "handles": KNOWN}
 
 
@@ -226,42 +262,52 @@ def delta_handler(sitemap: dict[str, str], product_404: set[str] = frozenset(), 
 
 
 def test_delta_fetches_only_new_and_changed_products_and_drops_gone_handles() -> None:
-    sm = {h: v[1] for h, v in KNOWN.items()}
+    sm = {h: v[2] for h, v in KNOWN.items()}
     sm["h2"] = "2026-12-01T00:00:00+00:00"  # changed
     sm["h99"] = "2026-12-02T00:00:00+00:00"  # new
     del sm["h30"]  # gone (1 of 30: below the shrink guard)
     net = Net(delta_handler(sm))
-    row = df.fetch_store(fetcher(net), REC, COMPLETE, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=60, raw_dir=None)
     fetched = sorted(u.rsplit("/", 1)[1] for u in net.urls if "/products/" in u)
     assert fetched == ["h2.json", "h99.json"]
     assert (row["new"], row["changed"], row["gone"]) == (1, 1, 1)
     assert row["status"] == rf.OK and row["items"] == 2
     assert "h30" not in row["meta"]["handles"] and row["meta"]["handles"]["h99"][0] == "99"
-    assert row["meta"]["handles"]["h2"][1] == "2026-12-01T00:00:00+00:00"
+    assert row["meta"]["handles"]["h2"][1:] == ["2026-12-01T00:00:00+00:00"] * 2  # updated_at, lastmod
     assert row["requests"] == 1 + 1 + 1 + 2  # robots, sitemap index, product sitemap, two products
+    assert row["sitemap_product_count"] == 30 and row["baseline"] == 0
 
 
 def test_delta_with_nothing_new_costs_only_the_sitemap_requests() -> None:
-    net = Net(delta_handler({h: v[1] for h, v in KNOWN.items()}))
-    row = df.fetch_store(fetcher(net), REC, COMPLETE, max_pages=60, raw_dir=None)
+    net = Net(delta_handler({h: v[2] for h, v in KNOWN.items()}))
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=60, raw_dir=None)
     assert row["status"] == rf.OK and row["items"] == 0 and net.count("/products/") == 0
 
 
 def test_delta_budget_leaves_the_rest_for_the_next_run_and_a_404_is_remembered() -> None:
-    sm = {h: v[1] for h, v in KNOWN.items()}
+    sm = {h: v[2] for h, v in KNOWN.items()}
     sm.update({"h91": "2026-12-02T00:00:00Z", "h92": "2026-12-02T00:00:00Z", "h93": "2026-12-02T00:00:00Z"})
     net = Net(delta_handler(sm, product_404={"h91"}))
-    row = df.fetch_store(fetcher(net), REC, COMPLETE, max_pages=60, raw_dir=None, max_products=2)
+    # ONE shared budget: 2 sitemap requests + 2 product requests = 4 (robots.txt is not counted)
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=4, raw_dir=None)
     assert row["status"] == df.PARTIAL and row["remaining"] == 1 and row["items"] == 1
-    assert row["meta"]["handles"]["h91"] == ["", "2026-12-02T00:00:00Z"]  # not retried next run
+    assert row["meta"]["handles"]["h91"] == ["", "", "2026-12-02T00:00:00Z"]  # not retried next run
     assert "h93" not in row["meta"]["handles"]  # still queued: picked up next run
+    assert net.count("/products/") == 2 and row["requests"] == 4 + 1  # never past the budget (+robots)
+
+
+def test_delta_budget_too_small_for_the_sitemap_changes_nothing() -> None:
+    net = Net(delta_handler({h: v[2] for h, v in KNOWN.items()}))
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=1, raw_dir=None)  # index only
+    assert row["status"] == df.PARTIAL and row["meta"] is None and net.count("/products/") == 0
+    assert "budget of 1" in row["detail"] and net.count("sitemap_products_1.xml") == 0
 
 
 def test_delta_429_mid_run_keeps_what_was_fetched_and_stops() -> None:
-    sm = {h: v[1] for h, v in KNOWN.items()}
+    sm = {h: v[2] for h, v in KNOWN.items()}
     sm.update({"h91": "2026-12-02T00:00:00Z", "h92": "2026-12-02T00:00:00Z"})
     net = Net(delta_handler(sm, limit_on="h92"))
-    row = df.fetch_store(fetcher(net), REC, COMPLETE, max_pages=60, raw_dir=None)
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=60, raw_dir=None)
     assert row["status"] == df.PARTIAL and row["items"] == 1
     assert "h91" in row["meta"]["handles"] and "h92" not in row["meta"]["handles"]
 
@@ -269,7 +315,7 @@ def test_delta_429_mid_run_keeps_what_was_fetched_and_stops() -> None:
 def test_delta_empty_or_collapsed_sitemap_fails_closed() -> None:
     row = df.fetch_store(fetcher(Net(delta_handler({}))), REC, COMPLETE, 60, None)
     assert row["status"] == df.SITEMAP_EMPTY and row["meta"] is None
-    few = {h: v[1] for h, v in list(KNOWN.items())[:5]}  # 25 of 30 known handles "gone"
+    few = {h: v[2] for h, v in list(KNOWN.items())[:5]}  # 25 of 30 known handles "gone"
     row = df.fetch_store(fetcher(Net(delta_handler(few))), REC, COMPLETE, 60, None)
     assert row["status"] == df.SITEMAP_SHRINK and row["meta"] is None
 

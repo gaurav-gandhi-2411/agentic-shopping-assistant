@@ -38,11 +38,23 @@ def _check(text: str) -> None:
         raise SitemapError("sitemap too large")
 
 
+def same_site_hosts(domain: str) -> frozenset[str]:
+    """The registered domain and its ``www.`` / apex alias (``libas.in`` <-> ``www.libas.in``).
+
+    Run C: libas.in's sitemap.xml listed 48 children, all on ``www.libas.in``; the strict host
+    comparison rejected every one. Nothing else is accepted.
+    """
+    bare = domain.removeprefix("www.")
+    return frozenset({bare, f"www.{bare}"})
+
+
 def index_children(text: str, domain: str) -> list[tuple[str, str]]:
     """Every child sitemap of ``sitemap.xml`` as ``(url, verdict)``: ``ok`` (followed), or why it is
-    skipped: ``foreign_host`` (not ``domain``), ``not_https``, ``not_product`` (no ``product`` in the
-    path). The verdicts feed the diagnostics of a sitemap that yields no products."""
+    skipped: ``foreign_host`` (not ``domain`` or its www/apex alias), ``not_https``,
+    ``not_product`` (no ``product`` in the path). The verdicts feed the diagnostics of a sitemap
+    that yields no products."""
     _check(text)
+    hosts = same_site_hosts(domain)
     out: list[tuple[str, str]] = []
     for block in _SITEMAP_RE.findall(text):
         m = _LOC_RE.search(block)
@@ -52,7 +64,7 @@ def index_children(text: str, domain: str) -> list[tuple[str, str]]:
         parts = urlsplit(url)
         if parts.scheme != "https":
             verdict = "not_https"
-        elif parts.hostname != domain:
+        elif parts.hostname not in hosts:
             verdict = "foreign_host"
         elif "product" not in parts.path:
             verdict = "not_product"
@@ -121,12 +133,25 @@ def is_newer(sitemap_lastmod: str, known_lastmod: str) -> bool:
 
 def plan_delta(
     sitemap: dict[str, str], known: dict[str, list[str]]
-) -> tuple[list[str], list[str], list[str]]:
-    """``(new, changed, gone)`` handle lists, each sorted.
+) -> tuple[list[str], list[str], list[str], list[str]]:
+    """``(new, changed, gone, baseline)`` handle lists, each sorted.
 
-    ``known`` maps handle -> ``[product id, lastmod]`` as persisted in the state's store meta.
+    ``known`` maps handle -> ``[product id, updated_at, sitemap lastmod]`` (persisted in the state's
+    store meta). ``lastmod`` is a baseline of the SITEMAP's own clock: product ``updated_at`` is a
+    different clock (run C: nearly every product looked changed when the two were compared), so
+    ``changed`` is "sitemap lastmod later than the stored sitemap lastmod". A known handle with no
+    stored lastmod gets one recorded now (``baseline``) and is NOT refetched.
     """
     new = sorted(h for h in sitemap if h not in known)
-    changed = sorted(h for h in sitemap if h in known and is_newer(sitemap[h], known[h][1]))
+    changed, baseline = [], []
+    for h in sorted(sitemap):
+        if h not in known:
+            continue
+        stored = known[h][2] if len(known[h]) > 2 else ""
+        if not stored:
+            if sitemap[h]:
+                baseline.append(h)
+        elif is_newer(sitemap[h], stored):
+            changed.append(h)
     gone = sorted(h for h in known if h not in sitemap)
-    return new, changed, gone
+    return new, changed, gone, baseline
