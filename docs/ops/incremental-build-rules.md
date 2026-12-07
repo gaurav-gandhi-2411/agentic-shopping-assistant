@@ -156,3 +156,25 @@ version stays 2 and older files read as `{}`).
   Smallest way to seed it: a `workflow_dispatch` export job (pip install CPU torch +
   requirements-export.txt, `python scripts/export_onnx.py --out-dir onnx_models`, then
   `actions/cache/save@v6` with that key and path), run once on the dry-run branch.
+
+### 7b. Progress, page cap and memory (after dry run 47779081212)
+
+- Crawl progress is independent of the build: `delta_fetch` writes `fetch-state.json.gz` (cursors and
+  handle maps for every store, untouched stores included) right after the fetch, and the workflow
+  uploads `incremental-build-dry-run-fetch` (fetch.json, fetch-state, raw pages) BEFORE the build. The
+  final artifact is uploaded with `if: always()`. `prev_run_id` restores the cursors, the previous
+  `index-state.npz` when that build finished, and that run raw pages when it did not (they are built
+  now). A store that stops on 429/network with no new progress keeps its cursor and is `partial`.
+- Page cap (ASSUMPTION, not verified live): page-based `/products.json` ends near 100 pages x 250
+  items. Evidence: libas stopped at page 99 (429) and at page ~101 (non-429 `http_error`) at about
+  25,000 items. A non-429, non-challenge error (`http_error` or 404) with >= 24,000 handles known
+  switches the store to sitemap-driven fetching (`crawl: sitemap`): the sitemap handles not yet known
+  are fetched one by one, at most `--products-per-store` (default 1500) requests per run, the rest
+  queued in the persisted handle map. While queued, `known_ids` is not authoritative (nothing is
+  dropped); when the queue is empty the crawl becomes `complete`. Same etiquette as everywhere.
+- State schema 3: the row JSON is one utf-8 blob plus offsets. The v2 fixed-width unicode column
+  cost 4 bytes x the longest row x rows and a full copy for the checksum. v2 files stay readable.
+  The builder loads one store raw pages at a time (`FeedStore.loader`).
+- Memory (synthetic 109,975 products, 38 stores, embedder=fake, cold start, Windows peak working set
+  of the build process): 5,145 MB before, 2,140 MB after; warm start from the 105,740-row state
+  2,066 MB. The workflow logs `free -m` and `/usr/bin/time -v` peak RSS around the build.

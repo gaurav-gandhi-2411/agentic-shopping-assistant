@@ -3,18 +3,27 @@ name: Incremental build dry run
 # R3 6d/6e: manual dry run of the incremental index builder (docs/ops/incremental-build-rules.md).
 # workflow_dispatch ONLY: no schedule, no push trigger, no deploy, no cloud auth, no secrets other
 # than the job GITHUB_TOKEN (read-only here; `actions: read` only to download the previous run's
-# artifact). It fetches the chosen stores politely (scripts/ops/delta_fetch.py: resumable crawl for
-# the first pass, sitemap delta afterwards, <= 1 request/s per domain, no evasion), builds into a
-# scratch directory and uploads the state file and the build report as workflow ARTIFACTS. It
-# writes nothing to the index, a bucket or a release.
+# artifacts). It fetches the chosen stores politely (scripts/ops/delta_fetch.py: resumable crawl for
+# the first pass, sitemap-driven fetching for stores whose feed pages are capped and for daily
+# deltas, <= 1 request/s per domain, no evasion), builds into a scratch directory and uploads the
+# state file and the build report as workflow ARTIFACTS. It writes nothing to the index, a bucket
+# or a release.
 #
-# FIRST CRAWL IS RESUMABLE ACROSS DISPATCHES. The state file carries a per-store cursor; each run
-# fetches at most `pages_per_store` feed pages per store. To continue, pass the previous run's id:
-#   gh workflow run incremental-build-dry-run.yml --ref <branch> -f stores=libas,snitch \
-#       -f embedder=real                                  # run 1: fresh state
-#   gh workflow run incremental-build-dry-run.yml --ref <branch> -f stores=libas,snitch \
-#       -f embedder=real -f prev_run_id=<run id of run 1> # run 2: continues from the cursor
-# (`prev_state_tag` still works for a state published as an index-state-* pre-release.)
+# CRAWL PROGRESS NEVER DEPENDS ON THE BUILD. Right after the fetch, a first artifact
+# `incremental-build-dry-run-fetch` is uploaded (fetch.json, fetch-state.json.gz with the cursors and
+# handle maps, and this run's raw product pages). The final artifact `incremental-build-dry-run`
+# (index-state.npz, report, fetch.json, fetch-state.json.gz, memory log) is uploaded with
+# `if: always()`. A failed or cancelled build therefore loses nothing.
+#
+# FIRST CRAWL IS RESUMABLE ACROSS DISPATCHES. To continue, pass the previous run's id:
+#   gh workflow run incremental-build-dry-run.yml --ref <branch> -f stores=<slugs> -f embedder=real
+#   gh workflow run incremental-build-dry-run.yml --ref <branch> -f stores=<slugs> -f embedder=real \
+#       -f prev_run_id=<run id of the previous run>
+# prev_run_id restores the cursors (fetch-state), the previous index-state.npz when that run's build
+# finished, and this run's raw pages when it did not (so they are built now, not re-fetched). If the
+# previous build failed and an EARLIER run holds the last good index-state.npz, also pass
+# prev_state_run_id=<that run>. (`prev_state_tag` still works for an index-state-* pre-release.)
+# Keep the same `stores` list across the runs of one crawl.
 #
 # embedder=real needs the exported ONNX encoders (the same files prod serves; produced by
 # scripts/export_onnx.py, which needs torch and is therefore NOT run here). They are restored from
@@ -36,13 +45,19 @@ on:
         type: choice
         options: [fake, real]
       pages_per_store:
-        description: "Max feed pages (or per-product requests) per store per run; the rest resumes next run"
+        description: "Max feed pages per store per run (page crawl); the rest resumes next run"
         default: "60"
+      products_per_store:
+        description: "Max per-product requests per store per run (sitemap-driven fetching)"
+        default: "1500"
       min_gap_s:
         description: "Seconds between requests to one domain (>= 1.0; raise only to be gentler)"
         default: "1.0"
       prev_run_id:
-        description: "Optional run id of a previous dry run: its artifact supplies the previous state"
+        description: "Optional run id of a previous dry run: supplies cursors, state and raw pages"
+        default: ""
+      prev_state_run_id:
+        description: "Optional run id whose index-state.npz is the previous state (default: prev_run_id)"
         default: ""
       prev_state_tag:
         description: "Optional pre-release tag index-state-* to read the previous state from"
@@ -67,13 +82,15 @@ jobs:
     timeout-minutes: 120
     permissions:
       contents: read
-      actions: read  # gh run download of the previous dry run's artifact (same repository only)
+      actions: read  # gh run download of previous dry runs' artifacts (same repository only)
     env:
       STORES: ${{ inputs.stores }}
       EMBEDDER: ${{ inputs.embedder }}
       PAGES: ${{ inputs.pages_per_store }}
+      PRODUCTS: ${{ inputs.products_per_store }}
       MIN_GAP: ${{ inputs.min_gap_s }}
       PREV_RUN: ${{ inputs.prev_run_id }}
+      PREV_STATE_RUN: ${{ inputs.prev_state_run_id }}
       PREV_TAG: ${{ inputs.prev_state_tag }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -88,8 +105,10 @@ jobs:
       - name: Validate inputs
         run: |
           case "$PAGES" in ''|*[!0-9]*) echo "pages_per_store must be an integer"; exit 1;; esac
+          case "$PRODUCTS" in ''|*[!0-9]*) echo "products_per_store must be an integer"; exit 1;; esac
           case "$MIN_GAP" in ''|*[!0-9.]*) echo "min_gap_s must be a number"; exit 1;; esac
           case "$PREV_RUN" in *[!0-9]*) echo "prev_run_id must be digits"; exit 1;; esac
+          case "$PREV_STATE_RUN" in *[!0-9]*) echo "prev_state_run_id must be digits"; exit 1;; esac
           awk "BEGIN { exit !($MIN_GAP >= 1.0) }" || { echo "min_gap_s must be >= 1.0"; exit 1; }
 
       # Runtime requirements only: onnxruntime and tokenizers are pinned there. No torch.
@@ -114,38 +133,85 @@ jobs:
 
       - name: Previous state (optional)
         run: |
-          mkdir -p prev
+          mkdir -p prev raw
           if [ -n "$PREV_RUN" ]; then
-            gh run download "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --name incremental-build-dry-run --dir prev_dl
-            found=$(find prev_dl -name index-state.npz | head -n 1)
-            [ -n "$found" ] || { echo "no index-state.npz in run $PREV_RUN artifact"; exit 1; }
+            # Final artifact: index-state.npz when that build finished. Fetch artifact: cursors and
+            # raw pages, uploaded before the build, so it exists even if the build died.
+            gh run download "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --name incremental-build-dry-run --dir prev_dl || echo "no final artifact in run $PREV_RUN"
+            gh run download "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --name incremental-build-dry-run-fetch --dir prev_fetch || echo "no fetch artifact in run $PREV_RUN"
+            fs=$(find prev_fetch prev_dl -name fetch-state.json.gz 2>/dev/null | head -n 1)
+            [ -n "$fs" ] || { echo "run $PREV_RUN has no fetch-state.json.gz: nothing to resume"; exit 1; }
+            cp "$fs" prev/fetch-state.json.gz
+            found=$(find prev_dl -name index-state.npz 2>/dev/null | head -n 1)
+            if [ -n "$found" ]; then
+              cp "$found" prev/index-state.npz
+            elif [ -d prev_fetch/raw ]; then
+              echo "run $PREV_RUN built no state: its raw pages are restored and built now"
+              cp prev_fetch/raw/* raw/
+            fi
+          fi
+          if [ -n "$PREV_STATE_RUN" ]; then
+            gh run download "$PREV_STATE_RUN" --repo "$GITHUB_REPOSITORY" --name incremental-build-dry-run --dir prev_state_dl
+            found=$(find prev_state_dl -name index-state.npz | head -n 1)
+            [ -n "$found" ] || { echo "no index-state.npz in run $PREV_STATE_RUN artifact"; exit 1; }
             cp "$found" prev/index-state.npz
-          elif [ -n "$PREV_TAG" ]; then
+          elif [ -z "$PREV_RUN" ] && [ -n "$PREV_TAG" ]; then
             case "$PREV_TAG" in index-state-*) ;; *) echo "tag must match index-state-*"; exit 1;; esac
             gh release download "$PREV_TAG" --repo "$GITHUB_REPOSITORY" --pattern index-state.npz --dir prev
           fi
+          ls -la prev raw | head -n 20
 
-      - name: "Fetch (polite - resumable crawl, then sitemap delta)"
+      - name: "Fetch (polite - resumable crawl, sitemap-driven fetching)"
         run: |
+          # Cursors come from the previous fetch-state when there is one (newest), else from the
+          # previous index-state.npz header.
           PREV_ARG=""
-          if [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
+          if [ -f prev/fetch-state.json.gz ]; then PREV_ARG="--state-in prev/fetch-state.json.gz";
+          elif [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
           python scripts/ops/delta_fetch.py --out fetch.json --raw-dir raw --only "$STORES" \
-            --pages-per-store "$PAGES" --min-gap "$MIN_GAP" $PREV_ARG | tee fetch.md
+            --pages-per-store "$PAGES" --products-per-store "$PRODUCTS" --min-gap "$MIN_GAP" \
+            $PREV_ARG | tee fetch.md
           { echo "## Fetch"; cat fetch.md; } >> "$GITHUB_STEP_SUMMARY"
 
+      # Uploaded BEFORE the build: crawl progress must survive a build that fails, is cancelled or
+      # takes the runner down. Raw pages are gzip JSON (small next to the state file).
+      - name: Upload fetch progress (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: incremental-build-dry-run-fetch
+          path: |
+            fetch.json
+            fetch-state.json.gz
+            raw
+          retention-days: 14
+
       - name: Incremental build
+        id: build
         env:
           ONNX_MODEL_DIR: ${{ github.workspace }}/onnx_models
         run: |
           mkdir -p out
           PREV_ARG=""
           if [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
-          python scripts/ops/incremental_build.py --fetch-summary fetch.json --raw-dir raw \
+          free -m
+          rc=0
+          # peak RSS and wall time land in out/time.txt (uploaded with the artifact)
+          /usr/bin/time -v -o out/time.txt python scripts/ops/incremental_build.py \
+            --fetch-summary fetch.json --raw-dir raw \
             $PREV_ARG --state-out out/index-state.npz --report-json out/report.json \
-            --report-md out/report.md --embedder "$EMBEDDER"
+            --report-md out/report.md --embedder "$EMBEDDER" || rc=$?
+          free -m
+          grep -E "Maximum resident|Elapsed" out/time.txt || true
+          { echo "## Build memory"; grep -E "Maximum resident|Elapsed" out/time.txt || true; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "build exit code $rc"
+            (dmesg 2>/dev/null | grep -i -E "out of memory|killed process" | tail -n 3) || true
+            exit "$rc"
+          fi
           cat out/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload state and report (artifacts only)
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: incremental-build-dry-run
@@ -153,8 +219,11 @@ jobs:
             out/index-state.npz
             out/report.json
             out/report.md
+            out/time.txt
             fetch.json
-          # A multi-dispatch crawl reads the previous run's artifact: keep it for two weeks.
+            fetch-state.json.gz
+          if-no-files-found: ignore
+          # A multi-dispatch crawl reads the previous run's artifacts: keep them for two weeks.
           retention-days: 14
 
   publish-state:
