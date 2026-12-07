@@ -12,6 +12,7 @@ docs/ops/incremental-build-rules.md section 4.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -19,18 +20,17 @@ from pathlib import Path
 
 import numpy as np
 
-SCHEMA_VERSION = 2  # v1 carried image vectors; v2 carries CLIP text vectors instead
+# v1 carried image vectors; v2 carries CLIP text vectors instead; v3 stores the row JSON as one
+# utf-8 byte blob + offsets (v2's fixed-width unicode array cost 4 bytes x the LONGEST row x rows:
+# ~1.2 GB for 105K rows, twice over with the checksum copy). v2 files are still readable.
+SCHEMA_VERSION = 3
+READABLE_VERSIONS = (2, 3)
 TEXT_DIM = 384  # MiniLM, same as src/retrieval/build_manifest.DENSE_DIM
 CLIP_DIM = 512  # CLIP ViT-B/32 text space, same as build_manifest.CLIP_DIM
 
-_ARRAYS = (
-    "store",
-    "article_id",
-    "content_hash",
-    "row_json",
-    "text_vec",
-    "clip_vec",
-)
+_COMMON = ("store", "article_id", "content_hash", "text_vec", "clip_vec")
+_ARRAYS_V2 = (*_COMMON, "row_json")
+_ARRAYS_V3 = (*_COMMON, "row_blob", "row_off")
 
 
 class StateError(Exception):
@@ -74,7 +74,7 @@ def _checksum(arrays: dict[str, np.ndarray]) -> str:
     for name in sorted(arrays):
         a = np.ascontiguousarray(arrays[name])
         h.update(f"{name}|{a.dtype.str}|{a.shape}|".encode())
-        h.update(a.tobytes())
+        h.update(a.reshape(-1).view(np.uint8))  # same bytes as tobytes(), without the copy
     return h.hexdigest()
 
 
@@ -85,14 +85,18 @@ def _to_arrays(state: IndexState) -> dict[str, np.ndarray]:
     for i, r in enumerate(state.rows):
         text[i] = r.text_vec
         clip[i] = r.clip_vec
+    encoded = [
+        json.dumps(r.row, sort_keys=True, ensure_ascii=False).encode("utf-8") for r in state.rows
+    ]
+    offsets = np.zeros(n + 1, dtype=np.int64)
+    np.cumsum([len(b) for b in encoded], out=offsets[1:])
+    blob = np.frombuffer(b"".join(encoded), dtype=np.uint8)
     return {
         "store": np.array([r.store for r in state.rows], dtype=np.str_),
         "article_id": np.array([r.article_id for r in state.rows], dtype=np.str_),
         "content_hash": np.array([r.content_hash for r in state.rows], dtype=np.str_),
-        "row_json": np.array(
-            [json.dumps(r.row, sort_keys=True, ensure_ascii=False) for r in state.rows],
-            dtype=np.str_,
-        ),
+        "row_blob": blob,
+        "row_off": offsets,
         "text_vec": text,
         "clip_vec": clip,
     }
@@ -125,14 +129,25 @@ def read_state(path: Path) -> IndexState:
     try:
         with np.load(path, allow_pickle=False) as z:
             header = json.loads(str(z["header"]))
-            arrays = {name: z[name] for name in _ARRAYS}
+            version = header.get("schema_version")
+            if version not in READABLE_VERSIONS:
+                raise StateError(
+                    f"unsupported state schema_version {version!r}; "
+                    f"this reader handles {READABLE_VERSIONS}"
+                )
+            arrays = {name: z[name] for name in (_ARRAYS_V3 if version == 3 else _ARRAYS_V2)}
     except (OSError, ValueError, KeyError) as exc:
         raise StateError(f"cannot read state file {path}: {exc}") from exc
-    if header.get("schema_version") != SCHEMA_VERSION:
-        raise StateError(
-            f"unsupported state schema_version {header.get('schema_version')!r}; "
-            f"this reader handles {SCHEMA_VERSION}"
-        )
+    if version == 3:
+        blob, off = arrays["row_blob"], arrays["row_off"]
+
+        def row_json(i: int) -> str:
+            return bytes(blob[off[i] : off[i + 1]]).decode("utf-8")
+    else:
+
+        def row_json(i: int) -> str:
+            return str(arrays["row_json"][i])
+
     dims = header.get("dims") or {}
     if dims.get("text") != TEXT_DIM or dims.get("clip") != CLIP_DIM:
         raise StateError(f"state dims {dims} do not match {TEXT_DIM}/{CLIP_DIM}")
@@ -143,7 +158,7 @@ def read_state(path: Path) -> IndexState:
             store=str(arrays["store"][i]),
             article_id=str(arrays["article_id"][i]),
             content_hash=str(arrays["content_hash"][i]),
-            row=json.loads(str(arrays["row_json"][i])),
+            row=json.loads(row_json(i)),
             text_vec=arrays["text_vec"][i].copy(),
             clip_vec=arrays["clip_vec"][i].copy(),
         )
@@ -169,6 +184,37 @@ def read_store_meta(path: Path) -> dict[str, dict]:
             header = json.loads(str(z["header"]))
     except (OSError, ValueError, KeyError) as exc:
         raise StateError(f"cannot read state file {path}: {exc}") from exc
-    if header.get("schema_version") != SCHEMA_VERSION:
+    if header.get("schema_version") not in READABLE_VERSIONS:
         raise StateError(f"unsupported state schema_version {header.get('schema_version')!r}")
     return dict(header.get("store_meta") or {})
+
+
+FETCH_STATE_VERSION = 1
+
+
+def write_fetch_state(stores: dict[str, dict], path: Path) -> None:
+    """Write the per-store fetch meta (cursors, handle maps) as ``fetch-state.json.gz``.
+
+    Written by ``delta_fetch`` right after the fetch, so crawl progress survives a failed build.
+    """
+    payload = {"version": FETCH_STATE_VERSION, "stores": stores}
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(gzip.compress(json.dumps(payload, sort_keys=True).encode("utf-8")))
+    tmp.replace(path)
+
+
+def read_fetch_state(path: Path) -> dict[str, dict]:
+    """Per-store fetch meta from ``fetch-state.json.gz``. Raises ``StateError`` when unreadable."""
+    try:
+        payload = json.loads(gzip.decompress(path.read_bytes()))
+        version = payload["version"]
+        if version != FETCH_STATE_VERSION:
+            raise StateError(f"unsupported fetch-state version {version!r}")
+        return dict(payload["stores"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise StateError(f"cannot read fetch state {path}: {exc}") from exc
+
+
+def read_any_store_meta(path: Path) -> dict[str, dict]:
+    """Store meta from a state ``.npz`` or a ``fetch-state.json.gz`` (chosen by suffix)."""
+    return read_fetch_state(path) if path.suffix == ".gz" else read_store_meta(path)

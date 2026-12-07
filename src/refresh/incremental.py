@@ -65,6 +65,9 @@ class FeedStore:
     incremental: bool = False
     known_ids: set[str] | None = None
     meta: dict[str, Any] | None = None
+    # When set, called once for this store instead of reading ``products`` (keeps the raw JSON of
+    # all stores from sitting in memory at once; ``products`` is then empty).
+    loader: Callable[[], list[dict]] | None = None
 
 
 @dataclass
@@ -200,8 +203,9 @@ def build_incremental(
             carry(st_status)
             continue
 
+        products = feed.loader() if feed.loader is not None else feed.products
         items: dict[str, dict[str, Any]] = {}
-        for p in feed.products:
+        for p in products:
             it = item_view(p)
             items.setdefault(it["id"], it)
         rep["fetched"] = len(items)
@@ -212,10 +216,12 @@ def build_incremental(
         }
         todo = [
             p
-            for p in feed.products
+            for p in products
             if str(p.get("id", "")) in candidates and str(p.get("id", "")) not in unchanged
         ]
+        del products  # one store's raw JSON at a time: the rest of the build keeps only item views
         prepared = {str(r["article_id"]): _clean_row(r) for r in prepare(slug, todo)}
+        del todo
         retained: set[str] = set()
         if feed.incremental:
             retained = {

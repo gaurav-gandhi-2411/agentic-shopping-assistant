@@ -19,6 +19,7 @@ scripts/build_clip_index.py, ``CLIPEncoder.encode_texts``); no image is download
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -168,19 +169,41 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
                 inc.FeedStore(
                     s["slug"],
                     s["status"],
-                    load_pages(raw_dir, s["slug"]),
                     incremental=True,
                     known_ids=known if meta.get("crawl") == "complete" else None,
                     meta=meta,
+                    loader=lambda slug=s["slug"]: load_pages_latest(raw_dir, slug),
                 )
             )
             continue
         if s["status"] != inc.OK:
             feeds.append(inc.FeedStore(s["slug"], s["status"]))
             continue
-        products = load_pages(raw_dir, s["slug"])
-        feeds.append(inc.FeedStore(s["slug"], inc.OK if products else "no_pages", products))
+        has_pages = any(raw_dir.glob(f"{s['slug']}__p*.json.gz"))
+        feeds.append(
+            inc.FeedStore(
+                s["slug"],
+                inc.OK if has_pages else "no_pages",
+                loader=(lambda slug=s["slug"]: load_pages(raw_dir, slug)) if has_pages else None,
+            )
+        )
     return feeds
+
+
+def load_pages_latest(raw_dir: Path, slug: str) -> list[dict]:
+    """Distinct products of ``<slug>__pNNNN.json.gz`` files, the NEWEST file winning per id.
+
+    ``delta_fetch`` numbers its page files after any already in the directory, so a re-fetched
+    product (changed since an earlier run whose build never finished) supersedes the older copy.
+    """
+    seen: set[object] = set()
+    out: list[dict] = []
+    for f in sorted(raw_dir.glob(f"{slug}__p*.json.gz"), reverse=True):
+        for p in json.loads(gzip.decompress(f.read_bytes()))["products"]:
+            if p.get("id") not in seen:
+                seen.add(p.get("id"))
+                out.append(p)
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
