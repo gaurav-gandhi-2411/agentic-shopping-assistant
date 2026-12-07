@@ -11,10 +11,10 @@
 #       --extra-index-url https://pypi.org/simple -r requirements-export.txt
 torch==2.15.0
 sentence-transformers==5.7.0
-transformers==5.10.4
+transformers==5.26.0
 # transformers 5.10.4 constrains tokenizers to <0.23; the runtime pin in requirements.txt is the
 # same version so the tokenizer.json written here is read by the identical library.
-tokenizers==0.22.2
+tokenizers==0.23.3
 onnx==1.23.2
 onnxruntime==1.32.0
 numpy==2.4.6
