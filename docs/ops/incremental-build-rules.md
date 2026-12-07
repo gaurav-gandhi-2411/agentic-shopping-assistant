@@ -178,3 +178,27 @@ version stays 2 and older files read as `{}`).
 - Memory (synthetic 109,975 products, 38 stores, embedder=fake, cold start, Windows peak working set
   of the build process): 5,145 MB before, 2,140 MB after; warm start from the 105,740-row state
   2,066 MB. The workflow logs `free -m` and `/usr/bin/time -v` peak RSS around the build.
+
+### 7c. Page cap confirmed, collections fallback, comparison (after dry runs A 47783323634 and B 47785291618)
+
+- The page cap is CONFIRMED: libas page 101 answered `HTTP 400 {"errors":"Page * Limit exceeds the 25000 limit."}`.
+- An empty sitemap now records (fetch.json `sitemap_diag`, one line in the detail): the HTTP status, content type
+  and entry counts of `sitemap.xml`; per child sitemap its path, verdict (`ok`, `foreign_host`, `not_https`,
+  `not_product`), status and `<url>` / product-url counts; whether robots.txt disallows them. Possible causes
+  from the code alone (live site unknown): a child on another host (apex vs www) is skipped by the same-host
+  rule; `http://` children are skipped; a child without `product` in its path is skipped; a gzip child is
+  decoded as text and matches nothing; namespaced tags (`ns:loc`) or CDATA do not match the regexes; a product
+  `<loc>` without `/products/<ascii handle>` is skipped. The diagnostics tell which one it is.
+- Collections fallback (sitemap yields nothing): `/collections.json?limit=250&page=N` discovery, then
+  `/collections/<handle>/products.json` page by page (each collection is under the cap), `all` and `frontpage`
+  skipped by `META_COLLECTIONS`, deduped by handle, a product is emitted when unknown or its `updated_at` is
+  newer, budget `--pages-per-store` feed pages per run, cursor `coll` (names, idx, page) persisted, a finished
+  pass restarts next run. Nothing is marked gone in collection mode (a product outside every collection must
+  not be dropped), so removals need a working sitemap or another source.
+- `scripts/ops/compare_served_vs_state.py` compares a state with the served catalogue offline (join key
+  `article_id`, cross-check `pdp_handle`, public stores only); output in `reports/6e-dry-run/`.
+- Vector comparison for a real-embedder run: for items whose `search_text` is unchanged, cosine between the
+  state vectors and the served `dense.faiss` / `clip.faiss` vectors (reconstruct by article_id), threshold
+  min >= 0.9999 for MiniLM; CLIP text vectors in the served index come from pre-cleaning `search_text` for
+  ~27% of rows (measured 2026-12-07), so compare CLIP only where the served and rebuilt `search_text` are
+  identical. A fake-embedder state holds hash vectors: that comparison is meaningless.
