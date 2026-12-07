@@ -135,12 +135,12 @@ version stays 2 and older files read as `{}`).
   <= 60 s, then the store STOPS for the run (cursor and progress kept, status `partial`). No change
   of network, IP, User-Agent or TLS stack, ever.
 - Crawl mode (no completed crawl in the state): `/products.json` pages from the persisted cursor
-  `next_page`, at most `--pages-per-store` (default 60) per run; `crawl: complete` on a short or empty
-  page. An empty first page is `empty`, never a complete crawl.
-- Delta mode (crawl complete): `sitemap.xml` -> `sitemap_products_*.xml` (same host only, https;
-  regex-parsed, DOCTYPE/ENTITY rejected). NEW handles and handles whose `lastmod` is later than the
-  stored one are fetched one by one (`/products/<handle>.json`), at most `--pages-per-store` per
-  run; leftovers stay queued. GONE = known handle absent from the sitemap. An empty sitemap, or one
+  `next_page`, within the shared per-store request budget (7d; superseded the earlier 60-page default);
+  `crawl: complete` on a short or empty page. An empty first page is `empty`, never a complete crawl.
+- Delta mode (crawl complete): `sitemap.xml` -> `sitemap_products_*.xml` (same site only, https;
+  regex-parsed, DOCTYPE/ENTITY rejected). NEW handles and handles whose sitemap `lastmod` is later than
+  the stored sitemap lastmod (7d) are fetched one by one (`/products/<handle>.json`) within the shared
+  budget; leftovers stay queued. GONE = known handle absent from the sitemap. An empty sitemap, or one
   that drops more than half of >= 20 known handles, fails closed (status `sitemap_empty` /
   `sitemap_shrink`, store carried over, meta unchanged).
 - Builder: a `delta_fetch` store is incremental. Previous rows that were not fetched are RETAINED;
@@ -169,8 +169,8 @@ version stays 2 and older files read as `{}`).
   items. Evidence: libas stopped at page 99 (429) and at page ~101 (non-429 `http_error`) at about
   25,000 items. A non-429, non-challenge error (`http_error` or 404) with >= 24,000 handles known
   switches the store to sitemap-driven fetching (`crawl: sitemap`): the sitemap handles not yet known
-  are fetched one by one, at most `--products-per-store` (default 1500) requests per run, the rest
-  queued in the persisted handle map. While queued, `known_ids` is not authoritative (nothing is
+  are fetched one by one within the shared request budget (7d), the rest queued in the persisted
+  handle map. While queued, `known_ids` is not authoritative (nothing is
   dropped); when the queue is empty the crawl becomes `complete`. Same etiquette as everywhere.
 - State schema 3: the row JSON is one utf-8 blob plus offsets. The v2 fixed-width unicode column
   cost 4 bytes x the longest row x rows and a full copy for the checksum. v2 files stay readable.
@@ -192,7 +192,7 @@ version stays 2 and older files read as `{}`).
 - Collections fallback (sitemap yields nothing): `/collections.json?limit=250&page=N` discovery, then
   `/collections/<handle>/products.json` page by page (each collection is under the cap), `all` and `frontpage`
   skipped by `META_COLLECTIONS`, deduped by handle, a product is emitted when unknown or its `updated_at` is
-  newer, budget `--pages-per-store` feed pages per run, cursor `coll` (names, idx, page) persisted, a finished
+  newer, shared request budget (7d), cursor `coll` (names, idx, page) persisted, a finished
   pass restarts next run. Nothing is marked gone in collection mode (a product outside every collection must
   not be dropped), so removals need a working sitemap or another source.
 - `scripts/ops/compare_served_vs_state.py` compares a state with the served catalogue offline (join key
@@ -202,3 +202,32 @@ version stays 2 and older files read as `{}`).
   min >= 0.9999 for MiniLM; CLIP text vectors in the served index come from pre-cleaning `search_text` for
   ~27% of rows (measured 2026-12-07), so compare CLIP only where the served and rebuilt `search_text` are
   identical. A fake-embedder state holds hash vectors: that comparison is meaningless.
+
+### 7d. Hosts, lastmod baseline, one request budget, collection order (after dry run C 47794261985)
+
+- Hosts: a child sitemap is followed when its host is the registered domain or its `www.`/apex alias
+  (`libas.in` <-> `www.libas.in`), https only; any other host stays `foreign_host`. The throttle keys
+  the alias pair as one domain, so the 1 request/s ceiling holds across both. Evidence: libas
+  `sitemap.xml` listed 48 children, all on `www.libas.in`; all were rejected.
+- lastmod baseline: each handle entry is `[id, product updated_at, sitemap lastmod]`. The two clocks are
+  never compared. `changed` = sitemap lastmod later than the stored SITEMAP lastmod. A known handle with
+  no stored lastmod (every handle after a crawl, and every handle in a state written before this
+  change) gets the lastmod RECORDED and is not refetched (`baseline` count); only handles new to the
+  state are fetched on that first delta run. Evidence: run C compared lastmod with `updated_at` and
+  nearly every product looked changed (daivik 2,644 of ~2,645).
+- ONE request budget per store per run (`--requests-per-store`, workflow input `requests_per_store`,
+  default 80) shared by feed pages, collection pages, sitemap requests and per-product requests;
+  retries count; robots.txt is not counted. A 429 still stops the store for the run. Evidence: run C
+  made ~115-121 requests per store and got HTTP 429 on 19 of 37 delta stores; runs A/B made ~60-61 with
+  none. Practical burst tolerance is about 100 requests per domain; do not probe for the limit again. The
+  sitemap is diffed only when read completely (<= 1 + 60 requests); with a smaller budget the store
+  reports `partial` and nothing changes (no cursor for a half-read sitemap: a partial map would read as
+  mass removal).
+- `sitemap_product_count` (product `<loc>` entries over all `sitemap_products_*.xml`) is recorded per
+  store in fetch.json and the table whenever the sitemap is read.
+- Page-capped stores (`crawl: sitemap`), per run, in this order: sitemap read (count, lastmod baseline,
+  unknown handles) -> collection pass with the remaining budget -> per-product requests for handles
+  still unknown (last resort). Collections are read biggest `products_count` first, zero-count ones are
+  skipped, `all`/`frontpage` skipped; with a sitemap only handles it lists are tracked. The pass stops
+  (`coll_done`, `coll_stalled`) when each of the last `COLL_STALL_PASSES` (3) collections added fewer
+  than `COLL_STALL_MIN_NEW` (5) unknown products; later runs skip the pass and use the sitemap path.
