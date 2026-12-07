@@ -38,20 +38,45 @@ def _check(text: str) -> None:
         raise SitemapError("sitemap too large")
 
 
-def parse_sitemap_index(text: str, domain: str) -> list[str]:
-    """Product sitemap URLs from ``sitemap.xml``: same host as ``domain``, https, ``products`` in
-    the file name, at most ``MAX_SITEMAPS``. Foreign hosts are ignored (never followed)."""
+def index_children(text: str, domain: str) -> list[tuple[str, str]]:
+    """Every child sitemap of ``sitemap.xml`` as ``(url, verdict)``: ``ok`` (followed), or why it is
+    skipped: ``foreign_host`` (not ``domain``), ``not_https``, ``not_product`` (no ``product`` in the
+    path). The verdicts feed the diagnostics of a sitemap that yields no products."""
     _check(text)
-    out: list[str] = []
+    out: list[tuple[str, str]] = []
     for block in _SITEMAP_RE.findall(text):
         m = _LOC_RE.search(block)
         if not m:
             continue
         url = html.unescape(m.group(1))
         parts = urlsplit(url)
-        if parts.scheme == "https" and parts.hostname == domain and "product" in parts.path:
-            out.append(url)
-    return out[:MAX_SITEMAPS]
+        if parts.scheme != "https":
+            verdict = "not_https"
+        elif parts.hostname != domain:
+            verdict = "foreign_host"
+        elif "product" not in parts.path:
+            verdict = "not_product"
+        else:
+            verdict = "ok"
+        out.append((url, verdict))
+    return out
+
+
+def parse_sitemap_index(text: str, domain: str) -> list[str]:
+    """Product sitemap URLs from ``sitemap.xml``: same host as ``domain``, https, ``products`` in
+    the file name, at most ``MAX_SITEMAPS``. Foreign hosts are ignored (never followed)."""
+    return [u for u, verdict in index_children(text, domain) if verdict == "ok"][:MAX_SITEMAPS]
+
+
+def count_entries(text: str) -> dict[str, int]:
+    """Counts for diagnostics: ``<sitemap>`` entries, ``<url>`` entries, and URLs with a product
+    handle (``/products/<handle>``)."""
+    urls = _URL_RE.findall(text)
+    handles = 0
+    for block in urls:
+        m = _LOC_RE.search(block)
+        handles += 1 if m and handle_of(m.group(1)) else 0
+    return {"sitemap": len(_SITEMAP_RE.findall(text)), "url": len(urls), "product_url": handles}
 
 
 def handle_of(loc: str) -> str | None:

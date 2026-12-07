@@ -32,6 +32,7 @@ import gzip
 import json
 import sys
 import time
+import urllib.robotparser
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -65,7 +66,10 @@ DEFAULT_PRODUCTS_PER_STORE = 1500
 # page 99 (429, run 47774869490) and at page ~101 with a non-429 http_error (run 47779081212), both
 # at ~25,000 items. A non-429 error with at least this many handles known switches the store to
 # sitemap-driven fetching; a transient 5xx there does the same, which is harmless (slower, not wrong).
-PAGE_CAP_ITEMS = 24_000
+PAGE_CAP_ITEMS = 24_000  # CONFIRMED by run B: HTTP 400 {"errors":"Page * Limit exceeds the 25000 limit."}
+# Collections skipped by the collection crawl (explicit, not a heuristic): both list (nearly) the
+# whole catalogue and are capped like /products.json, so they only duplicate the reachable 25,000.
+META_COLLECTIONS = frozenset({"all", "frontpage"})
 SITEMAP_EMPTY = "sitemap_empty"
 SITEMAP_SHRINK = "sitemap_shrink"
 SITEMAP_INVALID = "sitemap_invalid"
@@ -143,6 +147,98 @@ def crawl_store(
     return {"crawl": crawl, "next_page": page, "handles": handles}
 
 
+def _snippet(text: str, n: int = 100) -> str:
+    return " ".join(text[:n].split())
+
+
+def load_sitemap(
+    fx: rf.StoreFetcher, record: StoreRecord, res: rf.FetchResult
+) -> tuple[dict[str, str] | None, dict[str, Any]]:
+    """``handle -> lastmod`` from sitemap.xml and its product child sitemaps, plus a diagnostics dict
+    (statuses, content types, entry counts per type, child verdicts; paths only, no payload).
+
+    Returns ``(None, diag)`` when a request stopped the store (``res`` holds the reason). Raises
+    ``delta.SitemapError`` for an unsafe document.
+    """
+    domain = record.domain or ""
+    diag: dict[str, Any] = {}
+    resp = _get(fx, f"https://{domain}/sitemap.xml", res)
+    if resp is None or not _usable(resp, res, "sitemap.xml"):
+        return None, diag
+    diag["index"] = {
+        "status": resp.status,
+        "content_type": resp.headers.get("content-type", ""),
+        "chars": len(resp.body),
+        "head": _snippet(resp.body),
+        **delta.count_entries(resp.body),
+    }
+    diag["children"] = []
+    sitemap: dict[str, str] = {}
+    followed = 0
+    for url, verdict in delta.index_children(resp.body, domain):
+        parts = urlsplit(url)
+        entry: dict[str, Any] = {"path": parts.path, "verdict": verdict}
+        if verdict == "foreign_host":
+            entry["host"] = parts.hostname or ""
+        if verdict == "ok" and followed < delta.MAX_SITEMAPS:
+            followed += 1
+            sub = _get(fx, url, res)
+            if sub is None or not _usable(sub, res, "product sitemap"):
+                return None, diag
+            entry.update(
+                status=sub.status,
+                content_type=sub.headers.get("content-type", ""),
+                chars=len(sub.body),
+                **delta.count_entries(sub.body),
+            )
+            sitemap.update(delta.parse_product_sitemap(sub.body))
+        diag["children"].append(entry)
+    return sitemap, diag
+
+
+def robots_diag(
+    fx: rf.StoreFetcher, record: StoreRecord, res: rf.FetchResult, diag: dict[str, Any]
+) -> None:
+    """Adds whether robots.txt disallows sitemap.xml and each child sitemap (one extra request, only
+    on the empty-sitemap path). Never changes ``res``' status."""
+    saved = (res.status, res.detail)
+    resp = _get(fx, f"https://{record.domain}/robots.txt", res)
+    res.status, res.detail = saved
+    if resp is None or resp.status != 200:
+        diag["robots"] = {"status": None if resp is None else resp.status}
+        return
+    parser = urllib.robotparser.RobotFileParser()
+    parser.parse(resp.body.splitlines())
+    paths = ["/sitemap.xml", *[c["path"] for c in diag.get("children", [])]]
+    diag["robots"] = {
+        "status": 200,
+        "disallowed": [p for p in paths if not parser.can_fetch(rf.ROBOTS_TOKEN, f"https://{record.domain}{p}")],
+        "sitemap_directives": [
+            urlsplit(s).path for s in (parser.site_maps() or [])  # paths only
+        ],
+    }
+
+
+def diag_summary(diag: dict[str, Any]) -> str:
+    """One line for the fetch table: what the sitemap and its children looked like."""
+    idx = diag.get("index", {})
+    kids = diag.get("children", [])
+    verdicts: dict[str, int] = {}
+    for c in kids:
+        verdicts[c["verdict"]] = verdicts.get(c["verdict"], 0) + 1
+    followed = [
+        f"{c['path']} HTTP {c['status']} urls={c['url']} products={c['product_url']}"
+        for c in kids
+        if "status" in c
+    ]
+    robots = diag.get("robots", {})
+    return (
+        f"index HTTP {idx.get('status')} {idx.get('content_type')!r} sitemaps={idx.get('sitemap')} "
+        f"urls={idx.get('url')}; children {verdicts or 'none'}; followed {followed or 'none'}; "
+        f"robots disallows {robots.get('disallowed', robots.get('status'))}"
+    )
+
+
 def delta_store(
     fx: rf.StoreFetcher,
     record: StoreRecord,
@@ -155,21 +251,18 @@ def delta_store(
     """Sitemap diff, then fetch up to ``max_requests`` new/changed products; return updated meta."""
     domain = record.domain or ""
     known = _handles(meta)
-    resp = _get(fx, f"https://{domain}/sitemap.xml", res)
-    if resp is None or not _usable(resp, res, "sitemap.xml"):
-        return meta
-    sitemap: dict[str, str] = {}
     try:
-        for url in delta.parse_sitemap_index(resp.body, domain):
-            sub = _get(fx, url, res)
-            if sub is None or not _usable(sub, res, "product sitemap"):
-                return meta
-            sitemap.update(delta.parse_product_sitemap(sub.body))
+        sitemap, diag = load_sitemap(fx, record, res)
     except delta.SitemapError as exc:
         res.status, res.detail = SITEMAP_INVALID, str(exc)
         return meta
+    if sitemap is None:  # a request stopped the store; res holds the reason
+        return meta
     if not sitemap and known:  # fail closed: an empty sitemap must never delete a whole store
-        res.status, res.detail = SITEMAP_EMPTY, "sitemap lists no products but the state has some"
+        robots_diag(fx, record, res, diag)
+        info["sitemap_diag"] = diag
+        res.status = SITEMAP_EMPTY
+        res.detail = "sitemap lists no products but the state has some: " + diag_summary(diag)
         return meta
     new, changed, gone = delta.plan_delta(sitemap, known)
     if len(known) >= GONE_GUARD_MIN_KNOWN and len(gone) > GONE_GUARD_RATIO * len(known):
@@ -207,6 +300,109 @@ def delta_store(
     return {"crawl": "sitemap" if still_crawling else "complete", "next_page": 1, "handles": handles}
 
 
+def collections_store(
+    fx: rf.StoreFetcher,
+    record: StoreRecord,
+    meta: dict[str, Any],
+    res: rf.FetchResult,
+    max_pages: int,
+    products: list[dict],
+    info: dict[str, Any],
+) -> dict[str, Any]:
+    """Collection-based crawl for a store whose ``/products.json`` pages are capped.
+
+    Every collection is itself paginated and each stays under the 25,000-item cap. Discovery:
+    ``/collections.json?limit=250&page=N``; then ``/collections/<handle>/products.json`` page by
+    page. Products are deduplicated by handle against the persisted map: a product is emitted when
+    unknown or when its ``updated_at`` is later than the stored one. At most ``max_pages`` feed
+    requests (discovery pages included) per run; the cursor (``coll``: names, idx, page) persists.
+    Nothing is ever marked gone here: a product outside every collection must not be dropped.
+    """
+    domain = record.domain or ""
+    handles = _handles(meta)
+    coll = dict(meta.get("coll") or {})
+    names: list[str] = list(coll.get("names") or [])
+    disc_done = bool(coll.get("disc_done", False))
+    disc_page = int(coll.get("disc_page") or 1)
+    idx = int(coll.get("idx") or 0)
+    page = int(coll.get("page") or 1)
+    budget = max(max_pages, 0)
+    stopped = False
+    while not disc_done and budget > 0 and not stopped:
+        resp = _get(fx, f"https://{domain}/collections.json?limit=250&page={disc_page}", res)
+        budget -= 1
+        if resp is None or not _usable(resp, res, f"collections page {disc_page}"):
+            stopped = True
+            break
+        res.pages += 1
+        try:
+            cols = json.loads(resp.body)["collections"]
+            if not isinstance(cols, list):
+                raise TypeError
+        except (ValueError, KeyError, TypeError):
+            res.status, res.detail = rf.NOT_SHOPIFY, f"not a collections.json on page {disc_page}"
+            stopped = True
+            break
+        for c in cols:
+            h = str(c.get("handle") or "") if isinstance(c, dict) else ""
+            if (
+                h
+                and h not in names
+                and h not in META_COLLECTIONS
+                and delta.HANDLE_RE.fullmatch(h)
+                and c.get("products_count", 1) != 0
+            ):
+                names.append(h)
+        disc_page += 1
+        if len(cols) < rf.FEED_PAGE_SIZE:
+            disc_done = True
+    while disc_done and idx < len(names) and budget > 0 and not stopped:
+        resp = _get(
+            fx,
+            f"https://{domain}/collections/{names[idx]}/products.json?limit={rf.FEED_PAGE_SIZE}&page={page}",
+            res,
+        )
+        budget -= 1
+        if resp is None:
+            stopped = True
+            break
+        if resp.status == 404 or (resp.status == 400 and page > 1):
+            # a vanished collection, or this collection's own page cap: move on to the next one
+            idx, page = idx + 1, 1
+            continue
+        if not _usable(resp, res, f"collection {names[idx]} page {page}"):
+            stopped = True
+            break
+        try:
+            batch = json.loads(resp.body)["products"]
+            if not isinstance(batch, list):
+                raise TypeError
+        except (ValueError, KeyError, TypeError):
+            res.status, res.detail = rf.NOT_SHOPIFY, f"not a collection feed: {names[idx]} page {page}"
+            stopped = True
+            break
+        res.pages += 1
+        for p in batch:
+            if not isinstance(p, dict) or p.get("id") is None or not p.get("handle"):
+                continue
+            handle, updated = str(p["handle"]), str(p.get("updated_at") or "")
+            old = handles.get(handle)
+            if old is None or delta.is_newer(updated, old[1]):
+                products.append(p)
+                handles[handle] = [str(p["id"]), updated]
+        if len(batch) < rf.FEED_PAGE_SIZE:
+            idx, page = idx + 1, 1
+        else:
+            page += 1
+    done = disc_done and idx >= len(names)
+    info.update(collections=len(names), collection_idx=idx)
+    if done and not stopped:
+        # Pass finished: the next run starts a fresh pass (new collections are re-discovered).
+        return {"crawl": "complete", "via": "collections", "next_page": 1, "handles": handles}
+    state = {"names": names, "disc_done": disc_done, "disc_page": disc_page, "idx": idx, "page": page}
+    return {"crawl": "collections", "via": "collections", "next_page": 1, "handles": handles, "coll": state}
+
+
 def fetch_store(
     fx: rf.StoreFetcher,
     record: StoreRecord,
@@ -226,7 +422,13 @@ def fetch_store(
     info: dict[str, Any] = {}
     new_meta: dict[str, Any] | None = None
     prev = meta or {}
-    mode = "delta" if prev.get("crawl") in ("complete", "sitemap") else "crawl"
+    kind = prev.get("crawl")
+    if kind == "collections" or (kind == "complete" and prev.get("via") == "collections"):
+        mode = "collections"
+    elif kind in ("complete", "sitemap"):
+        mode = "delta"
+    else:
+        mode = "crawl"
     if not record.refresh_enabled or record.source_type != "shopify" or not record.domain:
         res.status, res.detail = rf.OPTED_OUT, "refresh_enabled is False or no feed"
     elif fx._check_robots(record, res):  # noqa: SLF001
@@ -243,23 +445,46 @@ def fetch_store(
                 mode = "crawl+sitemap"
                 info["page_cap"] = cap_detail
                 new_meta = delta_store(fx, record, new_meta, res, max_products, products, info)
+                if res.status == SITEMAP_EMPTY:  # no product in the sitemap: use collections instead
+                    res.status, res.detail = rf.OK, ""
+                    mode = "crawl+collections"
+                    new_meta = collections_store(
+                        fx, record, new_meta, res, max_pages - res.pages, products, info
+                    )
                 if res.status != rf.OK:
                     res.detail = f"{res.detail}; page cap at: {cap_detail}"
-        else:
+        elif mode == "delta":
             new_meta = delta_store(fx, record, prev, res, max_products, products, info)
+            if res.status == SITEMAP_EMPTY and kind == "sitemap":  # fallback store, sitemap unusable
+                res.status, res.detail = rf.OK, ""
+                mode = "delta+collections"
+                info["fallback"] = True
+                new_meta = collections_store(fx, record, prev, res, max_pages, products, info)
+        else:
+            new_meta = collections_store(fx, record, prev, res, max_pages, products, info)
     if res.status == rf.OK and mode == "crawl" and new_meta and not new_meta["handles"]:
         res.status, res.detail = rf.EMPTY, "feed returned no products"  # never wipe a store on this
     if res.status == rf.OK:
         if mode == "crawl" and new_meta and new_meta["crawl"] != "complete":
             res.status = PARTIAL
             res.detail = f"budget of {max_pages} pages used; next_page={new_meta['next_page']}"
+        elif new_meta and new_meta.get("crawl") == "collections":
+            res.status = PARTIAL
+            res.detail = (
+                f"collection crawl: collection {info.get('collection_idx')} of "
+                f"{info.get('collections')} (budget of {max_pages} pages)"
+            )
+            if "page_cap" in info:
+                res.detail += f"; page crawl capped: {info['page_cap']}"
         elif info.get("remaining"):
             res.status = PARTIAL
             res.detail = f"{info['remaining']} new/changed products left for the next run"
             if "page_cap" in info:
                 res.detail += f" (page crawl capped: {info['page_cap']})"
     elif (
-        (res.status in _PARTIAL_OK or "page_cap" in info) and products and new_meta is not None
+        (res.status in _PARTIAL_OK or "page_cap" in info or "fallback" in info)
+        and products
+        and new_meta is not None
     ):  # after a page cap new_meta already holds this run's crawled pages: keep them on any stop
         res.detail += f"; partial progress kept ({len(products)} products)"
         res.status = PARTIAL  # the cursor/handles in new_meta match exactly what was fetched
