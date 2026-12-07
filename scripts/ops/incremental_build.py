@@ -151,13 +151,30 @@ def load_brands(slugs: list[str]) -> dict[str, object]:
 
 
 def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
-    """FeedStores from a fetch_pass summary and its raw pages.
+    """FeedStores from a fetch summary and its raw pages.
 
-    An ``ok`` store with no saved pages is reported as ``no_pages`` (carried over): failing closed
-    beats rebuilding a store from nothing.
+    A legacy ``fetch_pass`` ``ok`` store with no saved pages is reported as ``no_pages`` (carried
+    over): failing closed beats rebuilding a store from nothing. A ``delta_fetch`` store (summary
+    row has ``meta``) is incremental: its pages hold only new/changed products, an empty page set is
+    legitimate, and ``known_ids`` (the ids of every handle in the meta) is authoritative once the
+    first crawl of the store is complete.
     """
     feeds: list[inc.FeedStore] = []
     for s in summary["stores"]:
+        meta = s.get("meta")
+        if meta is not None and s["status"] in (inc.OK, inc.PARTIAL):
+            known = {v[0] for v in meta["handles"].values() if v[0]}
+            feeds.append(
+                inc.FeedStore(
+                    s["slug"],
+                    s["status"],
+                    load_pages(raw_dir, s["slug"]),
+                    incremental=True,
+                    known_ids=known if meta.get("crawl") == "complete" else None,
+                    meta=meta,
+                )
+            )
+            continue
         if s["status"] != inc.OK:
             feeds.append(inc.FeedStore(s["slug"], s["status"]))
             continue
@@ -185,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     summary = json.loads(args.fetch_summary.read_text(encoding="utf-8"))
     feeds = load_feeds(summary, args.raw_dir)
-    brands = load_brands([f.slug for f in feeds if f.status == inc.OK])
+    brands = load_brands([f.slug for f in feeds if f.status in (inc.OK, inc.PARTIAL)])
     embedder = RealEmbedder() if args.embedder == "real" else FakeEmbedder()
     res = inc.build_incremental(feeds, prev, make_prepare(brands), embedder)
     st.write_state(res.state, args.state_out)

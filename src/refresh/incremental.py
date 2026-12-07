@@ -29,6 +29,7 @@ from src.refresh.gender_hygiene import (
 from src.refresh.state import IndexState, StateRow
 
 OK = "ok"
+PARTIAL = "partial"  # incremental fetch stopped early (budget / 429): progress kept, cursor saved
 SHRINK_GUARD_RATIO = 0.5  # an "ok" store below this share of its previous rows is carried over
 SHRINK_GUARD_MIN_PREVIOUS = 20  # ... but only when it had at least this many rows
 
@@ -57,6 +58,13 @@ class FeedStore:
     slug: str
     status: str
     products: list[dict] = field(default_factory=list)
+    # Change-driven fetch (scripts/ops/delta_fetch.py): ``products`` holds only this run's new or
+    # changed items, so previous rows that were not fetched are RETAINED, not dropped.
+    # ``known_ids`` (when not None) is the complete set of ids the store still lists; retained rows
+    # outside it are gone. ``meta`` is the new fetch cursor/handles to persist in the state.
+    incremental: bool = False
+    known_ids: set[str] | None = None
+    meta: dict[str, Any] | None = None
 
 
 @dataclass
@@ -143,6 +151,7 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "dropped": 0,
         "carried_over": 0,
         "carry_reason": "",
+        "retained": 0,  # incremental fetch: previous rows not re-fetched this run, kept as they were
         "gender_corrected": 0,
         "gender_ambiguous": 0,
         "gender_ambiguous_hyphenated": 0,
@@ -187,7 +196,7 @@ def build_incremental(
             rep["carry_reason"] = reason
             out_rows.extend(prev_rows[k] for k in sorted(prev_rows))
 
-        if feed is None or feed.status != OK:
+        if feed is None or feed.status not in (OK, PARTIAL):
             carry(st_status)
             continue
 
@@ -207,7 +216,15 @@ def build_incremental(
             if str(p.get("id", "")) in candidates and str(p.get("id", "")) not in unchanged
         ]
         prepared = {str(r["article_id"]): _clean_row(r) for r in prepare(slug, todo)}
-        kept_ids = unchanged | set(prepared)
+        retained: set[str] = set()
+        if feed.incremental:
+            retained = {
+                i
+                for i in prev_rows
+                if i not in items and (feed.known_ids is None or i in feed.known_ids)
+            }
+            rep["retained"] = len(retained)
+        kept_ids = unchanged | set(prepared) | retained
         if len(prev_rows) >= SHRINK_GUARD_MIN_PREVIOUS and (
             len(kept_ids) < SHRINK_GUARD_RATIO * len(prev_rows)
         ):
@@ -269,7 +286,7 @@ def build_incremental(
 
         store_rows: dict[str, StateRow] = {}
         for aid in kept_ids:
-            if aid in unchanged:
+            if aid in unchanged or aid in retained:
                 store_rows[aid] = prev_rows[aid]
                 continue
             old = prev_rows.get(aid)
@@ -296,6 +313,7 @@ def build_incremental(
         "changed",
         "dropped",
         "carried_over",
+        "retained",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",
@@ -310,7 +328,13 @@ def build_incremental(
         "gender_corrections": corrections,
     }
     built_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return BuildResult(IndexState(out_rows, status, built_at), report)
+    # The fetch cursor only advances for stores whose rows were actually taken (not carried over).
+    carried = {s["slug"] for s in stores if s["carry_reason"]}
+    store_meta = dict(prev.store_meta)
+    for f in feeds:
+        if f.meta is not None and f.status in (OK, PARTIAL) and f.slug not in carried:
+            store_meta[f.slug] = f.meta
+    return BuildResult(IndexState(out_rows, status, built_at, store_meta), report)
 
 
 def to_markdown(report: dict[str, Any]) -> str:
@@ -322,6 +346,7 @@ def to_markdown(report: dict[str, Any]) -> str:
         "changed",
         "dropped",
         "carried_over",
+        "retained",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",

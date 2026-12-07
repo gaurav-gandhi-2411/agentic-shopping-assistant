@@ -56,6 +56,9 @@ class IndexState:
     rows: list[StateRow] = field(default_factory=list)
     store_status: dict[str, str] = field(default_factory=dict)
     built_at: str = ""
+    # Per store: fetch cursor + handle -> [id, lastmod] (scripts/ops/delta_fetch.py). Lives in the
+    # header only (additive: older files read as {}), so the schema version is unchanged.
+    store_meta: dict[str, dict] = field(default_factory=dict)
 
     def by_store(self) -> dict[str, dict[str, StateRow]]:
         """Rows grouped ``store -> article_id -> row``."""
@@ -105,6 +108,7 @@ def write_state(state: IndexState, path: Path) -> str:
         "rows": len(state.rows),
         "dims": {"text": TEXT_DIM, "clip": CLIP_DIM},
         "store_status": state.store_status,
+        "store_meta": state.store_meta,
         "checksum": checksum,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -149,4 +153,22 @@ def read_state(path: Path) -> IndexState:
         rows=rows,
         store_status=dict(header.get("store_status") or {}),
         built_at=str(header.get("built_at", "")),
+        store_meta=dict(header.get("store_meta") or {}),
     )
+
+
+def read_store_meta(path: Path) -> dict[str, dict]:
+    """Only the per-store fetch meta of a state file (header read; no vectors are loaded).
+
+    The checksum covers the payload arrays, which are not read here; the build reads and verifies
+    the whole file before anything is written. Raises ``StateError`` when the header is unreadable
+    or from another schema.
+    """
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            header = json.loads(str(z["header"]))
+    except (OSError, ValueError, KeyError) as exc:
+        raise StateError(f"cannot read state file {path}: {exc}") from exc
+    if header.get("schema_version") != SCHEMA_VERSION:
+        raise StateError(f"unsupported state schema_version {header.get('schema_version')!r}")
+    return dict(header.get("store_meta") or {})
