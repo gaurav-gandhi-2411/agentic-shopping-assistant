@@ -303,3 +303,25 @@ same day split, one sample each plus the optional second samples) except as chan
 4. The rule version is the checker as committed at the run: the SHA of the checker used is stated
    in the live report and in `docs/grounding-live-eval-*.md`, so a later checker change cannot
    silently re-score an earlier run.
+
+## AMENDMENT 7 (2026-12-07, architect decision; added AFTER the day 1 judging was seen, disclosed): fallback when no arm qualifies
+
+Everything in AMENDMENTS 5 and 6 stands. This amendment only adds a fallback for the case in which
+neither candidate arm (`on-fixed`, `off-strip`) satisfies the qualification rule.
+
+1. If no arm qualifies, ship the arm that has `price_wrong_item` = 0 AND 0 delivery / stock claims
+   (conditions (a) and (b) of AMENDMENT 6, on every sample) and the HIGHER combined judge score,
+   where the combined judge score is `wins + 0.5 x ties`, summed across both judge families and
+   all judged samples of that arm, counted against `off`.
+2. `off` cannot ship: it failed correctness on day 1 (1 wrong-item price, 3 delivery / stock claims,
+   n = 15 turns, checker SHA `ee0ee24b8e18`, `metrics_day1.json`). `off` stays the comparator only
+   (AMENDMENT 6 rule 3).
+3. If both candidates meet (a) and (b), the higher combined judge score ships; a tie in that score
+   falls back to the simpler arm (`off-strip` before `on-fixed`). If neither candidate meets (a) and
+   (b), nothing ships and the defaults stay as they are on the branch.
+4. Rationale: GG's standing tie-breaker order (correctness before product quality).
+5. Disclosure: this amendment was written after the day 1 blind judging was seen (day 1, sample 1,
+   15 pairs vs `off`: Claude `on-fixed` 5 wins / 2 ties / 8 `off` wins; gpt-oss-120b 3 / 3 / 9). It
+   was committed BEFORE any day 2 data exists (no `off-strip` arm output and no `on-fixed` sample 2
+   have been produced). The qualification rule of AMENDMENT 5 / 6 is unchanged; only the fallback
+   is new.
