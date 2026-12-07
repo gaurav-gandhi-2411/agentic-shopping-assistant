@@ -86,6 +86,8 @@ def compare(catalogue: Path, states: list[Path]) -> tuple[pd.DataFrame, pd.DataF
             {
                 "store": slug,
                 "crawl": crawl,
+                # which --state file this store's rows came from (1-based, as listed in the header)
+                "state": f"#{states.index(chosen[slug][0]) + 1}" if slug in chosen else "",
                 "served": len(sv),
                 "dry_kept": len(dry),
                 "matched": len(matched),
@@ -131,7 +133,10 @@ def to_markdown(table: pd.DataFrame, gone: pd.DataFrame, new: pd.DataFrame, meta
     lines = [
         "# Dry run vs served catalogue (offline)",
         "",
-        f"- served rows (public stores): {meta['served_public_rows']}; states: {', '.join(meta['states'])}",
+        f"- served rows (public stores): {meta['served_public_rows']}",
+        "- states (the `state` column says which one each store's rows came from; the latest COMPLETE"
+        " state per store wins, else the latest one with rows):",
+        *[f"  - #{i}: `{p}`" for i, p in enumerate(meta["states"], 1)],
         "- join key: `article_id` (Shopify product id); cross-check: `pdp_handle`",
         f"- stores with a COMPLETE crawl: {len(done)} of {len(table)}; totals below cover those only",
         f"- complete stores: served {int(done['served'].sum())}, dry kept {int(done['dry_kept'].sum())}, "
