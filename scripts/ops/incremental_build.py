@@ -59,21 +59,34 @@ class FakeEmbedder:
 
 
 class RealEmbedder:
-    """MiniLM and CLIP text embedding of ``search_text``, loaded lazily. Local models only."""
+    """MiniLM and CLIP text embedding of ``search_text``, loaded lazily. Local models only.
+
+    Uses the PRODUCTION encoders (``ENCODER_BACKEND``, default ONNX, files under ``ONNX_MODEL_DIR``
+    from ``scripts/export_onnx.py``): ``dense_search.load_text_encoder`` and ``get_clip_encoder`` are
+    the same loaders the query path and the index builders call, so index and query vectors cannot
+    drift apart. ``ENCODER_BACKEND=torch`` loads sentence-transformers instead (same vectors).
+    """
 
     def __init__(self) -> None:
         import yaml  # noqa: PLC0415 - heavy deps only when this embedder is chosen
-        from sentence_transformers import SentenceTransformer  # noqa: PLC0415
 
         from src.retrieval.clip_encoder import get_clip_encoder  # noqa: PLC0415
+        from src.retrieval.dense_search import load_text_encoder  # noqa: PLC0415
 
         cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-        self._text = SentenceTransformer(cfg["retrieval"]["dense_model"], device="cpu")
+        self._text = load_text_encoder(cfg["retrieval"]["dense_model"])
+        self._text_batch = int(cfg["retrieval"]["dense_batch_size"])
         self._clip = get_clip_encoder(cfg["clip"]["model"])
 
     def embed_text(self, texts: list[str]) -> np.ndarray:
+        """Same call as ``DenseRetriever.build_index``: batch 128, L2-normalised, float32."""
         return np.asarray(
-            self._text.encode(texts, normalize_embeddings=True, show_progress_bar=False),
+            self._text.encode(
+                texts,
+                batch_size=self._text_batch,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            ),
             dtype=np.float32,
         )
 
