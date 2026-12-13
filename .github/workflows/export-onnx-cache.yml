@@ -10,11 +10,6 @@ name: Export ONNX cache
 
 on:
   workflow_dispatch:
-  # TEMPORARY: a workflow file absent from the default branch is not dispatchable until a push
-  # registers it. Removed in the next commit.
-  push:
-    branches: [chore/6e-dry-run]
-    paths: [.github/workflows/export-onnx-cache.yml]
 
 concurrency:
   group: export-onnx-cache
