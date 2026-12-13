@@ -189,6 +189,15 @@ jobs:
             raw
           retention-days: 14
 
+      # <= 40 served-catalogue product pages (seeded sample, one per store first), from the runner
+      # only: same User-Agent, robots.txt check and <= 1 request/s per domain; a 429 stops that domain.
+      - name: Dead-link sample (served URLs)
+        continue-on-error: true
+        run: |
+          python scripts/ops/dead_link_sample.py check --sample reports/6e-dry-run/served_url_sample.json \
+            --out dead_links.json | tee dead_links.md
+          { echo "## Dead-link sample"; cat dead_links.md; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Incremental build
         id: build
         env:
@@ -224,6 +233,7 @@ jobs:
             out/report.json
             out/report.md
             out/time.txt
+            dead_links.json
             fetch.json
             fetch-state.json.gz
           if-no-files-found: ignore
