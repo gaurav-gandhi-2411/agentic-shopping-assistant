@@ -1,0 +1,373 @@
+{
+ "n": 40,
+ "status_counts": {
+  "200": 39,
+  "404": 1
+ },
+ "per_store": {
+  "5-elements": {
+   "200": 1
+  },
+  "blissclub": {
+   "200": 1
+  },
+  "campusshoes": {
+   "200": 1
+  },
+  "chappers": {
+   "200": 1
+  },
+  "coralhaze": {
+   "200": 1
+  },
+  "daivik": {
+   "200": 1
+  },
+  "fashor": {
+   "200": 1
+  },
+  "fizzygoblet": {
+   "200": 1
+  },
+  "globalrepublic": {
+   "200": 1
+  },
+  "houseofvian": {
+   "200": 1
+  },
+  "irasoles": {
+   "200": 1
+  },
+  "ishhaara": {
+   "200": 1
+  },
+  "jadeblue": {
+   "200": 1
+  },
+  "jompers": {
+   "200": 1
+  },
+  "juttichooindia": {
+   "200": 1
+  },
+  "kalapuri": {
+   "200": 1
+  },
+  "kalpraag": {
+   "200": 1
+  },
+  "kisah": {
+   "200": 1
+  },
+  "korakari": {
+   "200": 1
+  },
+  "kraftojodhpur": {
+   "200": 1
+  },
+  "libas": {
+   "200": 1
+  },
+  "mohanlalsons": {
+   "404": 1
+  },
+  "mortantra": {
+   "200": 1
+  },
+  "powerlook": {
+   "200": 1
+  },
+  "rathore": {
+   "200": 1
+  },
+  "shopkop": {
+   "200": 1
+  },
+  "silvertraq": {
+   "200": 1
+  },
+  "snitch": {
+   "200": 1
+  },
+  "southtemplejewellery": {
+   "200": 1
+  },
+  "sukkhi": {
+   "200": 2
+  },
+  "taurjuttis": {
+   "200": 1
+  },
+  "theamethyststore": {
+   "200": 2
+  },
+  "thejewelbox": {
+   "200": 1
+  },
+  "tjori": {
+   "200": 1
+  },
+  "vastramay": {
+   "200": 1
+  },
+  "vhaan": {
+   "200": 1
+  },
+  "virgio": {
+   "200": 1
+  },
+  "voylla": {
+   "200": 1
+  }
+ },
+ "dead": [
+  {
+   "store": "mohanlalsons",
+   "article_id": "8496741777575",
+   "url": "https://www.mohanlalsons.com/products/rkgc-jspr-mls-13068",
+   "status": "404"
+  }
+ ],
+ "rows": [
+  {
+   "store": "5-elements",
+   "article_id": "8635708342434",
+   "url": "https://5-elements.co.in/products/evander-handbag-5emt-pt-182",
+   "status": "200"
+  },
+  {
+   "store": "blissclub",
+   "article_id": "9316027760896",
+   "url": "https://blissclub.com/products/petal-rib-wide-leg-pants",
+   "status": "200"
+  },
+  {
+   "store": "campusshoes",
+   "article_id": "9309442080999",
+   "url": "https://campusshoes.com/products/freya-l-gry-l-voilet-womens-running-shoes",
+   "status": "200"
+  },
+  {
+   "store": "chappers",
+   "article_id": "8487381827715",
+   "url": "https://chappers.in/products/zeus-burgundy-black",
+   "status": "200"
+  },
+  {
+   "store": "coralhaze",
+   "article_id": "8629346009316",
+   "url": "https://coralhaze.com/products/frea",
+   "status": "200"
+  },
+  {
+   "store": "daivik",
+   "article_id": "9014488400094",
+   "url": "https://daivik.in/products/traditional-hair-cage-bun",
+   "status": "200"
+  },
+  {
+   "store": "fashor",
+   "article_id": "7709637673046",
+   "url": "https://fashor.com/products/abstract-printed-embroidered-a-line-kurta-with-palazzo-multi",
+   "status": "200"
+  },
+  {
+   "store": "fizzygoblet",
+   "article_id": "3940587077693",
+   "url": "https://www.fizzygoblet.com/products/kids-flower-power",
+   "status": "200"
+  },
+  {
+   "store": "globalrepublic",
+   "article_id": "8928866369758",
+   "url": "https://globalrepublic.in/products/rust-embroidered-cotton-blouson-top-grww25147rst",
+   "status": "200"
+  },
+  {
+   "store": "houseofvian",
+   "article_id": "9905200333079",
+   "url": "https://www.houseofvian.com/products/parrot-paradise-mules",
+   "status": "200"
+  },
+  {
+   "store": "irasoles",
+   "article_id": "4395356028992",
+   "url": "https://irasoles.com/products/classic-gold-kohlapuri",
+   "status": "200"
+  },
+  {
+   "store": "ishhaara",
+   "article_id": "7435451203627",
+   "url": "https://ishhaara.com/products/exclusive-victorian-diamond-high-neck-choke",
+   "status": "200"
+  },
+  {
+   "store": "jadeblue",
+   "article_id": "8868498014514",
+   "url": "https://jadeblue.com/products/yellow-solid-smart-fit-semi-casual-shirt-greenfibre-h1zm",
+   "status": "200"
+  },
+  {
+   "store": "jompers",
+   "article_id": "8996582129888",
+   "url": "https://jompers.com/products/embroidered-mustard-nehru-jacket-with-kurta-pyjama-set-jokpwcs_5322mustard",
+   "status": "200"
+  },
+  {
+   "store": "juttichooindia",
+   "article_id": "5827776675991",
+   "url": "https://juttichooindia.com/products/ruby",
+   "status": "200"
+  },
+  {
+   "store": "kalapuri",
+   "article_id": "7684103176437",
+   "url": "https://kalapuri.com/products/printed-bandhani-red-topi-traditional-tie-dye-cap",
+   "status": "200"
+  },
+  {
+   "store": "kalpraag",
+   "article_id": "8298837508274",
+   "url": "https://kalpraag.com/products/aarav-ivory-jacket-kurta-set-with-dupatta-copy",
+   "status": "200"
+  },
+  {
+   "store": "kisah",
+   "article_id": "8664562040984",
+   "url": "https://kisah.in/products/ka-1076-t301-men-yellow-embroidered-thread-work-kurta-trouser-set",
+   "status": "200"
+  },
+  {
+   "store": "korakari",
+   "article_id": "9411412001063",
+   "url": "https://www.korakari.com/products/terra-kolhapuri-shoes-bantu-for-women",
+   "status": "200"
+  },
+  {
+   "store": "kraftojodhpur",
+   "article_id": "614385582114",
+   "url": "https://www.kraftojodhpur.com/products/krafto-mens-teal-silk-sherwani-jutti",
+   "status": "200"
+  },
+  {
+   "store": "libas",
+   "article_id": "8598708617366",
+   "url": "https://libas.in/products/white-printed-cotton-saree-with-unstitched-blouse-piece-44096p",
+   "status": "200"
+  },
+  {
+   "store": "mohanlalsons",
+   "article_id": "8496741777575",
+   "url": "https://www.mohanlalsons.com/products/rkgc-jspr-mls-13068",
+   "status": "404"
+  },
+  {
+   "store": "mortantra",
+   "article_id": "9375747932383",
+   "url": "https://mortantra.com/products/red-color-gold-plated-jadau-kundan-waist-belt-kamarbandh-mwb11r",
+   "status": "200"
+  },
+  {
+   "store": "powerlook",
+   "article_id": "9002767679738",
+   "url": "https://powerlook.in/products/dark-brown-washed-checks-shirt",
+   "status": "200"
+  },
+  {
+   "store": "rathore",
+   "article_id": "5598100979868",
+   "url": "https://www.rathore.com/products/blue-silk-kurta-5",
+   "status": "200"
+  },
+  {
+   "store": "shopkop",
+   "article_id": "8174362951815",
+   "url": "https://shopkop.in/products/regular-kapashi-kolhapuri-chappal",
+   "status": "200"
+  },
+  {
+   "store": "silvertraq",
+   "article_id": "7623915470942",
+   "url": "https://silvertraq.com/products/traqpace-cargo-pants-camo-green",
+   "status": "200"
+  },
+  {
+   "store": "snitch",
+   "article_id": "8935863845026",
+   "url": "https://snitch.co.in/products/100-cotton-stripes-regular-fit-shirt-4mss4753-04",
+   "status": "200"
+  },
+  {
+   "store": "southtemplejewellery",
+   "article_id": "8499250823364",
+   "url": "https://southtemplejewellery.com/products/mahalakshmi-temple-kamar-bhand-v-1913",
+   "status": "200"
+  },
+  {
+   "store": "sukkhi",
+   "article_id": "7628258017357",
+   "url": "https://sukkhi.com/products/sukkhi-creative-gold-plated-ad-stone-collar-bone-necklace-set-with-earring-and-maangtika-jewellery-set-for-women-ns105699",
+   "status": "200"
+  },
+  {
+   "store": "taurjuttis",
+   "article_id": "9202253627606",
+   "url": "https://taurjuttis.com/products/soft-brown-buckle-jutti-silver",
+   "status": "200"
+  },
+  {
+   "store": "theamethyststore",
+   "article_id": "9140086931683",
+   "url": "https://theamethyststore.com/products/preya-kundan-bracelet",
+   "status": "200"
+  },
+  {
+   "store": "thejewelbox",
+   "article_id": "8628133134501",
+   "url": "https://thejewelbox.in/products/premium-silver-foiled-polki-kundan-choker-necklace-set",
+   "status": "200"
+  },
+  {
+   "store": "tjori",
+   "article_id": "9078625337566",
+   "url": "https://www.tjori.com/products/chandralekha-gold-stitch-kolhapuri-kc-138-03",
+   "status": "200"
+  },
+  {
+   "store": "vastramay",
+   "article_id": "9351595000066",
+   "url": "https://vastramay.com/products/men-navy-blue-foil-print-silk-blend-straight-kurta-with-cream-fine-satin-pyjama-set",
+   "status": "200"
+  },
+  {
+   "store": "vhaan",
+   "article_id": "6736274358318",
+   "url": "https://vhaan.in/products/1513-original-black-pure-leather-moja-shape-handstitched-kolhapuri-chappal-for-men-vhaan",
+   "status": "200"
+  },
+  {
+   "store": "virgio",
+   "article_id": "9635365355817",
+   "url": "https://virgio.com/products/temple-flower-eco-printed-slit-sleeve-top",
+   "status": "200"
+  },
+  {
+   "store": "voylla",
+   "article_id": "7708120613030",
+   "url": "https://www.voylla.com/products/evil-eye-silver-plated-bracelet-with-hanging-bead-to-shiva-moon-vmjai44558-adjustable",
+   "status": "200"
+  },
+  {
+   "store": "sukkhi",
+   "article_id": "7628244320333",
+   "url": "https://sukkhi.com/products/scintillare-by-sukkhi-trendy-latest-fashionable-gold-plated-crystal-diamond-studded-ear-cuff-combo-earrings-for-women-girls-pc-of-4-gifts-for-wife-girlfriend-mother-sister-cbe107195",
+   "status": "200"
+  },
+  {
+   "store": "theamethyststore",
+   "article_id": "8985781960931",
+   "url": "https://theamethyststore.com/products/thishyali-nagas-pair-bangle",
+   "status": "200"
+  }
+ ]
+}

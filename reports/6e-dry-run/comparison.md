@@ -2,122 +2,122 @@
 
 - served rows (public stores): 89407
 - states (the `state` column says which one each store's rows came from; the latest COMPLETE state per store wins, else the latest one with rows):
-  - #1: `C:\Users\gaura\AppData\Local\Temp\claude\agentic-shopping-assistant\20261207\dry38b\final\out\index-state.npz`
-  - #2: `C:\Users\gaura\AppData\Local\Temp\claude\agentic-shopping-assistant\20261207\dry38c\final\out\index-state.npz`
+  - #1: `C:\Users\gaura\AppData\Local\Temp\claude\agentic-shopping-assistant\20261207\dry38c\final\out\index-state.npz`
+  - #2: `C:\Users\gaura\AppData\Local\Temp\claude\agentic-shopping-assistant\20261207\dry38e\final\out\index-state.npz`
 - join key: `article_id` (Shopify product id); cross-check: `pdp_handle`
 - stores with a COMPLETE crawl: 37 of 38; totals below cover those only
-- complete stores: served 74704, dry kept 74406, matched 51129, new 23277, gone 23575
+- complete stores: served 74704, dry kept 73174, matched 50482, new 22692, gone 24222
 - `gone_handle_still_listed`: served items missing from the dry run whose handle is still in the fetched feed; consistent with sold-out or filtered by the build (the handle map holds no availability, so this is NOT verified)
 - price columns: the served prices are an older snapshot; differences mix real price changes with any adapter difference and cannot be separated offline
 - a `partial` store's gone/new are artefacts of its unfinished crawl
 
 | store | crawl | state | served | dry_kept | matched | match_of_served | new | gone | gone_handle_still_listed | price_changed | median_rel_change | median_abs_rel_change | feed_distinct_products |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 5-elements | complete | #2 | 1530 | 1604 | 1394 | 0.911 | 210 | 136 | 90 | 7 | 0.6667 | 0.6667 | 1740 |
-| blissclub | complete | #2 | 178 | 113 | 90 | 0.506 | 23 | 88 | 84 | 31 | 0.091 | 0.1334 | 247 |
-| campusshoes | complete | #2 | 2067 | 2324 | 1804 | 0.873 | 520 | 263 | 180 | 1526 | 0.0839 | 0.1202 | 3916 |
-| chappers | complete | #2 | 55 | 35 | 34 | 0.618 | 1 | 21 | 0 | 28 | 0.0244 | 0.0244 | 186 |
+| 5-elements | complete | #2 | 1530 | 1601 | 1391 | 0.909 | 210 | 139 | 90 | 7 | 0.6667 | 0.6667 | 1739 |
+| blissclub | complete | #2 | 178 | 111 | 89 | 0.5 | 22 | 89 | 85 | 30 | 0.091 | 0.1349 | 253 |
+| campusshoes | complete | #2 | 2067 | 2289 | 1775 | 0.859 | 514 | 292 | 148 | 1497 | 0.0834 | 0.1196 | 3762 |
+| chappers | complete | #2 | 55 | 35 | 34 | 0.618 | 1 | 21 | 0 | 28 | 0.0244 | 0.0244 | 185 |
 | coralhaze | complete | #2 | 266 | 170 | 140 | 0.526 | 30 | 126 | 94 | 101 | -0.412 | 0.412 | 319 |
-| daivik | complete | #2 | 1188 | 1585 | 948 | 0.798 | 637 | 240 | 226 | 27 | 0.077 | 0.1333 | 2644 |
-| fashor | complete | #2 | 2343 | 2032 | 1341 | 0.572 | 691 | 1002 | 1002 | 88 | -0.3017 | 0.3017 | 4520 |
-| fizzygoblet | complete | #2 | 338 | 243 | 184 | 0.544 | 59 | 154 | 100 | 30 | 0.1324 | 0.1324 | 378 |
-| globalrepublic | complete | #2 | 3740 | 1903 | 1295 | 0.346 | 608 | 2445 | 2442 | 1116 | -0.2859 | 0.286 | 4461 |
+| daivik | complete | #2 | 1188 | 1536 | 917 | 0.772 | 619 | 271 | 256 | 27 | 0.077 | 0.1333 | 2647 |
+| fashor | complete | #2 | 2343 | 2032 | 1341 | 0.572 | 691 | 1002 | 1002 | 88 | -0.3017 | 0.3017 | 4530 |
+| fizzygoblet | complete | #2 | 338 | 132 | 103 | 0.305 | 29 | 235 | 181 | 20 | 0.1324 | 0.1324 | 370 |
+| globalrepublic | complete | #2 | 3740 | 1903 | 1295 | 0.346 | 608 | 2445 | 2441 | 1116 | -0.2859 | 0.286 | 4483 |
 | houseofvian | complete | #2 | 380 | 270 | 242 | 0.637 | 28 | 138 | 115 | 128 | 0.25 | 0.25 | 392 |
-| irasoles | complete | #2 | 254 | 134 | 126 | 0.496 | 8 | 128 | 111 | 0 |  |  | 250 |
-| ishhaara | complete | #2 | 8742 | 8700 | 7621 | 0.872 | 1079 | 1121 | 638 | 201 | 0.4001 | 0.42 | 9500 |
-| jadeblue | complete | #2 | 8023 | 4185 | 3446 | 0.43 | 739 | 4577 | 296 | 1903 | 0.4287 | 0.4287 | 4616 |
-| jompers | complete | #2 | 2758 | 2138 | 1604 | 0.582 | 534 | 1154 | 1150 | 57 | -0.1073 | 0.1093 | 5064 |
+| irasoles | complete | #2 | 254 | 131 | 126 | 0.496 | 5 | 128 | 110 | 0 |  |  | 246 |
+| ishhaara | complete | #2 | 8742 | 8695 | 7618 | 0.871 | 1077 | 1124 | 638 | 201 | 0.4001 | 0.42 | 9556 |
+| jadeblue | complete | #2 | 8023 | 4185 | 3446 | 0.43 | 739 | 4577 | 296 | 1903 | 0.4287 | 0.4287 | 4626 |
+| jompers | complete | #2 | 2758 | 2130 | 1596 | 0.579 | 534 | 1162 | 1158 | 57 | -0.1073 | 0.1093 | 5137 |
 | juttichooindia | complete | #2 | 38 | 38 | 38 | 1.0 | 0 | 0 | 0 | 0 |  |  | 62 |
 | kalapuri | complete | #2 | 352 | 334 | 265 | 0.753 | 69 | 87 | 58 | 8 | 0.097 | 0.097 | 463 |
-| kalpraag | complete | #2 | 637 | 535 | 391 | 0.614 | 144 | 246 | 0 | 370 | 0.0909 | 0.1066 | 538 |
-| kisah | complete | #2 | 2709 | 2389 | 1827 | 0.674 | 562 | 882 | 296 | 1448 | -0.05 | 0.1452 | 3118 |
-| korakari | complete | #2 | 129 | 149 | 129 | 1.0 | 20 | 0 | 0 | 1 | 0.3003 | 0.3003 | 151 |
+| kalpraag | complete | #2 | 637 | 419 | 316 | 0.496 | 103 | 321 | 79 | 301 | 0.0909 | 0.1066 | 542 |
+| kisah | complete | #2 | 2709 | 2329 | 1781 | 0.657 | 548 | 928 | 313 | 1422 | -0.05 | 0.1452 | 3074 |
+| korakari | complete | #2 | 129 | 115 | 102 | 0.791 | 13 | 27 | 27 | 1 | 0.3003 | 0.3003 | 151 |
 | kraftojodhpur | complete | #2 | 96 | 96 | 94 | 0.979 | 2 | 2 | 2 | 0 |  |  | 110 |
-| libas | sitemap | #2 | 14703 | 8795 | 3367 | 0.229 | 5428 | 11336 | 6173 | 3292 | -0.2501 | 0.3017 | 25000 |
-| mohanlalsons | complete | #2 | 1733 | 80 | 10 | 0.006 | 70 | 1723 | 104 | 2 | -0.0002 | 0.0002 | 366 |
-| mortantra | complete | #2 | 5213 | 4662 | 3770 | 0.723 | 892 | 1443 | 106 | 95 | 0.2 | 0.2 | 4810 |
-| powerlook | complete | #2 | 963 | 1531 | 666 | 0.692 | 865 | 297 | 282 | 179 | -0.143 | 0.1668 | 2183 |
-| rathore | complete | #2 | 1464 | 1398 | 1309 | 0.894 | 89 | 155 | 111 | 79 | 0.1316 | 0.1316 | 1519 |
+| libas | collections | #2 | 14703 | 8942 | 3382 | 0.23 | 5560 | 11321 | 6158 | 3303 | -0.25 | 0.295 | 25623 |
+| mohanlalsons | complete | #2 | 1733 | 80 | 10 | 0.006 | 70 | 1723 | 108 | 2 | -0.0002 | 0.0002 | 440 |
+| mortantra | complete | #2 | 5213 | 4518 | 3653 | 0.701 | 865 | 1560 | 99 | 94 | 0.2 | 0.2 | 4716 |
+| powerlook | complete | #2 | 963 | 1531 | 666 | 0.692 | 865 | 297 | 282 | 179 | -0.143 | 0.1668 | 2217 |
+| rathore | complete | #2 | 1464 | 1397 | 1309 | 0.894 | 88 | 155 | 111 | 79 | 0.1316 | 0.1316 | 1518 |
 | shopkop | complete | #2 | 32 | 33 | 32 | 1.0 | 1 | 0 | 0 | 1 | 0.2564 | 0.2564 | 33 |
 | silvertraq | complete | #2 | 309 | 424 | 277 | 0.896 | 147 | 32 | 5 | 189 | -0.2779 | 0.2779 | 430 |
-| snitch | complete | #2 | 7040 | 13022 | 6530 | 0.928 | 6492 | 510 | 335 | 3765 | 0.429 | 0.429 | 24272 |
-| southtemplejewellery | complete | #2 | 431 | 434 | 345 | 0.8 | 89 | 86 | 76 | 196 | 0.0504 | 0.1157 | 586 |
-| sukkhi | complete | #2 | 1073 | 895 | 874 | 0.815 | 21 | 199 | 199 | 739 | 0.058 | 0.0588 | 8963 |
+| snitch | complete | #2 | 7040 | 12461 | 6372 | 0.905 | 6089 | 668 | 324 | 3752 | 0.429 | 0.429 | 23742 |
+| southtemplejewellery | complete | #2 | 431 | 425 | 336 | 0.78 | 89 | 95 | 85 | 190 | 0.0518 | 0.1157 | 586 |
+| sukkhi | complete | #2 | 1073 | 894 | 873 | 0.814 | 21 | 200 | 200 | 739 | 0.058 | 0.0588 | 8963 |
 | taurjuttis | complete | #2 | 209 | 218 | 205 | 0.981 | 13 | 4 | 1 | 0 |  |  | 247 |
-| theamethyststore | complete | #2 | 10085 | 12279 | 6943 | 0.688 | 5336 | 3142 | 2803 | 6619 | 0.0001 | 0.015 | 17541 |
+| theamethyststore | complete | #2 | 10085 | 12229 | 6916 | 0.686 | 5313 | 3169 | 2799 | 6594 | 0.0001 | 0.0149 | 17548 |
 | thejewelbox | complete | #2 | 95 | 274 | 59 | 0.621 | 215 | 36 | 17 | 59 | 0.5025 | 0.5025 | 343 |
-| tjori | complete | #2 | 2714 | 2180 | 1892 | 0.697 | 288 | 822 | 241 | 61 | -0.1254 | 0.1454 | 2458 |
-| vastramay | complete | #2 | 2978 | 3249 | 2022 | 0.679 | 1227 | 956 | 268 | 1930 | -0.123 | 0.1479 | 4439 |
-| vhaan | complete | #2 | 92 | 83 | 82 | 0.891 | 1 | 10 | 1 | 0 |  |  | 108 |
+| tjori | complete | #2 | 2714 | 2171 | 1883 | 0.694 | 288 | 831 | 89 | 61 | -0.1254 | 0.1454 | 2300 |
+| vastramay | complete | #2 | 2978 | 3243 | 2020 | 0.678 | 1223 | 958 | 289 | 1928 | -0.123 | 0.1479 | 4505 |
+| vhaan | complete | #2 | 92 | 83 | 82 | 0.891 | 1 | 10 | 1 | 0 |  |  | 112 |
 | virgio | complete | #2 | 1615 | 2159 | 1369 | 0.848 | 790 | 246 | 237 | 799 | -0.2501 | 0.2503 | 3343 |
-| voylla | complete | #2 | 2835 | 2508 | 1731 | 0.611 | 777 | 1104 | 1104 | 148 | -0.1608 | 0.167 | 12213 |
+| voylla | complete | #2 | 2835 | 2483 | 1711 | 0.604 | 772 | 1124 | 1124 | 148 | -0.1608 | 0.167 | 12213 |
 
-## Sample of gone (served, not in dry run): 30 of 23575 (seed 42, complete stores only)
-
-| store | title | path |
-|---|---|---|
-| vastramay | White Polka Dot Cotton Dress For Girl's | /products/vastramay-white-polka-dot-cotton-dress-for-girls |
-| fashor | Floral Printed Mirror & zari Embroidered Kurta with Palazzo - Burgundy | /products/floral-printed-mirror-zari-embroidered-kurta-with-palazzo-burgundy |
-| globalrepublic | Velveteen Check Jacket | /products/velveteen-check-jacket-grmw25by2518mlti |
-| globalrepublic | Mustard Cotton Printed Loose Fit Nightsuit | /products/women-mustard-cotton-printed-loose-fit-night-suit-set |
-| tjori | Golden Dome Cage Brass Juda Pin | /products/golden-dome-cage-brass-juda-pin |
-| chappers | Rana - Brown | /products/rana |
-| globalrepublic | Purple Sleeveless Hosiery Tube Top | /products/purple-sleeveless-hosiery-tube-top |
-| daivik | AD Pendant Droplet Necklace with Earrings in 2 Colors (Price for Each) | /products/ad-pendant-droplet-necklace-with-earrings-in-2-colors-price-for-each |
-| fashor | Ethnic Floral Printed & Mirror Work A-Line Co-ord Set - Off White | /products/ethnic-floral-printed-mirror-work-a-line-co-ord-set-off-white |
-| jadeblue | Black Suit / JadeBlue | /products/black-suit-jadeblue-8r7y |
-| tjori | Lavender Cotton Kurti | /products/lavender-cotton-kurti-mk324 |
-| campusshoes | CD-111-KIDS Grey Kids Sneakers | /products/cd-111-kids-gry-blk-kids-sneakers |
-| ishhaara | Flower Jadau Kundan Bugadi Earrings | /products/flower-jadau-kundan-bugadi-earrings |
-| mohanlalsons | MLS EMBROIDERED KURTA PAJAMA | /products/moha-kpem-mls01-3158 |
-| ishhaara | Jadau Tilak Teeka | /products/jadau-tilak-teeka |
-| powerlook | Yellow Brushed Checks Shirt | /products/yellow-brushed-checks-shirt |
-| kisah | Black Cotton Jacquard Pathani Kurta | /products/black-cotton-jacquard-pathani-kurta-ka-1274 |
-| virgio | Linya/100% Cotton Checked Co-Ord Set | /products/ap26-linya-cotton-checked-co-ord-set |
-| mohanlalsons | MLS COTTON KURTA ( MID LENGTH) | /products/moha-kuml-mls01-01792 |
-| southtemplejewellery | Minimalist Temple Pendant Set – Gold-Plated Ruby Charm | /products/minimalist-temple-pendant-set-gold-plated-ruby-charm |
-| fashor | Abstract Printed Asymmetric Kurta with Pyjama - Purple | /products/abstract-printed-asymmetric-kurta-with-pyjama-purple |
-| sukkhi | Sukkhi Attractive Choker Gold Plated Necklace Set for Women | /products/copy-of-9999-sukkhi-modish-choker-gold-plated-necklace-set-for-women |
-| globalrepublic | Black Cotton Regular Fit Top | /products/black-cotton-regular-fit-top |
-| theamethyststore | Heritage Nagas Chain Set | /products/heritage-nagas-chain-set |
-| fashor | Solid Embroidered Princess Cut Panelled Kurta with Palazzo - Black | /products/solid-embroidered-princess-cut-panelled-kurta-with-palazzo-black |
-| fizzygoblet | Chill Pill : Wedge Heels | /products/chill-pill-wedge-heels |
-| theamethyststore | Aadhikumaran 3D Spl Pendant | /products/aadhikumaran-3d-spl-pendant |
-| kisah | Purple Silk Blend Jacquard Short Kurta | /products/purple-silk-blend-jacquard-short-kurta-ka-3088 |
-| snitch | Slim Fit Stretch T-Shirt | /products/slim-fit-stretch-t-shirt-4rn005-06 |
-| tjori | Triple Coin Oxidized Silver Statement Necklace Set | /products/triple-coin-oxidized-silver-statement-necklace-set |
-
-## Sample of new (in dry run, not served): 30 of 23277 (seed 42, complete stores only)
+## Sample of gone (served, not in dry run): 30 of 24222 (seed 42, complete stores only)
 
 | store | title | path |
 |---|---|---|
-| snitch | Submerged Stripe Black Seersucker Shirt | /products/submerged-stripe-black-seersucker-shirt |
-| vastramay | Men's Navy Blue Suiting Ethnic Motifs Waist Length Nehru Jacket | /products/men-navy-blue-suiting-ethnic-motifs-waist-length-kurta-pant-set-with-vasmj1502nb |
-| theamethyststore | Aadhika Kundan Choker Set | /products/aadhika-kundan-choker-set |
-| snitch | Grey Self-Design Stretch Trousers | /products/grey-self-design-stretch-trousers-4msr5209-01 |
-| snitch | EASE LITE Soft Elastic Stretch Trunks | /products/regular-fit-grey-underwear-4tru004-05 |
-| vastramay | Men's Navy Blue Solid Sequin Zardozi Embroidery Indo-Western with Black Pant Sty | /products/men-navy-blue-solid-sequin-zardozi-embroidery-indo-western-with-black-pant-style-pyjama-set |
-| jompers | Cotton Blend Ethnic Printed Kurta with Korean Pants | /products/cotton-blend-ethnic-printed-kurta-with-korean-pants-65kp_pj11b_5573beige |
-| theamethyststore | Vikasaa Stone Ring | /products/stone-ring |
-| theamethyststore | Most Lovely Diamond Design Pendant | /products/most-lovely-diamond-design-pendant |
-| theamethyststore | Fit-For-Royal Avikam Long Necklace | /products/fit-for-royal-avikam-long-necklace |
-| virgio | Maro/Cotton Vneck Maxi Shirt Dress | /products/mod-maro-cotton-vneck-maxi-shirt-dress |
-| virgio | Agota/Stripes Cotton Viscose Full Sleeve Shirt | /products/mod-agota-stripes-cotton-viscose-full-sleeve-shirt |
-| fashor | Blush Pink Floral Cotton Anarkali Set with Zari Embroidery, Palazzo & Dupatta | /products/blush-pink-floral-cotton-anarkali-set-with-zari-embroidery-palazzo-dupatta |
-| snitch | Stygian White Linen Pant | /products/stygian-white-linen-pant |
-| southtemplejewellery | Traditional Temple Jewellery Short Necklace Set with Ruby Stones k-1764 | /products/traditional-temple-jewellery-short-necklace-set-with-ruby-stones |
-| theamethyststore | Effortlessly Wearable Avikam Mangalsutra Chain | /products/effortlessly-wearable-avikam-mangalsutra-chain |
-| kisah | Wine Schiffli Kurta | /products/kisah-mens-kurta-ka-1325 |
-| snitch | Verti-Zip Black T-Shirt | /products/verti-zip-black-t-shirt |
-| snitch | Snap Button Regular Fit Polo T-Shirt | /products/cotton-blend-ribbed-regular-fit-polo-t-shirt-4mst2730-01 |
-| fashor | Solid Ethnic Floral Thread Embroidered Straight Fit Co-ord Set - Green | /products/solid-ethnic-floral-thread-embroidered-straight-fit-co-ord-set-green-1 |
-| snitch | White Vintage Print Embroidered Luxe Shirt | /products/white-vintage-print-embroidered-luxe-shirt-4mss3729-02 |
-| theamethyststore | Beautiful Bracelet With Ring | /products/beautiful-bracelet-with-ring |
-| theamethyststore | Tanuja Short Necklace Set | /products/tanuja-short-necklace-set |
-| ishhaara | Pink Kundan Necklace Earring Set | /products/pink-kundan-necklace-earring-set |
-| daivik | Diwali Sale Bangles D26515 (Openable Kada) | /products/diwali-sale-bangles-d26515 |
-| snitch | Cropped Oversized Seersucker Shirt | /products/checks-100-cotton-oversized-shirt-4shs053-05 |
-| powerlook | Black Twill Detail Barrel Track pants | /products/black-twill-detail-barrel-track-pants |
-| ishhaara | Bridal Kada Bangle Set | /products/bridal-kada-bangle-set |
-| ishhaara | Kundan Peacock Maang Tikka With Pearl And Green Bead Drops | /products/kundan-peacock-maang-tikka-with-pearl-and-green-bead-drops |
-| snitch | 100% Linen Straight Fit Luxe Trousers | /products/textured-straight-fit-trousers-4ljo002-03 |
+| jompers | Embroidered Silk Blend Kurta Set for Men | /products/embroidered-silk-blend-kurta-set-for-men-65kp_p_5489brown |
+| jompers | Silk Blend Kurta Pyjama Set with Golden Eagle Embroidery | /products/silk-blend-kurta-pyjama-set-with-golden-eagle-embroidery-jokp_p_5256brown |
+| theamethyststore | Lakshmi Nagas Long Necklace | /products/nagas-long-necklace-37 |
+| jadeblue | Red Printed Slim Fit Polo T-Shirt / JadeBlue | /products/red-printed-slim-fit-polo-t-shirt-jadeblue-s62a |
+| theamethyststore | Sparkling Stone Pendant | /products/sparkling-stone-pendant |
+| virgio | Esha/100% Cotton Relaxed Asymmetric Tunic Set With Wide-Leg Pants | /products/may26-ease-theory-smita-cotton-relaxed-asymmetric-tunic-set-with-wide-leg-pants |
+| globalrepublic | White Loose Fit Top | /products/white-polyester-blend-loose-fit-blouse-for-women-grws24446wht |
+| jadeblue | Raw Black Washed Straight Fit Jeans / Greenfibre | /products/raw-black-washed-straight-fit-jeans-greenfibre-z7mr |
+| globalrepublic | Light Grey Oversized Hawk Print T-Shirt | /products/light-grey-oversized-hawk-print-t-shirt-grms26kg2603gry |
+| globalrepublic | Women Oval Neck Loose Fit Top | /products/women-oval-neck-dust-pink-loose-fit-top |
+| globalrepublic | Peach Cotton Regular Fit Kurta | /products/peach-cotton-regular-fit-kurta-for-women-gres23km0006pech |
+| mortantra | Multicolor Gold-Plated Jadau Kundan Bracelet with Kundan Stone Setting - MBRAC74 | /products/multicolor-gold-plated-jadau-kundan-bracelet-1-piece-mbrac74 |
+| snitch | Black Cotton Linen Shirt | /products/linen-blend-regular-fit-textured-shirt-4sfs013-10 |
+| theamethyststore | Faiza Stone Studs | /products/faiza-stone-studs |
+| vastramay | Boy's Yellow Cotton Kurta Dhoti Set | /products/vastramay-boys-yellow-cotton-kurta-dhoti-set-2025 |
+| voylla | Flow Tide Brush Duo Statement Adjustable Ring Combo | /products/flow-tide-brush-duo-statement-adjustable-ring-combo-vmjai46384 |
+| snitch | Toned Multi-strand Chain Bracelet | /products/modern-dark-brown-faux-leather-black-plaque-21cm-bracelet-4mac0080-01 |
+| mohanlalsons | MLS EMBROIDERED JAWAHAR JACKET | /products/ggim-jjeb-mls-12811 |
+| snitch | Light Weight Flannel Checks Shirt | /products/oversized-checks-shirt-4mss4554-02 |
+| jadeblue | Cream Embroidered Kurta Pajama with Koti / TULA | /products/cream-embroidered-kurta-pajama-with-koti-tula-yi9o |
+| voylla | Om Motif Divine Thread Rakhi For Brother / Voylla Rakhi | /products/om-motif-divine-thread-rakhi-for-brother-mdccu20027 |
+| jadeblue | Navy Blue Solid Slim Fit Club Wear Trouser / JB Studio | /products/navy-blue-solid-slim-fit-club-wear-trouser-jb-studio-3ao6 |
+| mortantra | Multicolor Gold-Plated Jadau Kundan Dangler Earrings with Orange Stone Setting - | /products/multicolor-gold-plated-jadau-kundan-earrings-me1542ma |
+| globalrepublic | Green Striped Cotton Blend Shirt | /products/mens-green-collar-neck-printed-shirt-bd2311pr-green |
+| mortantra | Multicolor Gold-Plated Mishr Statement Necklace Set with Jadau Kundan and Pearl  | /products/multicolor-gold-plated-mishr-necklace-set-mr-s817m |
+| globalrepublic | Pink Muslin Embellished Suit Set | /products/soft-pink-muslin-regular-fit-suit-set-for-women-grew24jv6071sftpnk |
+| mohanlalsons | MLS EMBROIDERED KURTA PAJAMA | /products/moha-kpem-mls01-3973 |
+| kisah | Men's Beige Dhoti | /products/d130 |
+| kalpraag | FOREST MAROON KURTA JACKET SET | /products/forest-maroon-kurta-jacket-set |
+| theamethyststore | Stunning Stone Pendant | /products/stone-pendant-45 |
+
+## Sample of new (in dry run, not served): 30 of 22692 (seed 42, complete stores only)
+
+| store | title | path |
+|---|---|---|
+| tjori | Mustard Yellow Multicolour Cashmilon Gamthi Embroidered Phiran - Free Size | /products/mustard-yellow-multicolour-cashmilon-gamthi-embroidered-phiran-freesize-364-63 |
+| mortantra | Multicolor Gold Plated Jadau Kundan Earrings - ME1306M | /products/multicolor-gold-plated-jadau-kundan-earrings-me1306m |
+| theamethyststore | Miraya Pair Bangles | /products/pair-bangles-21 |
+| snitch | Cotton Linen Checks Shirt | /products/linen-blend-checks-regular-fit-shirt-4sfs053-08 |
+| globalrepublic | Black Studded Satin Party Top | /products/black-studded-satin-party-top-grww26jv2627blk |
+| snitch | Tartan Matrix Sky Blue Checks Shirt | /products/tartan-matrix-sky-blue-checks-shirt |
+| mortantra | Baby Pink Color Gold Plated Jadau Kundan Necklace Set - MS1398LP | /products/ms1398lp-jadau-kundan-necklace-set |
+| snitch | Blue Slim Fit Corduroy Shirt | /products/blue-slim-fit-corduroy-shirt-4mss3457-04 |
+| theamethyststore | Nikitha Nagas Chain | /products/nikitha-nagas-chain |
+| theamethyststore | Beyond Ordinary Nagas Jhumkas | /products/beyond-ordinary-nagas-jhumkas-1 |
+| globalrepublic | Cream Embellished Side-Tie Top | /products/cream-embellished-side-tie-top-grww266003crm |
+| theamethyststore | Varnisha 3D Spl Pendant | /products/varnisha-3d-spl-pendant |
+| theamethyststore | Dhanyasri Kundan Long Earrings | /products/dhanyasri-kundan-long-earrings |
+| mortantra | Green Color Gold Plated Jadau Kundan Earrings - MJ-EAR48WGR | /products/green-color-gold-plated-jadau-kundan-earrings-mj-ear48wgr |
+| ishhaara | Pink Kundan Collar Necklace | /products/cm-ug456337 |
+| theamethyststore | Nimisha Nagas Necklace | /products/nimisha-nagas-necklace |
+| campusshoes | Men's Black Self Design Polo Collar T-Shirt | /products/mens-black-self-design-polo-collar-t-shirt-18 |
+| snitch | Placement Print Box Fit Shirt | /products/geometric-box-fit-shirt-4shs172-01 |
+| theamethyststore | Impactful Stone Jhumkas | /products/impactful-stone-jhumkas |
+| snitch | 100% Cotton Regular Fit Polo T-Shirt | /products/polo-textured-100-cotton-regular-fit-t-shirt-4mst2763-03 |
+| silvertraq | Navy High Impact Action Bra & Aura Leggings | /products/navy-high-impact-action-bra-aura-leggings |
+| virgio | Arwen/Cotton Shirt With Tieup Panel | /products/mod-arwen-cotton-shirt-with-tieup-panel |
+| virgio | Indra/Cotton Highrise Denim Pencil Skirt | /products/mod-indra-cotton-highrise-denim-pencil-skirt |
+| snitch | Linen Blend Regular Fit Shorts | /products/linen-blend-regular-fit-shorts-4msh7051-04 |
+| campusshoes | SL-491L-N Peach Women's Sliders | /products/sl-491l-n-peach-womens-sliders |
+| fashor | Navy Blue Floral Cotton Kurta Set with Mirror Work, Palazzo & Printed Dupatta | /products/navy-blue-floral-cotton-kurta-set-with-mirror-work-palazzo-printed-dupatta |
+| theamethyststore | Demands Attention Choker | /products/demands-attention-choker |
+| snitch | Waggle Stripe Grey Shirt | /products/waggle-stripe-grey-shirt |
+| theamethyststore | Admirable Avikam Chandhubaali | /products/admirable-avikam-chandhubaali |
+| globalrepublic | Dark Grey Stretch Winter Leggings | /products/dark-grey-stretch-winter-leggings-grww26claiyagry |
