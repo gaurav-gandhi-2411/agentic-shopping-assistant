@@ -27,7 +27,7 @@ name: Incremental build dry run
 #
 # embedder=real needs the exported ONNX encoders (the same files prod serves; produced by
 # scripts/export_onnx.py, which needs torch and is therefore NOT run here). They are restored from
-# the Actions cache entry that an export run saved; the step fails with instructions if the entry
+# the Actions cache entry that export-onnx-cache.yml saved; the step fails with instructions if the entry
 # does not exist yet. embedder=fake needs no models.
 #
 # The publish-state job is a STUB: it only prints what it would upload and is guarded to a manual
@@ -125,6 +125,15 @@ jobs:
           echo "The files come from scripts/export_onnx.py (needs torch; the CI backend job runs it)."
           echo "Seed the cache from an export run (docs/ops/incremental-build-rules.md, section 7) or use embedder=fake."
           exit 1
+
+      # Builder vectors vs the prod encoder (cosine >= 0.9999 on 100 texts). No torch: only the
+      # runtime requirements are installed. REQUIRE_ONNX_MODELS=1 makes a missing export a failure.
+      - name: Embedder parity test (real embedder only)
+        if: inputs.embedder == 'real'
+        env:
+          REQUIRE_ONNX_MODELS: "1"
+          ONNX_MODEL_DIR: ${{ github.workspace }}/onnx_models
+        run: python -m pytest tests/test_incremental_embedder_parity.py -v
 
       - name: Previous state (optional)
         run: |
