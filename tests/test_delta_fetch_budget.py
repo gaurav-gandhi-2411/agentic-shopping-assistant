@@ -93,6 +93,8 @@ def test_collections_share_the_budget_with_discovery_and_are_read_biggest_first(
     def handler(url: str) -> rf.HttpResponse:
         if url.endswith("/robots.txt"):
             return ROBOTS
+        if url.endswith("/sitemap.xml"):
+            return rf.HttpResponse(200, {}, sitemap_index())  # empty: the collections take over
         if "/collections.json" in url:
             listing = [{"handle": "small", "products_count": 3}, {"handle": "zero", "products_count": 0},
                        {"handle": "big", "products_count": 30}, {"handle": "mid", "products_count": 15}]
@@ -104,11 +106,12 @@ def test_collections_share_the_budget_with_discovery_and_are_read_biggest_first(
 
     net = Net(handler)
     meta = {"crawl": "collections", "next_page": 1, "handles": {}}
-    row = df.fetch_store(fetcher(net), REC, meta, requests=3, raw_dir=None)  # discovery + 2 pages
+    # sitemap 1 + its robots diagnostic 1 + discovery 1 + 2 collection pages = 5
+    row = df.fetch_store(fetcher(net), REC, meta, requests=5, raw_dir=None)
     assert net.count("/collections.json") == 1 and net.count("/collections/") == 2
     assert all("/collections/big/" in u for u in net.urls if "/collections/" in u)  # biggest first
     assert row["meta"]["coll"]["names"] == ["big", "mid", "small"]  # sorted, "zero" skipped
-    assert row["requests"] == 3 + 1
+    assert row["requests"] == 5 + 1
 
 
 def test_collection_pass_stops_when_the_last_three_collections_each_added_under_five(
@@ -150,6 +153,34 @@ def test_collection_pass_stops_when_the_last_three_collections_each_added_under_
     assert net.count("/products/") == 27 and row["requests"] == 1 + 43  # incl. robots
     assert row["status"] == rf.OK and row["meta"]["crawl"] == "complete"
     assert len(row["meta"]["handles"]) == total and row["items"] == 3 + 27
+
+
+def test_a_store_left_in_collection_mode_reads_its_sitemap_and_stays_unfinished() -> None:
+    """Run D: libas sat in collection mode and never re-read its sitemap (www alias fixed since)."""
+    handles = {f"h{i}": [str(i), UPDATED, ""] for i in range(1, 31)}
+    meta = {"crawl": "collections", "via": "collections", "next_page": 1, "handles": handles,
+            "coll": {"names": ["a"], "disc_done": True, "idx": 0, "page": 1, "yields": [0, 0, 0]}}
+    sm = {f"h{i}": LASTMOD for i in range(1, 36)}  # 5 handles unknown to the state
+    net = Net(delta_handler(sm))
+    row = df.fetch_store(fetcher(net), REC, meta, requests=2 + 3, raw_dir=None)
+    assert row["mode"] == "delta" and row["sitemap_product_count"] == 35 and row["new"] == 5
+    assert net.count("/collections/") == 0  # stalled pass (0, 0, 0): straight to the sitemap path
+    assert row["remaining"] == 2 and row["meta"]["crawl"] == "sitemap"  # not authoritative yet
+
+
+def test_a_sitemap_that_is_itself_a_product_urlset_is_read() -> None:
+    """Run D: virgio's sitemap.xml is a <urlset> of 4,980 urls, no index."""
+    meta = {"crawl": "complete", "next_page": 1, "handles": {"h1": ["1", UPDATED, LASTMOD]}}
+
+    def handler(url: str) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return ROBOTS
+        if url.endswith("/sitemap.xml"):
+            return rf.HttpResponse(200, {}, product_sitemap({"h1": LASTMOD, "h2": LASTMOD}))
+        return rf.HttpResponse(200, {}, json.dumps({"product": product(2)}))
+
+    row = df.fetch_store(fetcher(Net(handler)), REC, meta, requests=80, raw_dir=None)
+    assert row["status"] == rf.OK and row["sitemap_product_count"] == 2 and row["new"] == 1
 
 
 def test_workflow_input_requests_per_store_defaults_to_80() -> None:

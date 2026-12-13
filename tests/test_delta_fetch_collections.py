@@ -81,7 +81,8 @@ def test_page_cap_with_an_empty_sitemap_falls_back_to_collections_and_resumes() 
     meta, emitted, runs = row1["meta"], [], 0
     while meta["crawl"] != "complete":
         row = df.fetch_store(fetcher(Net(site())), REC, meta, requests=12, raw_dir=None)
-        assert row["mode"] == "collections" and row["pages"] <= 12
+        # the sitemap is tried first every run (run D: libas never re-read it); empty -> collections
+        assert row["mode"] == "delta+collections" and row["pages"] <= 12
         meta, runs = row["meta"], runs + 1
         emitted.append(row["items"])
         assert runs < 6
@@ -108,7 +109,7 @@ def test_a_finished_collection_pass_restarts_next_run_and_emits_only_changed_pro
             "handles": {f"h{n}": [str(n), "2026-11-01T00:00:00+00:00"] for n in range(1, 161)}}
     changed = {105: "2026-12-01T00:00:00+00:00"}
     row = df.fetch_store(fetcher(Net(site(updated=changed))), REC, meta, requests=60, raw_dir=None)
-    assert row["mode"] == "collections" and row["items"] == 1  # only h105 is newer than stored
+    assert row["mode"] == "delta+collections" and row["items"] == 1  # only h105 is newer than stored
     assert row["meta"]["crawl"] == "complete" and row["meta"]["handles"]["h105"][1] == changed[105]
 
 

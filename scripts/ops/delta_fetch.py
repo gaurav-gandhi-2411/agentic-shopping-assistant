@@ -234,6 +234,9 @@ def load_sitemap(
             )
             sitemap.update(delta.parse_product_sitemap(sub.body))
         diag["children"].append(entry)
+    if not diag["children"] and diag["index"].get("product_url"):
+        # sitemap.xml is itself the product list (a <urlset>, no index; virgio, run D)
+        sitemap.update(delta.parse_product_sitemap(resp.body))
     return sitemap, diag
 
 
@@ -314,7 +317,7 @@ def delta_store(
                 f"(it needs up to {1 + delta.MAX_SITEMAPS} requests); nothing changed"
             )
         return meta
-    if not sitemap and known:  # fail closed: an empty sitemap must never delete a whole store
+    if not sitemap and (known or collections_first):  # fail closed: never delete a whole store
         robots_diag(fx, record, res, diag)
         info["sitemap_diag"] = diag
         res.status = SITEMAP_EMPTY
@@ -377,7 +380,8 @@ def delta_store(
     info["product_requests"] = done
     # Sitemap-driven first crawl (page cap): known ids are not yet authoritative while handles are
     # still queued, so the builder must not drop rows outside the map until the queue is empty.
-    still_crawling = meta.get("crawl") == "sitemap" and info["remaining"] > 0
+    unfinished = meta.get("crawl") in ("sitemap", "collections") or meta.get("via") == "collections"
+    still_crawling = unfinished and info["remaining"] > 0
     if still_crawling:
         return {"crawl": "sitemap", "next_page": 1, "handles": handles, "coll_done": coll_done, **out}
     return {"crawl": "complete", "next_page": 1, "handles": handles}
@@ -549,7 +553,10 @@ def fetch_store(
     prev = meta or {}
     kind = prev.get("crawl")
     if kind == "collections" or (kind == "complete" and prev.get("via") == "collections"):
-        mode = "collections"
+        # Run D: libas entered collection mode under the old strict host rule and never looked at
+        # its sitemap again (16,328 re-fetched items for +623 handles). Try the sitemap first
+        # every run; it falls back to collections only when it yields nothing.
+        kind, mode = "sitemap", "delta"
     elif kind in ("complete", "sitemap"):
         mode = "delta"
     else:
