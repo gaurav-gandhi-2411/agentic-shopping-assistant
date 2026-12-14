@@ -63,7 +63,32 @@ MIN_GAP_S = 1.0 / FEED_MAX_REQUESTS_PER_SECOND  # etiquette floor; --min-gap may
 # per-product requests. Evidence (run C, 47794261985): ~115-121 requests/store brought HTTP 429 on 19
 # of 37 stores; runs A and B made ~60-61 requests/store with none. Practical burst tolerance is
 # ~100 requests/domain, so the default stays well under it. Do not probe for the limit.
-DEFAULT_REQUESTS_PER_STORE = 80
+# Run F (80 budget, 1.0 s gap): 12 stores answered 429 at request 65-81; run G (22 requests) none.
+# 60 keeps clear of the lowest 429 seen (65) for every store without a history of its own.
+DEFAULT_REQUESTS_PER_STORE = 60
+# Stores that answered HTTP 429 in run F (mohanlalsons: runs D and F) are paced slower by default:
+# a gap of 3.0 s and 40 requests per run. Not a measured limit; an explicit --store-override for a
+# slug replaces its entry.
+SLOW_STORE_GAP_S = 3.0
+SLOW_STORE_REQUESTS = 40
+SLOW_STORES = (
+    "mohanlalsons",
+    "5-elements",
+    "chappers",
+    "fashor",
+    "houseofvian",
+    "jadeblue",
+    "kalpraag",
+    "kraftojodhpur",
+    "powerlook",
+    "silvertraq",
+    "sukkhi",
+    "thejewelbox",
+    "vhaan",
+)
+DEFAULT_STORE_OVERRIDES: dict[str, tuple[float, int]] = {
+    s: (SLOW_STORE_GAP_S, SLOW_STORE_REQUESTS) for s in SLOW_STORES
+}
 # Per-handle (product) requests are capped separately, inside the shared budget above. Run F
 # (49211255503, 38 stores, 80-request budget, 1.0 s gap, ~75 per-product requests per store): 12
 # stores answered HTTP 429, at request 65 (silvertraq) up to 81, against 1 in run D (<= 81 requests,
@@ -88,7 +113,9 @@ COLL_STALL_MIN_NEW = 5
 # page 99 (429, run 47774869490) and at page ~101 with a non-429 http_error (run 47779081212), both
 # at ~25,000 items. A non-429 error with at least this many handles known switches the store to
 # sitemap-driven fetching; a transient 5xx there does the same, which is harmless (slower, not wrong).
-PAGE_CAP_ITEMS = 24_000  # CONFIRMED by run B: HTTP 400 {"errors":"Page * Limit exceeds the 25000 limit."}
+PAGE_CAP_ITEMS = (
+    24_000  # CONFIRMED by run B: HTTP 400 {"errors":"Page * Limit exceeds the 25000 limit."}
+)
 # Collections skipped by the collection crawl (explicit, not a heuristic): both list (nearly) the
 # whole catalogue and are capped like /products.json, so they only duplicate the reachable 25,000.
 META_COLLECTIONS = frozenset({"all", "frontpage"})
@@ -109,7 +136,10 @@ def _usable(resp: rf.HttpResponse, res: rf.FetchResult, what: str) -> bool:
     """True for a plain 200; otherwise sets the stop reason on ``res`` (same classes as fetch_store)."""
     reason = " ".join(resp.body[:120].split())  # short, single-line: shows up in the fetch table
     if rf.looks_like_challenge(resp):
-        res.status, res.detail = rf.CHALLENGE, f"challenge page (HTTP {resp.status}) on {what}: {reason}"
+        res.status, res.detail = (
+            rf.CHALLENGE,
+            f"challenge page (HTTP {resp.status}) on {what}: {reason}",
+        )
     elif resp.status == 404:
         res.status, res.detail = rf.NOT_SHOPIFY, f"HTTP 404 on {what}: {reason}"
     elif resp.status != 200:
@@ -276,9 +306,12 @@ def robots_diag(
     paths = ["/sitemap.xml", *[c["path"] for c in diag.get("children", [])]]
     diag["robots"] = {
         "status": 200,
-        "disallowed": [p for p in paths if not parser.can_fetch(rf.ROBOTS_TOKEN, f"https://{record.domain}{p}")],
+        "disallowed": [
+            p for p in paths if not parser.can_fetch(rf.ROBOTS_TOKEN, f"https://{record.domain}{p}")
+        ],
         "sitemap_directives": [
-            urlsplit(s).path for s in (parser.site_maps() or [])  # paths only
+            urlsplit(s).path
+            for s in (parser.site_maps() or [])  # paths only
         ],
     }
 
@@ -433,7 +466,13 @@ def page_refresh(
         return {"crawl": "complete", "next_page": 1, "handles": handles}
     left = max(len(sitemap) - len(seen), 1)
     info["remaining"] = max(-(-left // rf.FEED_PAGE_SIZE), 1)  # pages still to fetch (estimate)
-    return {"crawl": "complete", "next_page": 1, "handles": handles, "page_mode": True, "page_next": page}
+    return {
+        "crawl": "complete",
+        "next_page": 1,
+        "handles": handles,
+        "page_mode": True,
+        "page_next": page,
+    }
 
 
 def delta_store(
@@ -507,12 +546,20 @@ def delta_store(
         if resuming or (stored >= LASTMOD_MIN_KNOWN and ratio > lastmod_ratio):
             info["lastmod_unusable"] = True
             start = int(meta.get("page_next") or 1) if resuming else 1
-            return page_refresh(fx, record, handles, sitemap, gone, start, res, budget, products, info)
+            return page_refresh(
+                fx, record, handles, sitemap, gone, start, res, budget, products, info
+            )
     out: dict[str, Any] = {}
     coll_done = bool(meta.get("coll_done"))
     if collections_first and new and not coll_done and budget.left > 0:
         sub = collections_store(
-            fx, record, {"handles": handles, "coll": meta.get("coll")}, res, budget, products, info,
+            fx,
+            record,
+            {"handles": handles, "coll": meta.get("coll")},
+            res,
+            budget,
+            products,
+            info,
             sitemap=sitemap,
         )
         handles = sub["handles"]
@@ -580,7 +627,13 @@ def delta_store(
     unfinished = meta.get("crawl") in ("sitemap", "collections") or meta.get("via") == "collections"
     still_crawling = unfinished and info["remaining"] > 0
     if still_crawling:
-        return {"crawl": "sitemap", "next_page": 1, "handles": handles, "coll_done": coll_done, **out}
+        return {
+            "crawl": "sitemap",
+            "next_page": 1,
+            "handles": handles,
+            "coll_done": coll_done,
+            **out,
+        }
     return {"crawl": "complete", "next_page": 1, "handles": handles}
 
 
@@ -685,7 +738,10 @@ def collections_store(
             if not isinstance(batch, list):
                 raise TypeError
         except (ValueError, KeyError, TypeError):
-            res.status, res.detail = rf.NOT_SHOPIFY, f"not a collection feed: {names[idx]} page {page}"
+            res.status, res.detail = (
+                rf.NOT_SHOPIFY,
+                f"not a collection feed: {names[idx]} page {page}",
+            )
             stopped = True
             break
         res.pages += 1
@@ -713,7 +769,9 @@ def collections_store(
     if stalled or (done and not stopped):
         info["coll_done"] = True
     if stalled:
-        info["coll_stalled"] = f"last {COLL_STALL_PASSES} collections each added < {COLL_STALL_MIN_NEW}"
+        info["coll_stalled"] = (
+            f"last {COLL_STALL_PASSES} collections each added < {COLL_STALL_MIN_NEW}"
+        )
     if done and not stopped:
         # Pass finished: the next run starts a fresh pass (new collections are re-discovered).
         return {"crawl": "complete", "via": "collections", "next_page": 1, "handles": handles}
@@ -727,7 +785,13 @@ def collections_store(
         "yields": yields,
         "cur_added": cur_added,
     }
-    return {"crawl": "collections", "via": "collections", "next_page": 1, "handles": handles, "coll": state}
+    return {
+        "crawl": "collections",
+        "via": "collections",
+        "next_page": 1,
+        "handles": handles,
+        "coll": state,
+    }
 
 
 def fetch_store(
@@ -777,10 +841,20 @@ def fetch_store(
                 mode = "crawl+sitemap"
                 info["page_cap"] = cap_detail
                 new_meta = delta_store(
-                    fx, record, new_meta, res, budget, products, info, collections_first=True,
-                product_cap=product_requests, lastmod_ratio=lastmod_ratio,
+                    fx,
+                    record,
+                    new_meta,
+                    res,
+                    budget,
+                    products,
+                    info,
+                    collections_first=True,
+                    product_cap=product_requests,
+                    lastmod_ratio=lastmod_ratio,
                 )
-                if res.status == SITEMAP_EMPTY:  # no product in the sitemap: use collections instead
+                if (
+                    res.status == SITEMAP_EMPTY
+                ):  # no product in the sitemap: use collections instead
                     res.status, res.detail = rf.OK, ""
                     mode = "crawl+collections"
                     new_meta = collections_store(fx, record, new_meta, res, budget, products, info)
@@ -788,10 +862,20 @@ def fetch_store(
                     res.detail = f"{res.detail}; page cap at: {cap_detail}"
         elif mode == "delta":
             new_meta = delta_store(
-                fx, record, prev, res, budget, products, info, collections_first=kind == "sitemap",
-                product_cap=product_requests, lastmod_ratio=lastmod_ratio,
+                fx,
+                record,
+                prev,
+                res,
+                budget,
+                products,
+                info,
+                collections_first=kind == "sitemap",
+                product_cap=product_requests,
+                lastmod_ratio=lastmod_ratio,
             )
-            if res.status == SITEMAP_EMPTY and kind == "sitemap":  # fallback store, sitemap unusable
+            if (
+                res.status == SITEMAP_EMPTY and kind == "sitemap"
+            ):  # fallback store, sitemap unusable
                 res.status, res.detail = rf.OK, ""
                 mode = "delta+collections"
                 info["fallback"] = True
@@ -901,8 +985,13 @@ def run(
             fx._throttle.set_min_interval(STORE_REGISTRY[slug].domain or "", gap)  # noqa: SLF001
             budget = min(budget, cap)
         row = fetch_store(
-            fx, STORE_REGISTRY[slug], prev_meta.get(slug), budget, raw_dir,
-            min(product_requests_per_store, budget), lastmod_ratio,
+            fx,
+            STORE_REGISTRY[slug],
+            prev_meta.get(slug),
+            budget,
+            raw_dir,
+            min(product_requests_per_store, budget),
+            lastmod_ratio,
         )
         row["http_429"] = rec.by_slug_status[slug].get("429", 0)
         stores.append(row)
@@ -1001,14 +1090,21 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         default=[],
         metavar="SLUG=GAP:REQUESTS",
-        help="gentler pacing for one store, e.g. mohanlalsons=3.0:40 (gap seconds, request budget)",
+        help="gentler pacing for one store, e.g. mohanlalsons=3.0:40 (gap seconds, request "
+        "budget); adds to / replaces the DEFAULT_STORE_OVERRIDES entry of that store",
     )
     args = ap.parse_args(argv)
-    if args.min_gap < MIN_GAP_S or args.requests_per_store < 1 or args.product_requests_per_store < 1:
-        print(f"--min-gap must be >= {MIN_GAP_S}; --requests-per-store must be >= 1", file=sys.stderr)
+    if (
+        args.min_gap < MIN_GAP_S
+        or args.requests_per_store < 1
+        or args.product_requests_per_store < 1
+    ):
+        print(
+            f"--min-gap must be >= {MIN_GAP_S}; --requests-per-store must be >= 1", file=sys.stderr
+        )
         return 2
     try:
-        overrides = parse_store_overrides(args.store_override)
+        overrides = {**DEFAULT_STORE_OVERRIDES, **parse_store_overrides(args.store_override)}
     except ValueError as exc:
         print(f"bad --store-override: {exc}", file=sys.stderr)
         return 2

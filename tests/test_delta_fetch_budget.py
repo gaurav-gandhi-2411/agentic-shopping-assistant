@@ -37,7 +37,9 @@ def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rf, "FEED_PAGE_SIZE", PAGE)
 
 
-def test_first_delta_run_records_the_lastmod_baseline_and_fetches_nothing_then_one_changed() -> None:
+def test_first_delta_run_records_the_lastmod_baseline_and_fetches_nothing_then_one_changed() -> (
+    None
+):
     """Run C: sitemap lastmod was compared with product updated_at, so ~every product looked changed
     (daivik 2,644 of ~2,645). A state written before the baseline existed has two slots."""
     handles = {f"h{i}": [str(i), UPDATED] for i in range(1, 101)}  # crawl-written: no lastmod slot
@@ -64,7 +66,11 @@ def test_first_delta_run_records_the_lastmod_baseline_and_fetches_nothing_then_o
 
 
 def test_first_delta_run_fetches_only_handles_new_to_the_state() -> None:
-    meta = {"crawl": "complete", "next_page": 1, "handles": {"h1": ["1", UPDATED], "h2": ["2", UPDATED]}}
+    meta = {
+        "crawl": "complete",
+        "next_page": 1,
+        "handles": {"h1": ["1", UPDATED], "h2": ["2", UPDATED]},
+    }
     net = Net(delta_handler({"h1": LASTMOD, "h2": LASTMOD, "h3": LASTMOD}))
     row = df.fetch_store(fetcher(net), REC, meta, requests=80, raw_dir=None)
     assert (row["new"], row["changed"], row["baseline"]) == (1, 0, 2)
@@ -81,14 +87,21 @@ def test_crawl_budget_counts_requests_not_pages() -> None:
 def test_one_budget_is_shared_by_sitemap_and_product_requests() -> None:
     sm = {f"h{i}": LASTMOD for i in range(1, 31)}
     sm.update({f"h{i}": LASTMOD for i in range(91, 101)})  # 10 new handles
-    meta = {"crawl": "complete", "next_page": 1,
-            "handles": {f"h{i}": [str(i), UPDATED, LASTMOD] for i in range(1, 31)}}
+    meta = {
+        "crawl": "complete",
+        "next_page": 1,
+        "handles": {f"h{i}": [str(i), UPDATED, LASTMOD] for i in range(1, 31)},
+    }
     net = Net(delta_handler(sm))
-    row = df.fetch_store(fetcher(net), REC, meta, requests=2 + 4, raw_dir=None)  # sitemap 2 + 4 products
+    row = df.fetch_store(
+        fetcher(net), REC, meta, requests=2 + 4, raw_dir=None
+    )  # sitemap 2 + 4 products
     assert net.count("/products/") == 4 and row["remaining"] == 6 and row["status"] == df.PARTIAL
 
 
-def test_collections_share_the_budget_with_discovery_and_are_read_biggest_first(small_pages: None) -> None:
+def test_collections_share_the_budget_with_discovery_and_are_read_biggest_first(
+    small_pages: None,
+) -> None:
     cols = {"small": range(1, 4), "big": range(10, 40), "mid": range(40, 55)}
 
     def handler(url: str) -> rf.HttpResponse:
@@ -97,8 +110,12 @@ def test_collections_share_the_budget_with_discovery_and_are_read_biggest_first(
         if url.endswith("/sitemap.xml"):
             return rf.HttpResponse(200, {}, sitemap_index())  # empty: the collections take over
         if "/collections.json" in url:
-            listing = [{"handle": "small", "products_count": 3}, {"handle": "zero", "products_count": 0},
-                       {"handle": "big", "products_count": 30}, {"handle": "mid", "products_count": 15}]
+            listing = [
+                {"handle": "small", "products_count": 3},
+                {"handle": "zero", "products_count": 0},
+                {"handle": "big", "products_count": 30},
+                {"handle": "mid", "products_count": 15},
+            ]
             return rf.HttpResponse(200, {}, json.dumps({"collections": listing}))
         name = url.split("/collections/")[1].split("/")[0]
         page = int(url.rsplit("page=", 1)[1])
@@ -131,7 +148,9 @@ def test_collection_pass_stops_when_the_last_three_collections_each_added_under_
         if url.endswith("/sitemap.xml"):
             return rf.HttpResponse(200, {}, sitemap_index("sitemap_products_1.xml"))
         if "sitemap_products_1.xml" in url:
-            return rf.HttpResponse(200, {}, product_sitemap({f"h{n}": LASTMOD for n in range(1, total + 1)}))
+            return rf.HttpResponse(
+                200, {}, product_sitemap({f"h{n}": LASTMOD for n in range(1, total + 1)})
+            )
         if "/collections.json" in url:
             listing = [{"handle": h, "products_count": c} for h, c in counts.items()]
             return rf.HttpResponse(200, {}, json.dumps({"collections": listing}))
@@ -143,8 +162,11 @@ def test_collection_pass_stops_when_the_last_three_collections_each_added_under_
         n = int(url.rsplit("/products/h", 1)[1][: -len(".js")])
         return rf.HttpResponse(200, {}, json.dumps(js_product(n)))
 
-    meta = {"crawl": "sitemap", "next_page": 1,
-            "handles": {f"h{i}": [str(i), UPDATED, LASTMOD] for i in range(1, 101)}}
+    meta = {
+        "crawl": "sitemap",
+        "next_page": 1,
+        "handles": {f"h{i}": [str(i), UPDATED, LASTMOD] for i in range(1, 101)},
+    }
     net = Net(handler)
     # 2 sitemap + 1 discovery + 6 + 6 (cA, cB: 5 full pages and the empty one that ends them)
     # + 1 (cC) collection pages + 27 products = 43
@@ -159,8 +181,13 @@ def test_collection_pass_stops_when_the_last_three_collections_each_added_under_
 def test_a_store_left_in_collection_mode_reads_its_sitemap_and_stays_unfinished() -> None:
     """Run D: libas sat in collection mode and never re-read its sitemap (www alias fixed since)."""
     handles = {f"h{i}": [str(i), UPDATED, ""] for i in range(1, 31)}
-    meta = {"crawl": "collections", "via": "collections", "next_page": 1, "handles": handles,
-            "coll": {"names": ["a"], "disc_done": True, "idx": 0, "page": 1, "yields": [0, 0, 0]}}
+    meta = {
+        "crawl": "collections",
+        "via": "collections",
+        "next_page": 1,
+        "handles": handles,
+        "coll": {"names": ["a"], "disc_done": True, "idx": 0, "page": 1, "yields": [0, 0, 0]},
+    }
     sm = {f"h{i}": LASTMOD for i in range(1, 36)}  # 5 handles unknown to the state
     net = Net(delta_handler(sm))
     row = df.fetch_store(fetcher(net), REC, meta, requests=2 + 3, raw_dir=None)
@@ -184,9 +211,35 @@ def test_a_sitemap_that_is_itself_a_product_urlset_is_read() -> None:
     assert row["status"] == rf.OK and row["sitemap_product_count"] == 2 and row["new"] == 1
 
 
-def test_workflow_input_requests_per_store_defaults_to_80() -> None:
-    text = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "incremental-build-dry-run.yml")
+def test_workflow_input_requests_per_store_defaults_to_60_and_slow_stores_are_paced() -> None:
+    text = (
+        Path(__file__).resolve().parents[1]
+        / ".github"
+        / "workflows"
+        / "incremental-build-dry-run.yml"
+    )
     body = text.read_text(encoding="utf-8")
-    assert 'requests_per_store:' in body and 'default: "80"' in body
+    assert "requests_per_store:" in body and 'default: "60"' in body
     assert "pages_per_store" not in body and "products_per_store" not in body
-    assert df.DEFAULT_REQUESTS_PER_STORE == 80
+    assert df.DEFAULT_REQUESTS_PER_STORE == 60 and df.DEFAULT_MIN_GAP_S == 2.0
+    assert df.MIN_GAP_S == 1.0  # the etiquette floor does not move
+    slow = {
+        "mohanlalsons",
+        "5-elements",
+        "chappers",
+        "fashor",
+        "houseofvian",
+        "jadeblue",
+        "kalpraag",
+        "kraftojodhpur",
+        "powerlook",
+        "silvertraq",
+        "sukkhi",
+        "thejewelbox",
+        "vhaan",
+    }
+    assert set(df.DEFAULT_STORE_OVERRIDES) == slow and len(slow) == 13
+    assert set(df.DEFAULT_STORE_OVERRIDES.values()) == {(3.0, 40)}
+    for slug in slow:  # the workflow input default carries the same 13 entries
+        assert f"{slug}=3.0:40" in body
+    assert df.parse_store_overrides(f"{s}=3.0:40" for s in slow)  # and they all parse

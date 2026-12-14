@@ -45,8 +45,8 @@ on:
         type: choice
         options: [fake, real]
       requests_per_store:
-        description: "Max requests per store per run, ALL kinds (feed/collection pages, sitemaps, products); the rest resumes next run. 80 keeps clear of the ~100-request 429 burst seen in run C"
-        default: "80"
+        description: "Max requests per store per run, ALL kinds (feed/collection pages, sitemaps, products); the rest resumes next run. 60 keeps clear of the lowest 429 seen in run F (request 65)"
+        default: "60"
       product_requests_per_store:
         description: "Max per-handle product requests per store per run (inside requests_per_store). 40: run F saw 12 stores answer 429 at 65-81 requests"
         default: "40"
@@ -57,8 +57,8 @@ on:
         description: "Seconds between requests to one domain (>= 1.0; 2.0 after run F's 12 x 429 at 1.0 s)"
         default: "2.0"
       store_overrides:
-        description: "Gentler pacing per store, comma-separated SLUG=GAP_S:REQUESTS (gap only widens, budget only shrinks)"
-        default: "mohanlalsons=3.0:40"
+        description: "Gentler pacing per store, comma-separated SLUG=GAP_S:REQUESTS (gap only widens, budget only shrinks). Default: the 13 stores that answered 429 in runs D/F at 3.0 s / 40 requests"
+        default: "mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40"
       prev_run_id:
         description: "Optional run id of a previous dry run: supplies cursors, state and raw pages"
         default: ""
