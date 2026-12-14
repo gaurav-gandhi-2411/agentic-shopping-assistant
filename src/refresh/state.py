@@ -189,6 +189,32 @@ def read_store_meta(path: Path) -> dict[str, dict]:
     return dict(header.get("store_meta") or {})
 
 
+def read_rows_light(path: Path) -> list[tuple[str, str, str, dict]]:
+    """``(store, article_id, content_hash, row)`` of every row, WITHOUT loading the vectors.
+
+    For samplers and reports that only need the catalogue rows. Skips the payload checksum (it
+    covers the vectors); use ``read_state`` wherever integrity matters. Raises ``StateError``.
+    """
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            header = json.loads(str(z["header"]))
+            version = header.get("schema_version")
+            if version not in READABLE_VERSIONS:
+                raise StateError(f"unsupported state schema_version {version!r}")
+            store, aid, chash = z["store"], z["article_id"], z["content_hash"]
+            if version == 3:
+                blob, off = z["row_blob"], z["row_off"]
+                rows = [
+                    json.loads(bytes(blob[off[i] : off[i + 1]]).decode("utf-8"))
+                    for i in range(len(aid))
+                ]
+            else:
+                rows = [json.loads(str(x)) for x in z["row_json"]]
+    except (OSError, ValueError, KeyError) as exc:
+        raise StateError(f"cannot read state file {path}: {exc}") from exc
+    return [(str(store[i]), str(aid[i]), str(chash[i]), rows[i]) for i in range(len(aid))]
+
+
 FETCH_STATE_VERSION = 1
 
 

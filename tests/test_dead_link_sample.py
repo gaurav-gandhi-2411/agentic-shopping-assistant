@@ -67,3 +67,47 @@ def test_make_sample_is_seeded_capped_and_one_per_store_first(tmp_path: Path) ->
     assert first == dl.make_sample(p, n=8)  # deterministic
     assert len(first) == 8 and {r["store"] for r in first[:5]} == set(slugs)
     assert all(r["url"] == f"https://{STORE_REGISTRY[r['store']].domain}/products/{r['article_id'][len(r['store']):] and 'h' + r['article_id'][len(r['store']):]}" for r in first)
+
+
+def _state(path: Path, rows: list[tuple[str, int, str]]) -> None:
+    import numpy as np
+
+    from src.refresh import state as st
+
+    z = lambda d: np.zeros(d, np.float32)  # noqa: E731 - vectors are irrelevant here
+    out = [
+        st.StateRow(s, str(n), h, {"article_id": str(n), "pdp_handle": f"h{n}"}, z(st.TEXT_DIM), z(st.CLIP_DIM))
+        for s, n, h in rows
+    ]
+    st.write_state(st.IndexState(out, {}, "t", {}), path)
+
+
+def test_sample_from_state_covers_carried_over_rows_and_flags_them(tmp_path: Path) -> None:
+    """The would-be index is sampled, one per store first; a row unchanged since the previous
+    state is flagged carried_over, a new or changed one is not."""
+    a, b = sorted(public_stores() & refreshable_stores())[:2]
+    prev = [(a, 1, "x"), (a, 2, "x"), (b, 3, "x")]
+    new = [(a, 1, "x"), (a, 2, "CHANGED"), (b, 3, "x"), (b, 4, "y")]
+    _state(tmp_path / "prev.npz", prev)
+    _state(tmp_path / "new.npz", new)
+    out = dl.make_sample_from_state(tmp_path / "new.npz", tmp_path / "prev.npz", n=4)
+    assert out == dl.make_sample_from_state(tmp_path / "new.npz", tmp_path / "prev.npz", n=4)
+    assert len(out) == 4 and {r["store"] for r in out[:2]} == {a, b}
+    flags = {r["article_id"]: r["carried_over"] for r in out}
+    assert flags == {"1": True, "2": False, "3": True, "4": False}
+    assert out[0]["url"].startswith(f"https://{STORE_REGISTRY[out[0]['store']].domain}/products/h")
+    nopref = dl.make_sample_from_state(tmp_path / "new.npz", None, n=4)
+    assert not any(r["carried_over"] for r in nopref)
+
+
+def test_check_reports_carried_over_split() -> None:
+    sample = [
+        {"store": "a", "article_id": "1", "url": "https://a.example/products/x", "carried_over": True},
+        {"store": "a", "article_id": "2", "url": "https://a.example/products/y", "carried_over": False},
+    ]
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        return rf.HttpResponse(404 if url.endswith("/x") else 200, {}, "ok")
+
+    out = dl.check(sample, get, _throttle())
+    assert out["carried_over_sampled"] == 1 and out["status_counts_carried_over"] == {"404": 1}

@@ -50,6 +50,9 @@ on:
       min_gap_s:
         description: "Seconds between requests to one domain (>= 1.0; raise only to be gentler)"
         default: "1.0"
+      store_overrides:
+        description: "Gentler pacing per store, comma-separated SLUG=GAP_S:REQUESTS (gap only widens, budget only shrinks)"
+        default: "mohanlalsons=3.0:40"
       prev_run_id:
         description: "Optional run id of a previous dry run: supplies cursors, state and raw pages"
         default: ""
@@ -85,6 +88,7 @@ jobs:
       EMBEDDER: ${{ inputs.embedder }}
       REQUESTS: ${{ inputs.requests_per_store }}
       MIN_GAP: ${{ inputs.min_gap_s }}
+      OVERRIDES: ${{ inputs.store_overrides }}
       PREV_RUN: ${{ inputs.prev_run_id }}
       PREV_STATE_RUN: ${{ inputs.prev_state_run_id }}
       PREV_TAG: ${{ inputs.prev_state_tag }}
@@ -102,6 +106,7 @@ jobs:
         run: |
           case "$REQUESTS" in ''|*[!0-9]*) echo "requests_per_store must be an integer"; exit 1;; esac
           case "$MIN_GAP" in ''|*[!0-9.]*) echo "min_gap_s must be a number"; exit 1;; esac
+          case "$OVERRIDES" in *[!a-z0-9=:.,-]*) echo "store_overrides: SLUG=GAP:REQUESTS list only"; exit 1;; esac
           case "$PREV_RUN" in *[!0-9]*) echo "prev_run_id must be digits"; exit 1;; esac
           case "$PREV_STATE_RUN" in *[!0-9]*) echo "prev_state_run_id must be digits"; exit 1;; esac
           awk "BEGIN { exit !($MIN_GAP >= 1.0) }" || { echo "min_gap_s must be >= 1.0"; exit 1; }
@@ -172,8 +177,10 @@ jobs:
           PREV_ARG=""
           if [ -f prev/fetch-state.json.gz ]; then PREV_ARG="--state-in prev/fetch-state.json.gz";
           elif [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
+          OVR_ARGS=""
+          for o in $(echo "$OVERRIDES" | tr ',' ' '); do OVR_ARGS="$OVR_ARGS --store-override $o"; done
           python scripts/ops/delta_fetch.py --out fetch.json --raw-dir raw --only "$STORES" \
-            --requests-per-store "$REQUESTS" --min-gap "$MIN_GAP" \
+            --requests-per-store "$REQUESTS" --min-gap "$MIN_GAP" $OVR_ARGS \
             $PREV_ARG | tee fetch.md
           { echo "## Fetch"; cat fetch.md; } >> "$GITHUB_STEP_SUMMARY"
 
@@ -188,15 +195,6 @@ jobs:
             fetch-state.json.gz
             raw
           retention-days: 14
-
-      # <= 40 served-catalogue product pages (seeded sample, one per store first), from the runner
-      # only: same User-Agent, robots.txt check and <= 1 request/s per domain; a 429 stops that domain.
-      - name: Dead-link sample (served URLs)
-        continue-on-error: true
-        run: |
-          python scripts/ops/dead_link_sample.py check --sample reports/6e-dry-run/served_url_sample.json \
-            --out dead_links.json | tee dead_links.md
-          { echo "## Dead-link sample"; cat dead_links.md; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Incremental build
         id: build
@@ -223,6 +221,21 @@ jobs:
           fi
           cat out/report.md >> "$GITHUB_STEP_SUMMARY"
 
+      # n=40 product pages (seed 42, one per store first) sampled from the BUILT index-state.npz:
+      # the would-be rollout index, carried-over rows included, not the served catalogue. Runner
+      # only: same User-Agent, robots.txt check and <= 1 request/s per domain; a 429 stops that domain.
+      - name: Dead-link sample (would-be rollout index)
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          PREV_ARG=""
+          if [ -f prev/index-state.npz ]; then PREV_ARG="--prev-state prev/index-state.npz"; fi
+          python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
+            $PREV_ARG --out dead_link_sample.json
+          python scripts/ops/dead_link_sample.py check --sample dead_link_sample.json \
+            --out dead_links.json | tee dead_links.md
+          { echo "## Dead-link sample (would-be index)"; cat dead_links.md; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload state and report (artifacts only)
         if: always()
         uses: actions/upload-artifact@v4
@@ -233,6 +246,7 @@ jobs:
             out/report.json
             out/report.md
             out/time.txt
+            dead_link_sample.json
             dead_links.json
             fetch.json
             fetch-state.json.gz
