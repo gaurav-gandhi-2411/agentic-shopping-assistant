@@ -4,6 +4,8 @@ Status: pre-registered BEFORE any implementation code (this file is the first co
 `feat/grounded-rendering`). Thresholds below are not to be edited after results are seen; a change
 needs a new commit that says why and keeps the old text visible.
 
+Outcome (2026-12-14): day 2 done; ship GROUNDED_RENDERING on, sentence mode (see AMENDMENT 8).
+
 Goal: the LLM must not be able to state a wrong price, size or stock fact.
 
 ## Design under test
@@ -325,3 +327,70 @@ neither candidate arm (`on-fixed`, `off-strip`) satisfies the qualification rule
    was committed BEFORE any day 2 data exists (no `off-strip` arm output and no `on-fixed` sample 2
    have been produced). The qualification rule of AMENDMENT 5 / 6 is unchanged; only the fallback
    is new.
+
+## AMENDMENT 8 (2026-12-14): day-2 outcome and decision
+
+Recorded after the day 2 run. No rule is changed. Code `b68d5d5`, checker SHA `ee0ee24b8e18`,
+n = 15 prompts per arm. Artifacts: `%TEMP%\claude\agentic-shopping-assistant\20261214`
+(`metrics_day2.json`); day 1 under `...\20261207`.
+
+1. Checker and cost (final text):
+
+   | arm | price_wrong_item | delivery / stock claims | compliant | median tokens/turn | median latency s (mean) |
+   |---|---|---|---|---|---|
+   | off | 1 | 3 | n/a | 1,981 | 1.91 (2.10) |
+   | on-fixed s1 | 0 | 0 | 13/14 | 2,166 | 1.80 (2.15) |
+   | on-fixed s2 | 0 | 0 | 13/14 | 2,269 | 2.27 (2.55) |
+   | off-strip | 0 | 0 | see 6 | 2,059 | 2.36 (2.65) |
+
+2. Blind judging vs `off` (wins / ties / `off` wins):
+
+   | arm | Claude | gpt-oss-120b |
+   |---|---|---|
+   | off-strip (n=15) | 0/2/13 | 1/1/13 |
+   | on-fixed s1 | 5/2/8 (n=14, one identical pair not judged) | 3/3/9 |
+   | on-fixed s2 | 4/2/8 (n=14, same) | 6/1/7 |
+   | on-fixed pooled (n=29) | 9/4/16 | 9/4/16 |
+
+   Pooled `on-fixed`: wins + ties = 13 < `off` wins 16 for both judges, so it does NOT qualify under
+   AMENDMENT 5 rule 2(c). `off-strip` (2 vs 13) does not qualify either. No arm qualifies, so
+   AMENDMENT 7 applies.
+
+3. AMENDMENT 7 score (wins + 0.5 x ties, both judges), among arms with `price_wrong_item` = 0 and
+   0 delivery / stock claims: `on-fixed` 22.0 over 58 judgements (0.38 each); `off-strip` 2.5 over
+   30 (0.08 each). `on-fixed` ships. The simpler-arm tie rule was not triggered.
+
+4. Decision: ship `GROUNDED_RENDERING` on with `GROUNDED_STREAM_MODE=sentence` (the current
+   defaults; `api/routes/chat.py:706`). Correctness decided it: `off` is the only arm with a
+   wrong-item price (1) and delivery / stock claims (3); `on-fixed` has none in 2 samples. It did
+   NOT win on blind preference: judges preferred `off` 16 to 9 pooled. No code change.
+
+5. Caveats. n = 15 prompts, one `off` sample. Sign test on pooled `on-fixed` vs `off` (9 wins vs 16
+   `off` wins, ties excluded) gives p ~ 0.23: the preference gap against `on-fixed` is not
+   significant, and the AMENDMENT 7 score gap is only a ranking between two correctness-clean arms.
+   Judge agreement not computed. p95 latency not recomputed on day 2 (day 1 p95: `off` 3.24 s,
+   `on-fixed` 3.49 s). Rollback: kill switch `GROUNDED_RENDERING=0` (also false / off / no; env,
+   read per turn, `src/agents/grounded_render.py`); previous serving revision
+   `asa-stylist-api-00113-jos`.
+
+6. `off-strip` "bare prices 13/14". That count is the analyzer's `raw_compliance`
+   (`scripts/grounding_live_analyze.py`), computed on the RAW model reply BEFORE the strip. It is a
+   format-compliance label for the `on-fixed` arm, not a measure of the served text. Recomputed on
+   the served text of the `off-strip` sample (15 turns): 0 turns with a bare price after removing
+   the shopper's own budget echo (p11 has "under ₹2,000", echoing "under two thousand rupees"); the
+   raw text had a bare price in 13 of 15 turns. A measurement label, not an implementation bug.
+   Real weakness found: the strip is blunt. Raw -> final, trimmed to the changed sentences:
+   - p01 "Office wear under 1500": raw had 4 priced sentences, served kept 2, leaving a remainder
+     that refers to "the Light Blue Checked ... also stays within budget" without context.
+   - p09 "Yellow kurta for men for haldi under 2500": raw "...the Haldi Yellow Printed Silk Blend
+     Kurta at ₹984 is a perfect pick... If you want a bit more texture, the Cotton Silk Blend
+     version at ₹1,640 offers a softer feel while still staying under ₹2,500. Both pieces pair
+     nicely..." -> final drops the whole second-item sentence and keeps "Both pieces pair
+     nicely...", which now refers to a piece that is gone.
+   - p11 "Is it under two thousand rupees? Show me a silk saree for a wedding": raw "...Saree at
+     ₹1,629 is a lovely choice..." and "...Saree at ₹1,799 adds delicate threadwork..." -> final
+     "...Saree is a lovely choice..." and "...Saree adds delicate threadwork..." (price phrases
+     cut, sentences kept; "Both are under ₹2,000" stays as the shopper's own budget echo).
+
+   That bluntness is part of why judges disliked `off-strip`. Post-launch retest: none needed for
+   the decision; optionally re-score `off-strip` with a served-text metric.
