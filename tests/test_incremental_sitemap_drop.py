@@ -221,6 +221,7 @@ def test_store_override_widens_the_gap_and_lowers_the_budget(monkeypatch) -> Non
         None,
         http_get=net,
         requests_per_store=80,
+        min_gap_s=1.0,  # floor: run() then rides the (fake-clock) shared throttle
         sleep=sleep,
         store_overrides={REC.slug: (3.0, 10)},
     )

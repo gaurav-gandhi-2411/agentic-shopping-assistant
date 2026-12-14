@@ -30,6 +30,7 @@ from test_delta_fetch import (  # noqa: E402
     ROBOTS,
     Net,
     fetcher,
+    js_product,
     product,
     product_sitemap,
     sitemap_index,
@@ -66,8 +67,8 @@ def capped_site(error: rf.HttpResponse | None = None):  # noqa: ANN201
             return rf.HttpResponse(
                 200, {}, product_sitemap({f"h{n}": "2026-11-01T00:00:00+00:00" for n in range(1, TOTAL + 1)})
             )
-        n = int(url.rsplit("/products/h", 1)[1][: -len(".json")])
-        return rf.HttpResponse(200, {}, json.dumps({"product": product(n)}))
+        n = int(url.rsplit("/products/h", 1)[1][: -len(".js")])
+        return rf.HttpResponse(200, {}, json.dumps(js_product(n)))
 
     return handler
 

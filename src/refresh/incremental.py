@@ -118,7 +118,10 @@ def item_view(p: dict) -> dict[str, Any]:
         "id": str(p.get("id", "")),
         "title": str(p.get("title", "")).strip(),
         "price": price,
-        "available": any(v.get("available") for v in variants),
+        "available": any(v.get("available") is True for v in variants),
+        # No variant says anything about availability (e.g. a single-product ``/products/<h>.json``
+        # body): unknown is NOT available. Such a product is excluded, never assumed in stock.
+        "availability_known": any(isinstance(v.get("available"), bool) for v in variants),
         "image_url": (images[0].get("src") if images else None),
         "tags": _tags(p),
         "product_type": str(p.get("product_type", "")).strip(),
@@ -200,6 +203,7 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "dropped": 0,
         "carried_over": 0,
         "carry_reason": "",
+        "availability_unknown": 0,  # fetched products with no availability signal: excluded
         "retained": 0,  # incremental fetch: previous rows not re-fetched this run, kept as they were
         "served_rows": 0,  # rows the previous state held for this store
         "sitemap_dropped": 0,  # partial store: previous rows whose handle left the full sitemap
@@ -260,6 +264,7 @@ def build_incremental(
             it = item_view(p)
             items.setdefault(it["id"], it)
         rep["fetched"] = len(items)
+        rep["availability_unknown"] = sum(1 for it in items.values() if not it["availability_known"])
         candidates = {i: it for i, it in items.items() if it["available"] and it["price"]}
         hashes = {i: content_hash(it) for i, it in candidates.items()}
         unchanged = {
@@ -390,6 +395,7 @@ def build_incremental(
         "dropped",
         "carried_over",
         "retained",
+        "availability_unknown",
         "served_rows",
         "sitemap_dropped",
         "gender_corrected",
@@ -426,6 +432,7 @@ def to_markdown(report: dict[str, Any]) -> str:
         "changed",
         "dropped",
         "sitemap_dropped",
+        "availability_unknown",
         "carried_over",
         "retained",
         "gender_corrected",

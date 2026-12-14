@@ -10,7 +10,7 @@ collection pages, sitemap requests and per-product requests share one budget; de
 * **delta mode** (previous crawl complete): ``/sitemap.xml`` -> ``sitemap_products_*.xml`` (a few
   requests for the whole store), compared with the handles in the state (``src/refresh/delta.py``):
   NEW handles and handles whose sitemap lastmod moved past the stored SITEMAP lastmod baseline are
-  fetched, one ``/products/<handle>.json`` each; handles that left the sitemap are GONE (dropped by
+  fetched, one ``/products/<handle>.js`` each (variant-level ``available``; ``.json`` only as a fail-closed fallback); handles that left the sitemap are GONE (dropped by
   the builder). Unfetched leftovers are picked up next run.
 
 Etiquette is unchanged and comes from ``refresh_feed.StoreFetcher``: the identified User-Agent,
@@ -37,6 +37,7 @@ import time
 import urllib.robotparser
 from collections import Counter
 from collections.abc import Callable
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -63,6 +64,14 @@ MIN_GAP_S = 1.0 / FEED_MAX_REQUESTS_PER_SECOND  # etiquette floor; --min-gap may
 # of 37 stores; runs A and B made ~60-61 requests/store with none. Practical burst tolerance is
 # ~100 requests/domain, so the default stays well under it. Do not probe for the limit.
 DEFAULT_REQUESTS_PER_STORE = 80
+# Per-handle (product) requests are capped separately, inside the shared budget above. Run F
+# (49211255503, 38 stores, 80-request budget, 1.0 s gap, ~75 per-product requests per store): 12
+# stores answered HTTP 429, at request 65 (silvertraq) up to 81, against 1 in run D (<= 81 requests,
+# most stores 3-17). No run with <= 40 per-product requests per store has seen a 429. 40 stays 1.6x
+# under the lowest 429 seen (65) and the doubled gap halves the rate. Not a measured limit: do not
+# probe for one.
+DEFAULT_PRODUCT_REQUESTS = 40
+DEFAULT_MIN_GAP_S = 2.0  # run default; MIN_GAP_S (1.0) stays the etiquette floor
 # Collection pass (page-capped stores): stop when each of the last COLL_STALL_PASSES collections
 # added fewer than COLL_STALL_MIN_NEW unknown products; the sitemap path picks up the rest.
 COLL_STALL_PASSES = 3
@@ -287,6 +296,66 @@ def diag_summary(diag: dict[str, Any]) -> str:
     )
 
 
+def _minor_to_decimal(v: Any) -> str | None:
+    """``/products/<h>.js`` prices are integers in minor units (cents/paise): 129900 -> '1299.00'.
+    A string with a decimal point is taken as already decimal. Anything else is None."""
+    try:
+        if isinstance(v, bool):
+            return None
+        if isinstance(v, int):
+            return f"{Decimal(v) / 100:.2f}"
+        if isinstance(v, str) and v.strip():
+            d = Decimal(v.strip())
+            return f"{d:.2f}" if "." in v else f"{d / 100:.2f}"
+    except InvalidOperation:
+        return None
+    return None
+
+
+def parse_js_product(body: str) -> dict[str, Any] | None:
+    """A ``/products/<handle>.js`` body mapped into the ``/products.json`` product shape the build
+    expects (``body_html``, ``product_type``, decimal ``price``, ``images[].src``), or None when the
+    body is not a product object (HTML, a list, no id/variants).
+
+    ASSUMPTION, unverified against a live store (no fetch from this machine): the storefront ``.js``
+    endpoint returns the product at top level with ``description``, ``type``, integer minor-unit
+    prices, per-variant boolean ``available`` and ``images`` as URL strings (often ``//cdn...``).
+    A variant WITHOUT an ``available`` key keeps none, so the builder treats the product as
+    availability-unknown and excludes it (fail closed); availability is never assumed.
+    """
+    try:
+        js = json.loads(body)
+    except ValueError:
+        return None
+    if not isinstance(js, dict) or "id" not in js or not isinstance(js.get("variants"), list):
+        return None
+    variants: list[dict[str, Any]] = []
+    for v in js["variants"]:
+        if not isinstance(v, dict):
+            continue
+        nv: dict[str, Any] = {"id": v.get("id"), "price": _minor_to_decimal(v.get("price"))}
+        if isinstance(v.get("available"), bool):
+            nv["available"] = v["available"]
+        variants.append(nv)
+    images = []
+    for img in js.get("images") or []:
+        src = img.get("src") if isinstance(img, dict) else img
+        if isinstance(src, str) and src:
+            images.append({"src": "https:" + src if src.startswith("//") else src})
+    return {
+        "id": js["id"],
+        "title": js.get("title") or "",
+        "handle": js.get("handle") or "",
+        "vendor": js.get("vendor") or "",
+        "product_type": js.get("type") or "",
+        "body_html": js.get("description") or "",
+        "tags": js.get("tags") or [],
+        "updated_at": "",  # the .js shape carries no updated_at
+        "variants": variants,
+        "images": images,
+    }
+
+
 def delta_store(
     fx: rf.StoreFetcher,
     record: StoreRecord,
@@ -297,6 +366,7 @@ def delta_store(
     info: dict[str, Any],
     *,
     collections_first: bool = False,
+    product_cap: int = DEFAULT_PRODUCT_REQUESTS,
 ) -> dict[str, Any]:
     """Sitemap diff, then fetch new/changed products while the shared budget lasts; return meta.
 
@@ -362,26 +432,53 @@ def delta_store(
         new = [h for h in new if h not in handles]  # the collection pass found these
     queue = new + changed
     done = 0
+    p0 = res.requests  # per-handle requests are capped apart from the shared budget (product_cap)
+    availability_unknown = 0
+
+    def room() -> bool:
+        return budget.left >= 1 and res.requests - p0 < product_cap
+
     for handle in queue:
-        if budget.left < 1:
+        if not room():
             break
-        r = _get(fx, f"https://{domain}/products/{handle}.json", res)
+        # ``.js`` carries variant-level ``available``; ``.json`` (single product) does not.
+        r = _get(fx, f"https://{domain}/products/{handle}.js", res)
         if r is None:
             break
         done += 1
         if r.status == 404:  # listed but not served: remember the lastmod so it is not retried
             handles[handle] = ["", "", sitemap[handle]]
             continue
+        prod = parse_js_product(r.body) if r.status == 200 else None
+        if prod is not None:
+            products.append(prod)
+            handles[handle] = [str(prod["id"]), "", sitemap[handle]]
+            continue
         if not _usable(r, res, f"product {handle}"):
             break
+        # A plain 200 that is not a product object: fall back to ``.json``. Its variants carry NO
+        # availability, so the builder excludes the row (counted as availability_unknown) and the
+        # handle is NOT recorded: it is retried next run, never assumed available.
+        if not room():
+            done -= 1  # not processed: stays queued
+            break
+        r2 = _get(fx, f"https://{domain}/products/{handle}.json", res)
+        if r2 is None:
+            break
+        if r2.status == 404:
+            handles[handle] = ["", "", sitemap[handle]]
+            continue
+        if not _usable(r2, res, f"product {handle}"):
+            break
         try:
-            prod = json.loads(r.body)["product"]
-            pid = prod["id"]
+            prod = json.loads(r2.body)["product"]
+            prod["id"]  # noqa: B018 - validates the shape
         except (ValueError, KeyError, TypeError):
             res.status, res.detail = rf.NOT_SHOPIFY, f"not a product JSON for {handle}"
             break
         products.append(prod)
-        handles[handle] = [str(pid), str(prod.get("updated_at") or ""), sitemap[handle]]
+        availability_unknown += 1
+    info["availability_unknown_fetched"] = availability_unknown
     for h in gone:
         handles.pop(h, None)
     info["remaining"] = len(queue) - done
@@ -547,6 +644,7 @@ def fetch_store(
     meta: dict[str, Any] | None,
     requests: int,
     raw_dir: Path | None,
+    product_requests: int = DEFAULT_PRODUCT_REQUESTS,
 ) -> dict[str, Any]:
     """One store, one run. Returns the per-store summary row (``meta`` is None when carried over).
 
@@ -586,7 +684,8 @@ def fetch_store(
                 mode = "crawl+sitemap"
                 info["page_cap"] = cap_detail
                 new_meta = delta_store(
-                    fx, record, new_meta, res, budget, products, info, collections_first=True
+                    fx, record, new_meta, res, budget, products, info, collections_first=True,
+                product_cap=product_requests,
                 )
                 if res.status == SITEMAP_EMPTY:  # no product in the sitemap: use collections instead
                     res.status, res.detail = rf.OK, ""
@@ -596,7 +695,8 @@ def fetch_store(
                     res.detail = f"{res.detail}; page cap at: {cap_detail}"
         elif mode == "delta":
             new_meta = delta_store(
-                fx, record, prev, res, budget, products, info, collections_first=kind == "sitemap"
+                fx, record, prev, res, budget, products, info, collections_first=kind == "sitemap",
+                product_cap=product_requests,
             )
             if res.status == SITEMAP_EMPTY and kind == "sitemap":  # fallback store, sitemap unusable
                 res.status, res.detail = rf.OK, ""
@@ -675,8 +775,9 @@ def run(
     http_get: rf.HttpGet = rf.urllib_get,
     *,
     requests_per_store: int = DEFAULT_REQUESTS_PER_STORE,
-    min_gap_s: float = MIN_GAP_S,
+    min_gap_s: float = DEFAULT_MIN_GAP_S,
     sleep: Callable[[float], None] = time.sleep,
+    product_requests_per_store: int = DEFAULT_PRODUCT_REQUESTS,
     store_overrides: dict[str, tuple[float, int]] | None = None,
 ) -> dict[str, Any]:
     """Fetch ``slugs`` sequentially, one budgeted pass; return the summary (with per-store meta)."""
@@ -705,13 +806,17 @@ def run(
             gap, cap = overrides[slug]
             fx._throttle.set_min_interval(STORE_REGISTRY[slug].domain or "", gap)  # noqa: SLF001
             budget = min(budget, cap)
-        row = fetch_store(fx, STORE_REGISTRY[slug], prev_meta.get(slug), budget, raw_dir)
+        row = fetch_store(
+            fx, STORE_REGISTRY[slug], prev_meta.get(slug), budget, raw_dir,
+            min(product_requests_per_store, budget),
+        )
         row["http_429"] = rec.by_slug_status[slug].get("429", 0)
         stores.append(row)
     rates = request_rate_by_domain(rec.log)
     return {
         "mode": "delta_fetch",
         "requests_per_store": requests_per_store,
+        "product_requests_per_store": product_requests_per_store,
         "min_gap_s": min_gap_s,
         "stores_attempted": len(stores),
         "outcomes": dict(Counter(s["status"] for s in stores)),
@@ -782,7 +887,15 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_REQUESTS_PER_STORE,
         help="one shared request budget per store per run (pages + collections + sitemap + products)",
     )
-    ap.add_argument("--min-gap", type=float, default=MIN_GAP_S, help="seconds between requests")
+    ap.add_argument(
+        "--min-gap", type=float, default=DEFAULT_MIN_GAP_S, help="seconds between requests"
+    )
+    ap.add_argument(
+        "--product-requests-per-store",
+        type=int,
+        default=DEFAULT_PRODUCT_REQUESTS,
+        help="cap on per-handle product requests per store per run (inside --requests-per-store)",
+    )
     ap.add_argument(
         "--store-override",
         action="append",
@@ -791,7 +904,7 @@ def main(argv: list[str] | None = None) -> int:
         help="gentler pacing for one store, e.g. mohanlalsons=3.0:40 (gap seconds, request budget)",
     )
     args = ap.parse_args(argv)
-    if args.min_gap < MIN_GAP_S or args.requests_per_store < 1:
+    if args.min_gap < MIN_GAP_S or args.requests_per_store < 1 or args.product_requests_per_store < 1:
         print(f"--min-gap must be >= {MIN_GAP_S}; --requests-per-store must be >= 1", file=sys.stderr)
         return 2
     try:
@@ -820,6 +933,7 @@ def main(argv: list[str] | None = None) -> int:
         args.raw_dir,
         requests_per_store=args.requests_per_store,
         min_gap_s=args.min_gap,
+        product_requests_per_store=args.product_requests_per_store,
         store_overrides=overrides,
     )
     args.out.write_text(json.dumps(summary), encoding="utf-8")

@@ -20,6 +20,7 @@ from test_delta_fetch import (  # noqa: E402
     Net,
     delta_handler,
     fetcher,
+    js_product,
     paged_handler,
     product,
     product_sitemap,
@@ -54,7 +55,7 @@ def test_first_delta_run_records_the_lastmod_baseline_and_fetches_nothing_then_o
     net2 = Net(delta_handler(moved))
     row2 = df.fetch_store(fetcher(net2), REC, row1["meta"], requests=80, raw_dir=None)
     assert (row2["new"], row2["changed"], row2["baseline"]) == (0, 1, 0)
-    assert [u for u in net2.urls if "/products/" in u] == [f"https://{REC.domain}/products/h7.json"]
+    assert [u for u in net2.urls if "/products/" in u] == [f"https://{REC.domain}/products/h7.js"]
     assert row2["meta"]["handles"]["h7"][2] == "2026-12-01T00:00:00+00:00"
 
     net3 = Net(delta_handler(moved))  # nothing moved since: nothing to fetch again
@@ -67,7 +68,7 @@ def test_first_delta_run_fetches_only_handles_new_to_the_state() -> None:
     net = Net(delta_handler({"h1": LASTMOD, "h2": LASTMOD, "h3": LASTMOD}))
     row = df.fetch_store(fetcher(net), REC, meta, requests=80, raw_dir=None)
     assert (row["new"], row["changed"], row["baseline"]) == (1, 0, 2)
-    assert [u.rsplit("/", 1)[1] for u in net.urls if "/products/" in u] == ["h3.json"]
+    assert [u.rsplit("/", 1)[1] for u in net.urls if "/products/" in u] == ["h3.js"]
 
 
 def test_crawl_budget_counts_requests_not_pages() -> None:
@@ -139,8 +140,8 @@ def test_collection_pass_stops_when_the_last_three_collections_each_added_under_
             page = int(url.rsplit("page=", 1)[1])
             ids = list(cols[name])[(page - 1) * PAGE : page * PAGE]
             return rf.HttpResponse(200, {}, json.dumps({"products": [product(n) for n in ids]}))
-        n = int(url.rsplit("/products/h", 1)[1][: -len(".json")])
-        return rf.HttpResponse(200, {}, json.dumps({"product": product(n)}))
+        n = int(url.rsplit("/products/h", 1)[1][: -len(".js")])
+        return rf.HttpResponse(200, {}, json.dumps(js_product(n)))
 
     meta = {"crawl": "sitemap", "next_page": 1,
             "handles": {f"h{i}": [str(i), UPDATED, LASTMOD] for i in range(1, 101)}}

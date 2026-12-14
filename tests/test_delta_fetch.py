@@ -35,6 +35,17 @@ def product(n: int, updated: str = "2026-11-01T00:00:00+00:00") -> dict:
     return {"id": n, "handle": f"h{n}", "title": f"P{n}", "updated_at": updated}
 
 
+def js_product(n: int) -> dict:
+    """``/products/<handle>.js`` body shape: top-level product, prices in minor units, one
+    available variant, image URLs as strings."""
+    return {
+        "id": n, "handle": f"h{n}", "title": f"P{n}", "vendor": "V", "type": "Kurta",
+        "description": "<p>d</p>", "tags": ["t"], "price": 99900,
+        "variants": [{"id": n, "price": 99900, "available": True}],
+        "images": [f"//cdn.example/{n}.jpg"],
+    }
+
+
 def feed_page(start: int, count: int) -> rf.HttpResponse:
     return rf.HttpResponse(200, {}, json.dumps({"products": [product(start + i) for i in range(count)]}))
 
@@ -250,13 +261,13 @@ def delta_handler(sitemap: dict[str, str], product_404: set[str] = frozenset(), 
             return rf.HttpResponse(200, {}, sitemap_index("sitemap_products_1.xml"))
         if "sitemap_products_1.xml" in url:
             return rf.HttpResponse(200, {}, product_sitemap(sitemap))
-        handle = url.rsplit("/products/", 1)[1][: -len(".json")]
+        handle = url.rsplit("/products/", 1)[1][: -len(".js")]
         if limit_on and handle == limit_on:
             return rf.HttpResponse(429, {}, "")
         if handle in product_404:
             return rf.HttpResponse(404, {}, "{}")
         n = int(handle[1:])
-        return rf.HttpResponse(200, {}, json.dumps({"product": product(n, "2026-12-01T00:00:00+00:00")}))
+        return rf.HttpResponse(200, {}, json.dumps(js_product(n)))
 
     return handler
 
@@ -269,11 +280,11 @@ def test_delta_fetches_only_new_and_changed_products_and_drops_gone_handles() ->
     net = Net(delta_handler(sm))
     row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=60, raw_dir=None)
     fetched = sorted(u.rsplit("/", 1)[1] for u in net.urls if "/products/" in u)
-    assert fetched == ["h2.json", "h99.json"]
+    assert fetched == ["h2.js", "h99.js"]
     assert (row["new"], row["changed"], row["gone"]) == (1, 1, 1)
     assert row["status"] == rf.OK and row["items"] == 2
     assert "h30" not in row["meta"]["handles"] and row["meta"]["handles"]["h99"][0] == "99"
-    assert row["meta"]["handles"]["h2"][1:] == ["2026-12-01T00:00:00+00:00"] * 2  # updated_at, lastmod
+    assert row["meta"]["handles"]["h2"][1:] == ["", "2026-12-01T00:00:00+00:00"]  # .js has no updated_at; lastmod
     assert row["requests"] == 1 + 1 + 1 + 2  # robots, sitemap index, product sitemap, two products
     assert row["sitemap_product_count"] == 30 and row["baseline"] == 0
 
