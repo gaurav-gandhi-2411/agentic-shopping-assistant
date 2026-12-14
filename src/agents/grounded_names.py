@@ -247,6 +247,41 @@ def _title_words(item: dict[str, Any]) -> set[str]:
     return {_stem(w) for w in _WORD.findall(raw.lower())}
 
 
+def _typed_words(before: str) -> list[str]:
+    """Stemmed content words of the clause that ends right before a token."""
+    tail = _CLAUSE_BREAK.split(before.rstrip(" ,"))[-1]
+    return [
+        _stem(w)
+        for w in _WORD.findall(tail.lower())
+        if w not in _FUNCTION_WORDS and w not in _PHRASE_FILLER
+    ][-_PHRASE_WINDOW:]
+
+
+def rival_fits_typed_better(
+    before: str, item: dict[str, Any], others: list[dict[str, Any]]
+) -> bool:
+    """True when the typed words before ``item``'s token fit ANOTHER shown item strictly better.
+
+    "the off-white sherwani [item:A]" with A "White Sherwani" and B "Off-White Sherwani": the
+    typed words are B's name; stripping the part that is A's would leave "off-" glued to A's name
+    and price. The caller fails closed (like a name mismatch) instead of printing that.
+    """
+    own = _title_words(item)
+    words = _typed_words(before)
+    for k in range(_MIN_PHRASE_MATCH, len(words) + 1):
+        win = words[-k:]
+        mine = sum(w in own for w in win)
+        for o in others:
+            theirs = _title_words(o)
+            got = sum(w in theirs for w in win)
+            # the typed words must be the rival's WHOLE short name: "Blue Cotton Kurta" typed for
+            # "Cotton Kurta" is a colour label on a nested name, not the name of "... Kurta Set"
+            whole = {_stem(w) for w in _WORD.findall(short_name(o).lower())} <= set(win)
+            if win[-1] in theirs and got >= _MIN_PHRASE_MATCH and got > mine and whole:
+                return True
+    return False
+
+
 def typed_phrase_names_item(
     before: str, item: dict[str, Any], others: list[dict[str, Any]]
 ) -> bool:
@@ -266,12 +301,7 @@ def typed_phrase_names_item(
     me = short_name(item).casefold()
     if any(short_name(o).casefold() == me for o in others):
         return False
-    tail = _CLAUSE_BREAK.split(before.rstrip(" ,"))[-1]
-    words = [
-        _stem(w)
-        for w in _WORD.findall(tail.lower())
-        if w not in _FUNCTION_WORDS and w not in _PHRASE_FILLER
-    ][-_PHRASE_WINDOW:]
+    words = _typed_words(before)
     rivals = [_title_words(o) for o in others]
     for k in range(_MIN_PHRASE_MATCH, len(words) + 1):
         win = words[-k:]

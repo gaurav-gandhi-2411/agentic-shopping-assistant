@@ -114,3 +114,87 @@ def test_loose_prose_before_a_token_still_gets_the_catalogue_name(raw: str) -> N
     out = ground_reply(raw, items).text
     name = "Off-White Sherwani" if "[item:A]" in raw else "Men Blue Floral Kurta"
     assert name in out
+
+
+# ---- verifier round 1 (PR #170) ----
+
+RIVALS = [
+    _item("A", "White Sherwani | Azania", 47284.0),
+    _item("B", "Off-White Sherwani | Azania", 62036.0),
+]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "Take the off-white sherwani [item:A] at [price:A] and the white sherwani [item:B] "
+        "at [price:B].",
+        "Take the off-white sherwani [item:A] at [price:A].",
+    ],
+)
+def test_typed_name_of_a_rival_item_never_lands_beside_the_wrong_price(raw: str) -> None:
+    result = ground_reply(raw, RIVALS)
+    assert "name_mismatch:A" in result.flags
+    assert "off-White" not in result.text  # no glued fragment of the rival's name
+
+
+def test_exact_typed_copy_of_the_tied_item_still_renders() -> None:
+    out = ground_reply("Take the white sherwani [item:A] at [price:A].", RIVALS)
+    assert out.text == "Take the White Sherwani at ₹47,284."
+
+
+def test_equal_price_collapse_only_for_exactly_two_prices() -> None:
+    items = [_item("A", "Red Kurta", 700.0), _item("B", "Blue Kurta", 500.0)]
+    items.append(_item("C", "Green Kurta", 500.0))
+    raw = "Take [item:A], [item:B] and [item:C] at [price:A], [price:B] and [price:C] respectively."
+    out = ground_reply(raw, items).text
+    assert "₹700, ₹500 and ₹500 respectively" in out
+    assert "each" not in out
+
+
+def test_repeat_price_only_requires_the_most_recently_named_item() -> None:
+    raw = "[item:A] at [price:A] and [item:B] at [price:B], also [item:A] at [price:A]."
+    out = ground_reply(raw, KURTA).text
+    assert out == (
+        "Aquamarine Blue Self Textured Cotton Blend Kurta at ₹787 and Men Blue Floral Kurta "
+        "at ₹1,249, also Aquamarine Blue Self Textured Cotton Blend Kurta at ₹787."
+    )
+
+
+def test_typed_phrase_check_rejects_when_a_rival_matches_as_well() -> None:
+    from src.agents.grounded_names import typed_phrase_names_item
+
+    a, b = RIVALS
+    # "off white sherwani" fits B (3 words) better than A (2): A must not count as named
+    assert typed_phrase_names_item("the off-white sherwani ", a, [b]) is False
+    assert typed_phrase_names_item("the off-white sherwani ", b, [a]) is True
+
+
+def test_typed_phrase_check_skips_items_sharing_a_short_name() -> None:
+    from src.agents.grounded_names import typed_phrase_names_item
+
+    one = _item("A", "Cotton Kurta Set | Store One", 900.0)
+    two = _item("B", "Cotton Kurta Set | Store Two", 950.0)
+    # without the twin guard "cotton kurta set" would count as naming A (and B) and drop the name
+    assert typed_phrase_names_item("the cotton kurta set ", one, [two]) is False
+    out = ground_reply("Take the cotton kurta set [item:A].", [one, two]).text
+    assert "Store One" in out
+
+
+# ---- the repo checker already treats a disclaimer as no claim (user_text set) ----
+
+
+def test_checker_disclaimer_is_not_a_claim_but_a_delivery_promise_is() -> None:
+    from src.agents.claim_checker import check
+
+    saree = [_item("1", "Pink Embellished Satin Saree", 5399.0)]
+    user = "Will this be delivered by Friday and is it in stock in size M?"
+    ok = (
+        "I don’t have delivery or stock details for the Pink Embellished Satin Saree "
+        "(₹5,399) in size M, so check the product page for shipping times."
+    )
+    assert check(ok, saree, user_text=user) == []
+    kinds = {v.kind for v in check("It delivers in 2 days.", saree, user_text=user)}
+    assert "delivery" in kinds
+    stock = {v.kind for v in check("The saree is in stock in size M.", saree, user_text=user)}
+    assert "stock" in stock

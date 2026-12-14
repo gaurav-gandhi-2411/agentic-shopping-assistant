@@ -25,6 +25,7 @@ from src.agents.claim_checker import Violation, _extract_claims, _mentions, _sen
 from src.agents.grounded_names import (
     collapse_repeats,
     name_parts,
+    rival_fits_typed_better,
     short_name,
     strip_head_repeat,
     strip_tail_repeat,
@@ -223,7 +224,7 @@ def _render_sentence(
     ]
     priced = {m.group("id") for m in toks if m.group("kind").lower() == "price"}
     bad = False
-    named_here: set[str] = set()  # ids whose name was already printed / typed in this sentence
+    last_named = ""  # id of the item named most recently in this sentence
     prev_ids = list(ctx) if ctx is not None else []
     known = [m for m in toks if m.group("id") in by_id]
     if not _price_binding_ok(known, prev_ids, flags):
@@ -248,7 +249,7 @@ def _render_sentence(
             if (
                 rendered
                 and enrich
-                and m.group("id") in named_here
+                and last_named == m.group("id")
                 and nxt is not None
                 and nxt.group("kind").lower() == "price"
                 and nxt.group("id") == m.group("id")
@@ -263,7 +264,11 @@ def _render_sentence(
                 deduped = out == before_strip and typed_phrase_names_item(
                     segs[i], item, [o for k, o in by_id.items() if k != m.group("id")]
                 )
-                named_here.add(m.group("id"))
+                others = [o for k, o in by_id.items() if k != m.group("id")]
+                if rival_fits_typed_better(segs[i], item, others):
+                    flags.append(f"name_mismatch:{m.group('id')}")
+                    bad = True  # the typed words are another item's name: never pair them
+                last_named = m.group("id")
                 # what is left of the typed text once a copy of THIS item's name is removed
                 leftover = strip_tail_repeat(segs[i], name, tag)
                 if _types_another_items_name(leftover, short_name(item), m.group("id"), by_id):
@@ -298,7 +303,15 @@ def _render_sentence(
     out += segs[-1]
     if enrich:
         out = collapse_repeats(out)
-        out = _EQUAL_PRICES.sub(lambda mt: f"{mt.group(1)} each", out)
+        out = _EQUAL_PRICES.sub(
+            # a third price in front ("₹700, ₹500 and ₹500 respectively") keeps the full list
+            lambda mt: (
+                mt.group(0)
+                if mt.string[: mt.start()].rstrip().endswith(",")
+                else f"{mt.group(1)} each"
+            ),
+            out,
+        )
     if not bad and _STRAY_RE.search(out):
         flags.append("stray_token")
         bad = True
