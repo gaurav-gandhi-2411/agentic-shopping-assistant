@@ -46,7 +46,12 @@ def _row(slug: str, n: int, handle: str | None = "auto") -> st.StateRow:
     if handle is not None:
         row["pdp_handle"] = f"h{n}" if handle == "auto" else handle
     return st.StateRow(
-        slug, str(n), "hash", row, np.zeros(st.TEXT_DIM, np.float32), np.zeros(st.CLIP_DIM, np.float32)
+        slug,
+        str(n),
+        "hash",
+        row,
+        np.zeros(st.TEXT_DIM, np.float32),
+        np.zeros(st.CLIP_DIM, np.float32),
     )
 
 
@@ -80,7 +85,7 @@ def test_partial_store_drops_absent_handles_keeps_the_rest_and_logs_per_store() 
     prev = _prev("s", range(1, 101))  # 100 served rows
     res = _build(_partial(_handles(*range(1, 81))), prev)  # 20 handles left the sitemap
     r = store_rep(res, "s")
-    assert (r["served_rows"], r["sitemap_dropped"], r["retained"], r["kept"]) == (100, 20, 80, 80)
+    assert (r["state_rows"], r["sitemap_dropped"], r["retained"], r["kept"]) == (100, 20, 80, 80)
     assert r["dropped"] == 20 and r["carried_over"] == 0 and r["fetched"] == 0
     kept = {x.article_id for x in res.state.rows}
     assert kept == {str(n) for n in range(1, 81)}
@@ -94,7 +99,7 @@ def test_mohanlalsons_like_store_drops_most_rows_without_tripping_the_shrink_gua
     prev = _prev("s", range(1, 1734))
     res = _build(_partial(_handles(*range(1, 115))), prev)
     r = store_rep(res, "s")
-    assert (r["served_rows"], r["sitemap_dropped"], r["kept"]) == (1733, 1619, 114)
+    assert (r["state_rows"], r["sitemap_dropped"], r["kept"]) == (1733, 1619, 114)
     assert r["carry_reason"] == "" and r["sitemap_note"] == "large_drop"
     assert len(res.report["warnings"]) == 1 and "LARGE" in res.report["warnings"][0]
 
@@ -134,18 +139,88 @@ def test_rows_without_a_handle_cannot_be_checked_and_are_kept() -> None:
     )
     res = _build(_partial(_handles(*range(1, 11))), state)
     r = store_rep(res, "s")
-    assert (r["sitemap_dropped"], r["kept"]) == (20, 20)  # 20 absent dropped; 10 listed + 10 unknown kept
+    assert (r["sitemap_dropped"], r["kept"]) == (
+        20,
+        20,
+    )  # 20 absent dropped; 10 listed + 10 unknown kept
 
 
-def test_ok_store_behaviour_is_unchanged_by_a_sitemap_set() -> None:
-    """The rule is for PARTIAL stores only: an ok feed ignores sitemap_handles."""
-    prev = _prev("s", range(1, 51))
-    feed = inc.FeedStore(
-        "s", inc.OK, [prod(1)], sitemap_handles=frozenset(_handles(1)), sitemap_complete=True
+def _ok(handles: set[str] | None, products: list[dict] | None = None, **kw) -> inc.FeedStore:
+    return inc.FeedStore(
+        "s",
+        inc.OK,
+        products or [],
+        incremental=True,
+        sitemap_handles=None if handles is None else frozenset(handles),
+        sitemap_complete=handles is not None,
+        **kw,
     )
-    res = _build(feed, prev)
+
+
+def test_ok_store_gets_the_rule_too_with_base_fields_and_an_applied_note() -> None:
+    """Seeded base of 50 served rows, sitemap lists 40 of them: an OK store drops the other 10."""
+    res = _build(_ok(_handles(*range(1, 41))), _prev("s", range(1, 51)))
     r = store_rep(res, "s")
-    assert r["sitemap_dropped"] == 0 and r["sitemap_note"] == "" and r["served_rows"] == 50
+    assert (r["state_rows"], r["base_rows"], r["base_matched"], r["base_absent"]) == (
+        50,
+        50,
+        40,
+        10,
+    )
+    assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (10, 40, "applied")
+    assert res.report["warnings"] == []
+
+
+def test_every_store_has_a_sitemap_note_and_non_incremental_ok_is_no_sitemap() -> None:
+    legacy = inc.FeedStore("s", inc.OK, [prod(1)])  # fetch_pass feed: no incremental, no sitemap
+    carried = inc.FeedStore("c", "http_error")
+    res = inc.build_incremental(
+        [legacy, carried], _prev("s", range(1, 4)), _prepare, FakeEmbedder()
+    )
+    assert store_rep(res, "s")["sitemap_note"] == "no_sitemap"
+    assert store_rep(res, "c")["sitemap_note"] == "not_evaluated"
+
+
+def test_stale_known_ids_do_not_drop_base_rows_the_sitemap_still_lists() -> None:
+    """mohanlalsons: the handle map lagged the sitemap (440 vs 2,257). With the sitemap rule applied,
+    ``known_ids`` must not drop a served row whose handle is listed."""
+    base = _prev("s", range(1, 51))
+    feed = _ok(_handles(*range(1, 51)), known_ids={"1", "2"})  # known ids cover 2 of 50 rows
+    r = store_rep(_build(feed, base), "s")
+    assert (r["sitemap_dropped"], r["kept"], r["carry_reason"]) == (0, 50, "")
+    # without a usable sitemap the id check is the only one left and still applies
+    r2 = store_rep(_build(_ok(None, known_ids={str(n) for n in range(1, 46)}), base), "s")
+    assert r2["kept"] == 45 and r2["sitemap_note"] == "no_sitemap"
+    # a complete page-mode pass read the whole feed: known ids are authoritative again
+    feed3 = _ok(
+        _handles(*range(1, 51)), known_ids={str(n) for n in range(1, 41)}, known_authoritative=True
+    )
+    assert store_rep(_build(feed3, base), "s")["kept"] == 40
+
+
+def test_run_f_shape_fetched_items_without_availability_are_carried_not_dropped() -> None:
+    """Run F: fetched items had no availability signal (``/products/<h>.json``). They are excluded
+    from candidates, but their base rows must be carried, and never trip the shrink guard."""
+
+    def no_signal(n: int) -> dict:
+        p = prod(n)
+        p["variants"] = [{"price": "999"}]  # no ``available`` key at all
+        return p
+
+    base = _prev("s", range(1, 101))
+    feed = _ok(_handles(*range(1, 101)), [no_signal(n) for n in range(1, 101)])
+    res = _build(feed, base)
+    r = store_rep(res, "s")
+    assert r["fetched"] == 100 and r["availability_unknown"] == 100
+    assert (r["kept"], r["retained"], r["dropped"], r["carry_reason"]) == (100, 100, 0, "")
+    assert r["new"] == r["changed"] == 0 and res.report["carried_over_stores"] == {}
+
+
+def test_sold_out_fetched_items_are_still_dropped() -> None:
+    """Availability KNOWN and false is a real removal: only unknown is carried."""
+    sold = prod(1, avail=False)
+    r = store_rep(_build(_ok(_handles(*range(1, 51)), [sold]), _prev("s", range(1, 51))), "s")
+    assert r["kept"] == 49 and r["dropped"] == 1
 
 
 def test_stopped_store_is_carried_over_untouched() -> None:
@@ -162,7 +237,10 @@ def _meta(n: int) -> dict:
     return {
         "crawl": "complete",
         "next_page": 1,
-        "handles": {f"h{i}": [str(i), "2026-10-01T00:00:00+00:00", "2026-11-01T00:00:00+00:00"] for i in range(1, n + 1)},
+        "handles": {
+            f"h{i}": [str(i), "2026-10-01T00:00:00+00:00", "2026-11-01T00:00:00+00:00"]
+            for i in range(1, n + 1)
+        },
     }
 
 
@@ -170,7 +248,9 @@ def test_fetch_store_writes_full_sitemap_handles_and_flags_complete(tmp_path: Pa
     sm = {f"h{i}": "2026-11-01T00:00:00+00:00" for i in range(1, 31)}
     row = df.fetch_store(fetcher(Net(delta_handler(sm))), REC, _meta(30), 80, tmp_path)
     assert row["sitemap_complete"] is True and "_sitemap_handles" not in row
-    got = json.loads(gzip.decompress((tmp_path / df.SITEMAP_FILE.format(slug=REC.slug)).read_bytes()))
+    got = json.loads(
+        gzip.decompress((tmp_path / df.SITEMAP_FILE.format(slug=REC.slug)).read_bytes())
+    )
     assert got["handles"] == sorted(sm)
 
 
@@ -195,7 +275,13 @@ def test_loader_needs_the_flag_and_a_readable_non_empty_file(tmp_path: Path) -> 
 
 def test_store_override_parsing_and_validation() -> None:
     assert df.parse_store_overrides(["mohanlalsons=3.0:40"]) == {"mohanlalsons": (3.0, 40)}
-    for bad in ("mohanlalsons", "mohanlalsons=0.5:40", "mohanlalsons=3:0", "nope=3:4", "mohanlalsons=x:4"):
+    for bad in (
+        "mohanlalsons",
+        "mohanlalsons=0.5:40",
+        "mohanlalsons=3:0",
+        "nope=3:4",
+        "mohanlalsons=x:4",
+    ):
         with pytest.raises(ValueError):
             df.parse_store_overrides([bad])
 

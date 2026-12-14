@@ -166,7 +166,9 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
         meta = s.get("meta")
         if meta is not None and s["status"] in (inc.OK, inc.PARTIAL):
             known = {v[0] for v in meta["handles"].values() if v[0]}
-            handles = load_sitemap_handles(raw_dir, s["slug"]) if s.get("sitemap_complete") else None
+            handles = (
+                load_sitemap_handles(raw_dir, s["slug"]) if s.get("sitemap_complete") else None
+            )
             feeds.append(
                 inc.FeedStore(
                     s["slug"],
@@ -177,6 +179,7 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
                     loader=lambda slug=s["slug"]: load_pages_latest(raw_dir, slug),
                     sitemap_handles=handles,
                     sitemap_complete=handles is not None,
+                    known_authoritative=s.get("page_mode") == "complete",
                 )
             )
             continue
