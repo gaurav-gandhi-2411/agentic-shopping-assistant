@@ -3,6 +3,10 @@
 # labeled_by: Claude (Fable 5), reading each product's name/type/colour/desc — every
 #   label is auditable against the snapshot below; GG may overturn any label.
 # labeled_on: 2026-07-11
+# 2026-12-06 addendum: items surfaced by catalogue-hygiene-2 (PR #163): blind two-family panel
+#   (Claude subagent + gpt-oss-120b, 2026-12-06), 9/10 agreement, disagreement defaults to
+#   irrelevant; labelled after the items were surfaced, so this is a fix-confirmation
+#   labelling, not an independent sample.
 # retrieval_snapshot: commit 920e2b8, data/processed/unified,
 #   HybridRetriever.search(query, top_k=50, filters={gender})[:5]  (mirrors R1 stage)
 # miss reasons (taxonomy):
@@ -62,6 +66,7 @@ labels:
   - {article_id: "7663124381918", relevant: true}
   - {article_id: "13482242", relevant: true}
   - {article_id: "18922128", relevant: true}
+  - {article_id: "8944382050526", relevant: true}
 - query_id: gold_007
   items:
   - {article_id: "8907901534370", relevant: true}
@@ -174,6 +179,7 @@ labels:
   - {article_id: "8063136923870", relevant: true}
   - {article_id: "8063137054942", relevant: true}
   - {article_id: "8063137087710", relevant: true}
+  - {article_id: "8852949762200", relevant: true}
 - query_id: gold_021
   items:
   - {article_id: "7624165523678", relevant: true}
@@ -237,6 +243,9 @@ labels:
      note: "western cargo trousers — streetwear register, ethnic_only violation"}
   - {article_id: "8517252874462", relevant: false, reason: occasion-register,
      note: "dark maroon WOOLEN (winter fabric) — contradicts 'bright' + haldi's light daytime register"}
+  - {article_id: "9058837430530", relevant: false, reason: attribute-contradiction, note: "blue lurex kurta is not a bright haldi look"}
+  - {article_id: "8789369290930", relevant: false, reason: occasion-register, note: "claude: heavy luxury embroidery too heavy for haldi; 120b: set-not-single; panel reasons differ, both false"}
+  - {article_id: "8321233158322", relevant: false, reason: occasion-register, note: "claude: heavy cut-dana set too heavy; 120b: missing bright haldi colour"}
 - query_id: occ_adv_003
   items:
   - {article_id: "7553271169246", relevant: true, note: "western shirt, office-plausible"}
@@ -742,6 +751,8 @@ labels:
   - {article_id: "15513528", relevant: true, note: "pack-of-2 palazzos still satisfies a plain palazzo-pants query"}
   - {article_id: "15517674", relevant: true}
   - {article_id: "17159088", relevant: true}
+  - {article_id: "9248169984222", relevant: true}
+  - {article_id: "8396577079518", relevant: true}
 - query_id: gold_032
   items:
   - {article_id: "7624165523678", relevant: true}
@@ -1402,6 +1413,7 @@ labels:
   - {article_id: "7599232680158", relevant: false, reason: attribute-contradiction, note: "name explicit 'V-Neck Top' -- contradicts 'halter neck'"}
   - {article_id: "10095564063017", relevant: true, note: "desc explicit 'collared halter neckline'"}
   - {article_id: "18929182", relevant: true, note: "name explicit 'Halter Neck Top'"}
+  - {article_id: "9985773142313", relevant: true}
 - query_id: gold_041
   items:
   - {article_id: "8491617026198", relevant: true, note: "name explicit 'Fit and Flare Dress'"}
@@ -1828,6 +1840,7 @@ labels:
   - {article_id: "9275422343391", relevant: true, note: "'Mortantra X Zivame Bridal Hamper Box B' -- exactly a bridal-themed hamper"}
   - {article_id: "7332701143083", relevant: false, reason: type-confusion, note: "'Customize Playing Cards' -- not a hamper at all"}
   - {article_id: "8620936069286", relevant: false, reason: occasion-register, note: "'Glow of Love Karwa Chauth Gift Hamper' -- a hamper but Karwa Chauth-themed, not bridal; theme mismatch"}
+  - {article_id: "9010475106526", relevant: false, reason: type-confusion, note: "DISAGREEMENT claude=true, gpt-oss-120b=false (combo is not a hamper); defaults to false; fixture occ_bridal_002 is being retired in the item-8 PR"}
 # ── classification-gap + brand-collision fix (2026-07-30). Retrieval
 # snapshot: this fix, --mode pipeline. Labeled_by: Claude (Fable 5).
 - query_id: occ_office_001
@@ -1851,6 +1864,7 @@ labels:
   - {article_id: "14099266", relevant: false, reason: occasion-register, note: "'Jaipur Kurti Women White Regular Fit Solid Regular Trousers' -- same"}
   - {article_id: "11054006", relevant: false, reason: occasion-register, note: "'Jaipur Kurti Women White Regular Cropped Trousers' -- same"}
   - {article_id: "8702899159262", relevant: false, reason: occasion-register, note: "'Ultimate Stretchable Loose Fit Trousers' -- unrelated brand, still genuinely Western, same data-ceiling case"}
+  - {article_id: "9017284329730", relevant: false, reason: occasion-register, note: "claude: plain cotton dhoti yoga pants not sangeet-wear; 120b: type-confusion, no kurti"}
 # ── missing high-traffic occasion-term fix (2026-07-30): groom/dulhan/
 # baraat/nikah -> wedding_guest. Retrieval snapshot: this fix, --mode
 # pipeline. Labeled_by: Claude (Fable 5).

@@ -214,3 +214,13 @@ seed-43 eligible sample of Amendment 2 remains a valid frame minus those rows.
 
 Amendment 3's stale Risks statement is corrected in the PR body (rathore "Ash Grey Classic Set" and
 blissclub "The Cloud Tracks" are eligible since Amendment 3; they are not hidden).
+
+## Amendment 5 (2026-12-06, GG decision 2026-12-05): voylla rakhi + mug/bottle bundles
+
+A new data-driven veto kind, `bundle_vetoes` in `fashion_allowlist.yaml`: for a named store, a title
+that matches BOTH word lists of a rule is excluded whatever its merchant type says (it runs right
+after the excluded-type check, so it also beats a fashion-typed `Rakhi`). First and only rule:
+voylla, `rakhi|rakhis` AND `mug|mugs|bottle|bottles|sipper|flask|tumbler|cup|cups`. Plain rakhis are
+untouched. "Glasses" is not a bundle word ("Glasses And Controller Kids Thread Rakhi" is a rakhi).
+Eligibility can only shrink; the exact rows are listed in the PR. Kill switch: `NON_FASHION_FILTER=0`
+(as for every allowlist rule).

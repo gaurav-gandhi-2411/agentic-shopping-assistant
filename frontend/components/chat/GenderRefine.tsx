@@ -42,7 +42,7 @@ export function GenderRefine({ options, onSelect }: Props) {
             setPending(true)
             onSelect(option.query)
           }}
-          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-champagne/40 bg-background px-4 py-2 text-sm text-foreground transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
+          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border border-border bg-background px-4 py-2 text-sm text-foreground transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background disabled:pointer-events-none disabled:opacity-50"
         >
           {COPY.refine[option.gender]}
         </button>

@@ -22,10 +22,10 @@ export function WakingSkeleton() {
       <div aria-hidden className="flex gap-3">
         {[0, 1, 2].map((i) => (
           // blush-200 + hairline border (existing tokens): visible on cream, unlike the
-          // near-invisible bg-muted wash. Not text, so the champagne rule does not apply.
+          // near-invisible bg-muted wash. Not text, so the gold-text rule does not apply.
           <div
             key={i}
-            className="h-28 flex-1 animate-pulse rounded-xl border border-border bg-blush-200/70 motion-reduce:animate-none"
+            className="h-28 flex-1 animate-pulse rounded-xl border border-hairline bg-blush-200/70 motion-reduce:animate-none"
           />
         ))}
       </div>

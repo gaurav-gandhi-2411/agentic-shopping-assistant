@@ -217,10 +217,10 @@ export default function EmbedPage() {
       {/* Slim header: brand name + close affordance */}
       <header
         className="shrink-0 flex items-center justify-between px-4 py-2.5 border-b bg-background"
-        style={{ borderColor: "hsl(var(--border))" }}
+        style={{ borderColor: "rgb(var(--border))" }}
       >
         <div className="flex items-center gap-2">
-          <Logo showWordmark={false} iconClassName="h-4 w-4 text-primary shrink-0" />
+          <Logo showWordmark={false} iconClassName="h-4 w-4 text-gold-mark shrink-0" />
           <span className="text-sm font-semibold leading-none">
             Style Maitri <span className="text-muted-foreground font-normal">x</span> {brandName}
           </span>

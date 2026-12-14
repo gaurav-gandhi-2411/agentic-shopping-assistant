@@ -24,7 +24,7 @@ from __future__ import annotations
 import functools
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -77,6 +77,11 @@ class Allowlist:
     title_veto: re.Pattern[str] | None
     # Non-garment nouns that block the STORE DEFAULT only (too generic to veto every row).
     store_default_block: re.Pattern[str] | None = None
+    # store -> ((pattern A, pattern B), ...): a title matching BOTH A and B is a gift bundle
+    # (Amendment 5), excluded whatever its merchant type says.
+    bundle_vetoes: dict[str, tuple[tuple[re.Pattern[str], re.Pattern[str]], ...]] = field(
+        default_factory=dict
+    )
 
 
 def _build(raw: dict[str, Any]) -> Allowlist:
@@ -137,7 +142,16 @@ def _build(raw: dict[str, Any]) -> Allowlist:
                     f"fashion_allowlist.yaml: store default for non-generic type {ptype!r}"
                 )
             store_defaults[(str(store).strip().lower(), _norm(ptype))] = cls
+    bundle_vetoes: dict[str, tuple[tuple[re.Pattern[str], re.Pattern[str]], ...]] = {}
+    for store, rules_ in (raw.get("bundle_vetoes") or {}).items():
+        pairs: list[tuple[re.Pattern[str], re.Pattern[str]]] = []
+        for rule in rules_:
+            a = "|".join(re.escape(_norm(w)) for w in rule["with"])
+            b = "|".join(re.escape(_norm(w)) for w in rule["and_any"])
+            pairs.append((re.compile(rf"\b(?:{a})\b"), re.compile(rf"\b(?:{b})\b")))
+        bundle_vetoes[str(store).strip().lower()] = tuple(pairs)
     return Allowlist(
+        bundle_vetoes=bundle_vetoes,
         store_defaults=store_defaults,
         store_nouns=store_nouns,
         title_veto=veto_rx,
@@ -243,6 +257,11 @@ def _classify(
     norm_title = _norm(title)
     if key in al.excluded:
         return FashionVerdict(False, None, "type", "excluded", al.excluded[key])
+    for pat_a, pat_b in al.bundle_vetoes.get(store, ()):
+        if pat_a.search(norm_title) and (m := pat_b.search(norm_title)) is not None:
+            return FashionVerdict(
+                False, None, "veto", "bundle", f"gift bundle: '{m.group(0)}' sold with the item"
+            )
     cls = al.type_class.get(key)
     if cls is not None:
         veto = _title_veto(product_type, title, norm_title)

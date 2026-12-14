@@ -1,0 +1,77 @@
+
+STRICT GOLD EVAL [pipeline-occasion-gated] — hand-audited relevance (rubric: strict_gold_queries.yaml)
+queries=100  scored_items=452  unlabeled_items=1
+  ** UNLABELED ITEMS PRESENT — retrieval changed since labeling. **
+  ** Numbers below cover labeled items only; re-audit before comparing. **
+UNLABELED ITEMS (1): query_id | query | rank | article_id | store | title | price_inr | gender | product_type
+  UNLABELED multi_008 | 'wine anarkali kurta for reception under 8000' | #5 | 8522336043158 | libas | Burgundy Printed Silk Blend Straight Kurta | 649.0 | women | kurta
+
+strict precision@5 (overall): 0.834  (377/452)
+
+per-category precision@5:
+  literal          0.903  (65/72)
+  multi_attribute  0.826  (90/109)  (+1 unlabeled)
+  occasion         0.740  (108/146)
+  style            0.912  (114/125)
+
+MRR@5 (overall): 0.853  (n=100)
+per-category MRR@5:
+  literal          0.900  (n=15)
+  multi_attribute  0.733  (n=30)
+  occasion         0.853  (n=30)
+  style            0.970  (n=25)
+
+miss taxonomy:
+   27  attribute-contradiction  [CODE-FIXABLE]
+   25  occasion-register        [CODE-FIXABLE]
+   15  type-confusion           [CODE-FIXABLE]
+    3  data-mislabel            [DATA]
+    3  colour-family            [CODE-FIXABLE]
+    2  set-not-single           [CODE-FIXABLE]
+
+if every CODE-FIXABLE miss were fixed: 0.993 (remaining gap = 3 data-capped items)
+
+weakest queries:
+  multi_005      [multi_attribute ] 0/1  'navy blue slim fit blazer for office under 5000'
+  multi_018      [multi_attribute ] 0/3  'gold embellished lehenga for eid under 8000'
+  kids_leak_001  [literal         ] 0/2  'red lehenga bridal'
+  occ_bridal_001 [occasion        ] 0/1  'bridal look for women'
+  occ_bridal_002 [occasion        ] 0/5  'bridal hamper'
+  gold_044       [style           ] 1/5  'skinny fit jeans for women'
+  multi_003      [multi_attribute ] 1/2  'red embellished lehenga for sangeet under 15000'
+  occ_brand_001  [occasion        ] 1/5  'jaipur kurti trousers for sangeet'
+  occ_baraat_001 [occasion        ] 1/5  'baraat outfit for men'
+  occ_adv_002    [occasion        ] 2/5  'bright haldi look for women'
+  multi_007      [multi_attribute ] 2/3  'peach a-line kurta for women under 2500'
+  multi_014      [multi_attribute ] 2/5  'mint green anarkali for sangeet under 6000'
+  gold_005       [style           ] 3/5  'anarkali kurta for women'
+  gold_040       [style           ] 3/5  'halter neck top for women'
+  gold_026       [literal         ] 3/5  'floral skirt for women'
+  gold_029       [literal         ] 3/5  'denim jacket for women'
+  occ_adv_001    [occasion        ] 3/5  'haldi outfit for women'
+  occ_adv_006    [occasion        ] 3/5  'reception gown for women'
+  occ_adv_007    [occasion        ] 3/5  'wedding guest saree for women'
+  multi_017      [multi_attribute ] 3/5  'red chiffon saree for karva chauth under 4000'
+  multi_019      [multi_attribute ] 3/5  'white kurta pyjama for raksha bandhan under 2500'
+  multi_028      [multi_attribute ] 3/5  'beige crop top for women under 1500'
+  occ_festive_001 [occasion        ] 3/5  'festive look for women'
+  occ_nikah_001  [occasion        ] 3/5  'nikah outfit for women'
+  occ_anniversary_001 [occasion        ] 3/5  'anniversary party outfit for women'
+  gold_011       [style           ] 4/5  'pencil skirt for women'
+  gold_038       [style           ] 4/5  'tailored trousers for men'
+  gold_045       [style           ] 4/5  'tapered trousers for men'
+  gold_015       [occasion        ] 4/5  "men's blazer for the office"
+  gold_017       [occasion        ] 4/5  'lehenga for sangeet'
+  gold_020       [occasion        ] 4/5  "men's kurta for a reception"
+  occ_adv_004    [occasion        ] 4/5  'sangeet lehenga for women'
+  occ_adv_005    [occasion        ] 4/5  'mehendi outfit for women'
+  occ_cocktail_001 [occasion        ] 4/5  'black gown for a cocktail party'
+  occ_cocktail_002 [occasion        ] 4/5  'cocktail dress for women under 5000'
+  occ_cocktail_003 [occasion        ] 4/5  'indo western outfit for a cocktail party'
+  multi_008      [multi_attribute ] 4/5  'wine anarkali kurta for reception under 8000'
+  multi_011      [multi_attribute ] 4/5  'royal blue sherwani for groom under 12000'
+  multi_012      [multi_attribute ] 4/5  'beige linen trousers for men for office under 3000'
+  multi_013      [multi_attribute ] 4/5  'wine coloured gown for reception under 7000'
+  multi_023      [multi_attribute ] 4/5  'orange cotton kurta for navratri under 2000'
+  kids_leak_002  [literal         ] 4/5  'gold jewellery to go with red lehenga'
+  occ_dulhan_001 [occasion        ] 4/5  'dulhan look for women'

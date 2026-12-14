@@ -311,7 +311,7 @@ export function BodyShapeUpload({ onSend, disabled, knownGender }: Props) {
                       key={opt.slug}
                       type="button"
                       onClick={() => handleConfirmShape(opt.slug)}
-                      className="rounded-full border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                      className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
                     >
                       {opt.label}
                     </button>
@@ -326,7 +326,7 @@ export function BodyShapeUpload({ onSend, disabled, knownGender }: Props) {
                       key={opt.key}
                       type="button"
                       onClick={() => handleConfirmMessage(opt.message)}
-                      className="rounded-full border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                      className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
                     >
                       {opt.label}
                     </button>
@@ -344,7 +344,7 @@ export function BodyShapeUpload({ onSend, disabled, knownGender }: Props) {
                           key={opt.slug}
                           type="button"
                           onClick={() => handleConfirmShape(opt.slug)}
-                          className="rounded-full border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                          className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
                         >
                           {opt.label}
                         </button>
@@ -359,7 +359,7 @@ export function BodyShapeUpload({ onSend, disabled, knownGender }: Props) {
                           key={opt.key}
                           type="button"
                           onClick={() => handleConfirmMessage(opt.message)}
-                          className="rounded-full border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                          className="rounded-full border border-border px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
                         >
                           {opt.label}
                         </button>

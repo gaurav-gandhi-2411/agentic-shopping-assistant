@@ -5,8 +5,11 @@ Pre-registered rule: docs/ops/incremental-build-rules.md section 5. Pure functio
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
+
+import pandas as pd
 
 _MEN = frozenset({"men", "mens", "man", "gents", "gent", "male", "boys", "boy"})
 _WOMEN = frozenset({"women", "womens", "woman", "ladies", "lady", "female", "girls", "girl"})
@@ -107,3 +110,76 @@ def resolve_gender(
         if evidence:
             return GenderDecision(AMBIGUOUS, before, before, f"{source}_supports_label")
     return GenderDecision(CORRECTED, before, g, "leading_word_no_other_evidence")
+
+
+# ---------------------------------------------------------------------------
+# Query-time (index-load) application of the SAME rule (HYGIENE_GENDER_FIX)
+# ---------------------------------------------------------------------------
+GENDER_FIX_ENV = "HYGIENE_GENDER_FIX"
+
+
+def gender_fix_enabled() -> bool:
+    """Kill switch for the index-load gender correction: ``HYGIENE_GENDER_FIX=0`` disables it."""
+    return os.environ.get(GENDER_FIX_ENV, "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def _tag_tuple(tags: object) -> tuple[str, ...]:
+    """Hashable tag tuple from None / NaN / comma string / iterable (the catalogue has none today)."""
+    if tags is None or (isinstance(tags, float) and tags != tags):
+        return ()
+    if isinstance(tags, str):
+        return tuple(t.strip() for t in tags.split(",") if t.strip())
+    try:
+        return tuple(str(t) for t in tags)  # type: ignore[attr-defined]
+    except TypeError:
+        return ()
+
+
+_ALL_GENDER_WORDS = _MEN | _WOMEN
+_FIRST_LETTERS = re.compile(r"[a-z]+")
+
+
+def _resolve_fast(
+    name: str, label: str, product_type: str, tags: tuple[str, ...]
+) -> GenderDecision:
+    """:func:`resolve_gender` with an exact shortcut for the ~99% of names that cannot conflict.
+
+    ``resolve_gender`` returns NO_CONFLICT unless the leading token (or, for a punctuated token,
+    its first letter run) is a gender word, so a name whose first letter run is not one is decided
+    without the full path. Same output as ``resolve_gender`` (asserted in tests).
+    """
+    parts = name.lower().split()
+    first = _FIRST_LETTERS.search(parts[0]) if parts else None
+    if first is None or first.group(0) not in _ALL_GENDER_WORDS:
+        before = label.strip().lower()
+        return GenderDecision(NO_CONFLICT, before, before, "no_conflict")
+    return resolve_gender(name, label, product_type, tags)
+
+
+def resolve_gender_frame(df: pd.DataFrame) -> list[GenderDecision]:
+    """One :func:`resolve_gender` decision per row of *df*, computed once per distinct
+    ``(prod_name, gender, product_type_name, tags)`` tuple.
+
+    This is the service-side entry point of the builder's rule (``incremental.py`` calls
+    :func:`resolve_gender` directly per new/changed row); both run the identical function, so a
+    row gets the identical decision on either path.
+    """
+    n = len(df)
+    names = df["prod_name"].tolist() if "prod_name" in df.columns else [""] * n
+    labels = df["gender"].tolist() if "gender" in df.columns else [""] * n
+    ptypes = df["product_type_name"].tolist() if "product_type_name" in df.columns else [""] * n
+    tags = df["tags"].tolist() if "tags" in df.columns else [None] * n
+    seen: dict[tuple[str, str, str, tuple[str, ...]], GenderDecision] = {}
+    out: list[GenderDecision] = []
+    for nm, lb, pt, tg in zip(names, labels, ptypes, tags, strict=True):
+        key = (
+            "" if nm is None else str(nm),
+            "" if lb is None else str(lb),
+            "" if pt is None else str(pt),
+            _tag_tuple(tg),
+        )
+        d = seen.get(key)
+        if d is None:
+            d = seen[key] = _resolve_fast(*key)
+        out.append(d)
+    return out

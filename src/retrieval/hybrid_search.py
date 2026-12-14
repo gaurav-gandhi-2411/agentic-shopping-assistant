@@ -4,16 +4,30 @@ import json
 import logging
 import math
 import re
+import time
 
 import faiss
 import numpy as np
 import pandas as pd
 
-from src.catalogue.cleaning import is_fabric_bolt_text, is_kids_item
+from src.catalogue.cleaning import (
+    gender_text_conflict_enabled,
+    gender_text_conflict_mask,
+    has_gender_text_conflict,
+    is_fabric_bolt_text,
+    is_kids_item,
+)
 from src.catalogue.fashion_allowlist import fashion_verdicts
-from src.catalogue.hygiene import non_fashion_filter_enabled
+from src.catalogue.hygiene import non_fashion_filter_enabled, retype_dupatta, retype_enabled
 from src.config.store_registry import include_non_public, public_stores
 from src.config.stores import get_inactive_stores
+from src.refresh.gender_hygiene import (
+    CORRECTED as GENDER_CORRECTED,
+)
+from src.refresh.gender_hygiene import (
+    gender_fix_enabled,
+    resolve_gender_frame,
+)
 
 from .dense_search import DenseRetriever
 from .sparse_search import SparseRetriever
@@ -416,6 +430,27 @@ class HybridRetriever:
             )
             self._not_kids_mask = (~kids_mask).values
 
+        # Name-vs-gender-query conflict masks (plain search only, docs/gender-mix.md): True where
+        # the title states the OPPOSITE gender of the key. Precomputed once, like the kids mask.
+        self._gender_conflict_masks: dict[str, np.ndarray] = {}
+        if "prod_name" in self.catalogue_df.columns:
+            _t0 = time.perf_counter()
+            self._gender_conflict_masks = {
+                g: gender_text_conflict_mask(self.catalogue_df["prod_name"], g)
+                for g in ("women", "men")
+            }
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "gender_text_conflict_index_scan",
+                        "rows": len(self.catalogue_df),
+                        "conflict_for_women_query": int(self._gender_conflict_masks["women"].sum()),
+                        "conflict_for_men_query": int(self._gender_conflict_masks["men"].sum()),
+                        "ms": round((time.perf_counter() - _t0) * 1000, 1),
+                    }
+                )
+            )
+
         # Fashion ALLOWLIST (docs/fashion-allowlist.md): a row is searchable only if it classifies
         # into a fashion class (merchant product_type, then tags, then title); non-fashion AND
         # unknown rows (boxes, hampers, phone cases, gift cards, decor, ...) are masked out of the
@@ -445,6 +480,17 @@ class HybridRetriever:
                 )
             )
 
+        # Index-load hygiene (no rebuild needed): dupatta-typed full suits re-typed to their garment
+        # type (HYGIENE_RETYPE) and gender labels corrected by the R3 builder's leading-word rule
+        # (HYGIENE_GENDER_FIX). Both are computed once here over distinct tuples; the kill switches
+        # are read per search() and swap the original/corrected columns in (`_sync_hygiene`).
+        # Runs AFTER the allowlist scan above so the allowlist census is unchanged by it.
+        self._orig_cols: dict[str, list] = {}
+        self._fixed_cols: dict[str, list] = {}
+        self._hygiene_on: dict[str, bool] = {"retype": False, "gender": False}
+        self._init_hygiene_corrections()
+        self._sync_hygiene(retype_enabled(), gender_fix_enabled())
+
         # article_id -> position-in-FAISS-index lookup, precomputed once (mirrors
         # SparseRetriever's own _id_to_pos pattern) so the gender/colour/price
         # pushdown mask (see search()) can be translated into a faiss.IDSelectorArray
@@ -453,14 +499,113 @@ class HybridRetriever:
             str(aid): i for i, aid in enumerate(self.dense.article_ids)
         }
 
+    def _init_hygiene_corrections(self) -> None:
+        """Compute the corrected ``product_type_name`` / ``gender`` columns once and log counts."""
+        df = self.catalogue_df
+        stores = (
+            df["store"].fillna("").astype(str).tolist() if "store" in df.columns else [""] * len(df)
+        )
+        if "product_type_name" in df.columns and "prod_name" in df.columns:
+            t0 = time.perf_counter()
+            orig = df["product_type_name"].tolist()
+            fixed = list(orig)
+            titles = df["prod_name"].tolist()
+            per_store: dict[str, int] = {}
+            seen: dict[tuple[str, str], str | None] = {}
+            for i, pt in enumerate(orig):
+                if not isinstance(pt, str) or pt.strip().lower() != "dupatta":
+                    continue
+                key = (pt, "" if titles[i] is None else str(titles[i]))
+                if key not in seen:
+                    seen[key] = retype_dupatta(*key)
+                new = seen[key]
+                if new is not None:
+                    fixed[i] = new
+                    per_store[stores[i]] = per_store.get(stores[i], 0) + 1
+            self._orig_cols["product_type_name"] = orig
+            self._fixed_cols["product_type_name"] = fixed
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "hygiene_retype_scan",
+                        "rows": len(orig),
+                        "retyped": sum(per_store.values()),
+                        "retyped_by_store": dict(sorted(per_store.items())),
+                        "ms": round((time.perf_counter() - t0) * 1000, 1),
+                    }
+                )
+            )
+        if "gender" in df.columns and "prod_name" in df.columns:
+            t0 = time.perf_counter()
+            decisions = resolve_gender_frame(df)
+            orig_g = df["gender"].tolist()
+            fixed_g = list(orig_g)
+            by_dir: dict[str, int] = {}
+            by_store: dict[str, int] = {}
+            for i, d in enumerate(decisions):
+                if d.outcome == GENDER_CORRECTED:
+                    fixed_g[i] = d.after
+                    k = f"{d.before}->{d.after}"
+                    by_dir[k] = by_dir.get(k, 0) + 1
+                    by_store.setdefault(stores[i], 0)
+                    by_store[stores[i]] += 1
+            self._orig_cols["gender"] = orig_g
+            self._fixed_cols["gender"] = fixed_g
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "hygiene_gender_scan",
+                        "rows": len(orig_g),
+                        "changed": sum(by_dir.values()),
+                        "changed_by_store": dict(sorted(by_store.items())),
+                        "changed_by_direction": dict(sorted(by_dir.items())),
+                        "ms": round((time.perf_counter() - t0) * 1000, 1),
+                    }
+                )
+            )
+
+    def _sync_hygiene(self, retype: bool, gender: bool) -> None:
+        """Swap corrected/original columns in when a kill switch's state differs from the loaded one.
+
+        A no-op on every search() unless an env switch was flipped since the last call, so the
+        per-request cost is two dict lookups. ``facets["product_type_name"]`` (what result cards
+        and facet filters read) is kept in step with the column.
+        """
+        for name, col, want in (
+            ("retype", "product_type_name", retype),
+            ("gender", "gender", gender),
+        ):
+            if col not in self._orig_cols or self._hygiene_on[name] == want:
+                continue
+            values = self._fixed_cols[col] if want else self._orig_cols[col]
+            self.catalogue_df[col] = pd.Series(
+                values, index=self.catalogue_df.index, dtype=self.catalogue_df[col].dtype
+            )
+            if col == "product_type_name" and "facets" in self.catalogue_df.columns:
+                orig, fixed = self._orig_cols[col], self._fixed_cols[col]
+                facets = self.catalogue_df["facets"].tolist()
+                for i, (o, f) in enumerate(zip(orig, fixed, strict=True)):
+                    if o != f and isinstance(facets[i], dict):
+                        # a copy, never an in-place edit: the dict is shared with the caller's frame
+                        facets[i] = {**facets[i], "product_type_name": f if want else o}
+                self.catalogue_df["facets"] = pd.Series(
+                    facets, index=self.catalogue_df.index, dtype=object
+                )
+            self._hygiene_on[name] = want
+
     def search(
         self,
         query: str,
         top_k: int | None = None,
         filters: dict | None = None,
+        exclude_gender_conflict: bool = False,
     ) -> list[dict]:
+        """Hybrid search. `exclude_gender_conflict` (plain search only; kill switch
+        GENDER_TEXT_CONFLICT=0, read per call): with a gender filter, also drop rows whose title
+        states the opposite gender (has_gender_text_conflict), pushed into the fetch masks."""
         if top_k is None:
             top_k = self.config["retrieval"]["final_k"]
+        self._sync_hygiene(retype_enabled(), gender_fix_enabled())
         fetch_k = self.config["retrieval"]["top_k"]
         rrf_k = self.config["retrieval"]["rrf_k"]
 
@@ -602,6 +747,7 @@ class HybridRetriever:
         # A None mask (no gender/colour/price filter set) preserves the exact prior
         # behaviour (unrestricted dense.search, type-only-or-unfiltered sparse).
         _pushdown_mask: pd.Series | None = None
+        _gc_excluded: int | None = None  # rows the name-conflict rule removed (None = rule off)
         if gender_filter is not None or remaining_filters:
             _pushdown_mask = pd.Series(True, index=self.catalogue_df.index)
             if gender_filter is not None:
@@ -639,6 +785,15 @@ class HybridRetriever:
                 _pushdown_mask &= _exclusion_mask
             if type_mask is not None:
                 _pushdown_mask &= type_mask
+            if (
+                exclude_gender_conflict
+                and gender_filter is not None
+                and gender_text_conflict_enabled()
+                and gender_filter.lower() in self._gender_conflict_masks
+            ):
+                _conflict = self._gender_conflict_masks[gender_filter.lower()]
+                _gc_excluded = int((_pushdown_mask.to_numpy() & _conflict).sum())
+                _pushdown_mask &= ~_conflict
 
         _fetch_restriction_mask = _pushdown_mask if _pushdown_mask is not None else type_mask
         if _fetch_restriction_mask is None and _exclusion_mask is not None:
@@ -716,6 +871,11 @@ class HybridRetriever:
                 # still pass through normally).
                 if item_gender not in ("men", "women") or item_gender != gender_filter.lower():
                     continue
+                # Belt-and-suspenders on the pushdown mask above (same rule, same switch).
+                if _gc_excluded is not None and has_gender_text_conflict(
+                    row.get("prod_name"), gender_filter.lower()
+                ):
+                    continue
 
             if remaining_filters:
                 price_min = remaining_filters.get("price_min")
@@ -785,6 +945,19 @@ class HybridRetriever:
                     ),
                     "gender": item_gender,
                 }
+            )
+
+        if _gc_excluded is not None:
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "gender_text_conflict_scan",
+                        "query": query,
+                        "gender": gender_filter,
+                        "excluded_count": _gc_excluded,  # eligible catalogue rows, not RRF hits
+                        "candidates": len(candidates),
+                    }
+                )
             )
 
         # --- Candidate-pool dedup (pre-rerank) ---

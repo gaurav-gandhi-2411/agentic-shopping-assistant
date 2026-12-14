@@ -1,0 +1,134 @@
+== gate 3: gender mix of the top 5, gender-free queries (M men, W women, U unisex/other) ==
+n gender-free queries = 36; arm before = GENDER_MIX=0 GENDER_TEXT_CONFLICT=0; after = defaults
+query                                      before  after   refine  changed
+*Sangeet outfit under ₹3,000               WWW     WWW     False   False
+*Haldi kurta set                           MMMMM   MWMMM   True    True
+*Wedding guest saree                       WWWWW   WWWWW   False   False
+*Office wear under ₹1,500                  MWMWM   MWMWM   True    False
+*lehenga for sangeet                       WWWWW   WWWWW   False   False
+ kurta set                                 WMWMW   WMWMW   True    False
+ festive kurta under ₹2,000                MMMUM   MMMUM   False   False
+ cotton shirt                              WUMWM   WUMWM   True    False
+ casual jacket                             MMMMM   MWMWM   True    True
+ party wear outfit                         WWWW    WWWW    False   False
+ ethnic wear for diwali                    MWMWU   MWMWU   True    False
+ mehendi outfit                            WWWW    WWWW    False   False
+ formal shirt for work                     MMUMU   MWMUM   True    True
+ denim jacket                              MWMUW   MWMUW   True    False
+ linen shirt                               WMWMW   WMWMW   True    False
+ silk kurta                                WMWMW   WMWMW   True    False
+ blazer for office                         MMMMM   MWMWM   True    True
+ something for a wedding                   MWMWM   MWMWM   True    False
+ traditional wear for puja                 WMWMW   WMWMW   True    False
+ nehru jacket                              MUMUM   MUMUM   False   False
+ pyjama set                                WWW     WWW     False   False
+ printed kurta under ₹1,500                MUWMW   MUWMW   True    False
+ yellow kurta                              MWMWM   MWMWM   True    False
+ black blazer                              MWMUW   MWMUW   True    False
+ co-ord set                                MUWWU   MUWMW   True    True
+ casual shirt under ₹1,000                 MMMMM   MMMMM   True    False
+ festive outfit under ₹5,000               WWW     WWW     False   False
+ navy blue kurta                           MWMMM   MWMWM   True    True
+ palazzo set                               WWWWW   WWWWW   False   False
+ bandhgala for a reception                 MMMMM   MMMMM   False   False
+ cotton kurta for summer                   UM      UM      True    False
+ outfit for a family function              WMWUM   WMWUM   True    False
+ white shirt                               WMUWM   WMUWM   True    False
+ kurta for diwali                          MMMMM   MMMMM   False   False
+ dupatta set                               WWWWW   WWWWW   False   False
+ haldi outfit                              WWW     WWW     False   False
+
+* = one of the 8 live-gate queries. queries where both genders are in the candidate pool (refine control shown): 22
+before minority-gender cards in top 5 (mean over all 36): 0.83; over the 22 both-gender queries: 1.36; queries with >=2 of each gender: 14/22; with only one gender in top 5: 20/36
+after  minority-gender cards in top 5 (mean over all 36): 1.06; over the 22 both-gender queries: 1.73; queries with >=2 of each gender: 18/22; with only one gender in top 5: 16/36
+queries whose top 5 changed: 6/36
+
+== 30-row title sample, changed queries (before -> after) ==
+
+### 'Haldi kurta set'  before=MMMMM after=MWMMM
+  BEFORE men    kalpraag        17549.0 [kurta] TAJ HALDI SHORT KURTA SET
+  BEFORE men    kisah            3299.0 [kurta] Yellow Geometric Printed Kurta Set
+  BEFORE men    kisah            3299.0 [kurta] Yellow Printed Front Open Kurta Set
+  BEFORE men    kalpraag        16818.0 [kurta] Chaitanya Haldi Kurta Set
+  BEFORE men    kisah            2499.0 [kurta] White Cotton Kurta Set with Mustard Ikat-Inspired Prints and Cream Trous
+  AFTER  men    kalpraag        17549.0 [kurta] TAJ HALDI SHORT KURTA SET
+  AFTER  women  libas            1799.0 [kurta] Multi Floral Printed Cotton Straight Kurta Set
+  AFTER  men    kisah            3299.0 [kurta] Yellow Geometric Printed Kurta Set
+  AFTER  men    kisah            3299.0 [kurta] Yellow Printed Front Open Kurta Set
+  AFTER  men    kalpraag        16818.0 [kurta] Chaitanya Haldi Kurta Set
+
+### 'casual jacket'  before=MMMMM after=MWMWM
+  BEFORE men    snitch           1899.0 [outerwear] Relaxed Fit Geometric Zipper Jacket
+  BEFORE men    rathore         94999.0 [outerwear] BLACK LINEN BANDHGALA JACKET
+  BEFORE men    kisah            2299.0 [outerwear] Beige Cotton Silk Textured Nehru Jacket
+  BEFORE men    snitch           3299.0 [outerwear] Multi-Zip Bomber Jacket
+  BEFORE men    kisah            2299.0 [outerwear] Men Green Woven Design Nehru Jacket
+  AFTER  men    snitch           1899.0 [outerwear] Relaxed Fit Geometric Zipper Jacket
+  AFTER  women  virgio           2499.0 [outerwear] Tashi|100% Cotton Denim Trucker Jacket
+  AFTER  men    rathore         94999.0 [outerwear] BLACK LINEN BANDHGALA JACKET
+  AFTER  women  virgio           1999.0 [outerwear] Elaya|100% Cotton Denim Trucker Jacket
+  AFTER  men    kisah            2299.0 [outerwear] Beige Cotton Silk Textured Nehru Jacket
+
+### 'formal shirt for work'  before=MMUMU after=MWMUM
+  BEFORE men    jadeblue         1172.0 [shirt] White & Black Printed Slim Fit Formal Shirt | Metal
+  BEFORE men    jadeblue         1172.0 [shirt] White & Blue Printed Slim Fit Formal Shirt | Metal
+  BEFORE unknown globalrepublic    2309.0 [shirt] Classic White Self-Design Formal Shirt
+  BEFORE men    snitch           1999.0 [shirt] Grey Stripes Technical Stitchless Shirt
+  BEFORE unknown globalrepublic    1699.0 [shirt] Mocha Cotton Formal Shirt
+  AFTER  men    jadeblue         1172.0 [shirt] White & Black Printed Slim Fit Formal Shirt | Metal
+  AFTER  women  globalrepublic    1699.0 [shirt] Light Olive Cotton Formal Shirt
+  AFTER  men    jadeblue         1172.0 [shirt] White & Blue Printed Slim Fit Formal Shirt | Metal
+  AFTER  unknown globalrepublic    2309.0 [shirt] Classic White Self-Design Formal Shirt
+  AFTER  men    snitch           1999.0 [shirt] Grey Stripes Technical Stitchless Shirt
+
+== regression: queries that state a gender (part B must not touch them) ==
+Men's kurta for a wedding              before=MMMMM  mix_only_same=True after=MMMMM  after_same=True
+sherwani for groom                     before=MMMMM  mix_only_same=True after=MMMMM  after_same=True
+men's blazer for the office            before=MMMMM  mix_only_same=True after=MMMMM  after_same=True
+kurta for women                        before=WWWWW  mix_only_same=True after=WWWWW  after_same=False
+    BEFORE women  globalrepublic    1299.0 [kurta] Black Printed Woolen Kurta
+    BEFORE women  tjori             999.0 [kurta] Women Black V-Neck Cotton Kurta
+    BEFORE women  globalrepublic    1449.0 [kurta] Rust Embroidered Woolen Kurta
+    BEFORE women  globalrepublic    1649.0 [kurta] Green Printed Woolen Kurta
+    BEFORE women  vastramay         909.0 [kurta] Women's White Only Kurta
+    AFTER  women  globalrepublic    1299.0 [kurta] Black Printed Woolen Kurta
+    AFTER  women  globalrepublic    1449.0 [kurta] Rust Embroidered Woolen Kurta
+    AFTER  women  tjori             999.0 [kurta] Women Black V-Neck Cotton Kurta
+    AFTER  women  globalrepublic    1649.0 [kurta] Blue Printed Woolen Kurta
+    AFTER  women  vastramay         909.0 [kurta] Women's White Only Kurta
+women's saree for a wedding            before=WWWWW  mix_only_same=True after=WWWWW  after_same=True
+dupatta for women                      before=WWWWW  mix_only_same=True after=WWWWW  after_same=False
+    BEFORE women  vastramay         579.0 [dupatta] VASTRAMAY Men's Maroon Viscose Dupatta
+    BEFORE women  kisah             999.0 [dupatta] Beige Silk Blend Ombre Dupatta
+    BEFORE women  tjori             379.0 [dupatta] Red & Multicolor Cotton Block Printed Dupatta
+    BEFORE women  5-elements      16500.0 [dupatta] Hiranyaa Dupatta
+
+    AFTER  women  kisah             999.0 [dupatta] Beige Silk Blend Ombre Dupatta
+    AFTER  women  tjori             379.0 [dupatta] Red & Multicolor Cotton Block Printed Dupatta
+    AFTER  women  vastramay         639.0 [dupatta] Elegant Black Crushed Dupatta
+    AFTER  women  5-elements      16500.0 [dupatta] Hiranyaa Dupatta
+    AFTER  women  kisah             999.0 [dupatta] Multi-Color Silk Printed Ethnic Dupatta.
+men's shirt                            before=MMMMM  mix_only_same=True after=MMMMM  after_same=True
+women's office wear under ₹1,500       before=WWWWW  mix_only_same=True after=WWWWW  after_same=True
+lehenga for bride                      before=WWWWW  mix_only_same=True after=WWWWW  after_same=True
+men's kurta pyjama set                 before=MMMMM  mix_only_same=True after=MMMMM  after_same=True
+
+== floor-ratio sensitivity (GENDER_MIX on, text-conflict on) ==
+floor  changed  both-gender queries with >=2 of each  mean minority (all)
+0.00         7   19/22                           1.11
+0.20         7   19/22                           1.11
+0.25         7   18/22                           1.08
+0.30         6   18/22                           1.06
+0.40         4   18/22                           1.00
+0.50         2   16/22                           0.92
+0.70         0   14/22                           0.83
+
+== gate 4: latency of the added steps ==
+select_results mix OFF: mean 0.092 ms  p95 0.106 ms  (20 cards, 2000 runs)
+select_results mix ON : mean 0.222 ms  p95 0.240 ms  (20 cards, 2000 runs)
+retriever.search 'kurta for women' text-conflict=off: mean 289.4 ms  p95 320.3 ms  (25 runs, warm)
+retriever.search 'kurta for women' text-conflict=on : mean 283.4 ms  p95 308.6 ms  (25 runs, warm)
+retriever.search "men's shirt" text-conflict=off: mean 234.2 ms  p95 241.4 ms  (25 runs, warm)
+retriever.search "men's shirt" text-conflict=on : mean 238.5 ms  p95 250.3 ms  (25 runs, warm)
+index-load mask build (both genders, 112425 rows): 664 ms; rows flagged women-query 8850 men-query 2371
+{"note": "rows flagged are catalogue-wide, before the gender label filter"}

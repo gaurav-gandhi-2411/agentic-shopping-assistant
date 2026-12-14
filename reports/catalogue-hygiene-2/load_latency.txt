@@ -1,0 +1,18 @@
+rows 112425
+kids mask (existing): 2646 ms
+allowlist fashion_verdicts (existing): 2243 ms
+retype + gender scan (new, _init_hygiene_corrections): 788 ms
+column swap incl. facets (new, _sync_hygiene on): 38 ms
+existing 4888 ms, new 826 ms, new/existing 16.9%
+rows 112425
+kids mask (existing): 2229 ms
+allowlist fashion_verdicts (existing): 1956 ms
+retype + gender scan (new, _init_hygiene_corrections): 516 ms
+column swap incl. facets (new, _sync_hygiene on): 31 ms
+existing 4185 ms, new 547 ms, new/existing 13.1%
+rows 112425
+kids mask (existing): 2238 ms
+allowlist fashion_verdicts (existing): 1829 ms
+retype + gender scan (new, _init_hygiene_corrections): 503 ms
+column swap incl. facets (new, _sync_hygiene on): 31 ms
+existing 4067 ms, new 534 ms, new/existing 13.1%

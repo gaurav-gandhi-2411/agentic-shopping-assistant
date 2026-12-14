@@ -11,8 +11,8 @@ interface Props {
 /**
  * Tappable occasion prompts. One tap runs a real query (first answer in <= 2 taps).
  * Each chip is a real <button> with its label as its accessible name and a 44 px
- * minimum tap height (min-h-11 = 2.75rem). Text uses the ink colour, never champagne
- * (champagne on cream is 2.49:1, below WCAG).
+ * minimum tap height (min-h-11 = 2.75rem). Text uses the ink colour, never gold-mark
+ * (the old champagne on cream was 2.49:1, below WCAG; gold TEXT is now gold-text).
  */
 export function OccasionChips({ chips, onSelect }: Props) {
   return (
@@ -29,7 +29,7 @@ export function OccasionChips({ chips, onSelect }: Props) {
             <button
               type="button"
               onClick={() => onSelect(chip)}
-              className="inline-flex min-h-11 items-center justify-center rounded-full border border-champagne/40 bg-background px-4 py-2 text-sm text-foreground transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground"
+              className="inline-flex min-h-11 items-center justify-center rounded-full border border-border bg-background px-4 py-2 text-sm text-foreground transition-colors hover:border-primary hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ring-offset-background"
             >
               {chip}
             </button>

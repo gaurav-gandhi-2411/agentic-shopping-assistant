@@ -41,7 +41,7 @@ const DEMO_BRANDS = [
 
 export default function PdpDemoIndexPage() {
   return (
-    <main className="min-h-screen bg-gray-50 py-16 px-4">
+    <main className="light text-foreground min-h-screen bg-gray-50 py-16 px-4">
       <div className="max-w-2xl mx-auto">
         <div className="text-center mb-12">
           <h1 className="text-3xl font-bold text-gray-900 mb-3">

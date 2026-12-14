@@ -65,7 +65,7 @@ def run_eval_stages() -> None:
         sys.exit(f"GATE FAIL: eval_model.py exited {result.returncode}")
 
 
-def run_strict_eval() -> dict:
+def run_strict_eval(list_unlabeled: bool = False) -> dict:
     """Run eval_strict.py --mode pipeline and persist its --json-out to reports/
     (permanent, provenance-bearing) rather than a tempdir that vanished before
     the strict gold P@5 number this gate gates on could ever be cited to a file.
@@ -76,6 +76,8 @@ def run_strict_eval() -> dict:
         sys.executable, str(_ROOT / "scripts" / "eval_strict.py"),
         "--mode", "pipeline", "--json-out", str(json_path),
     ]
+    if list_unlabeled:
+        cmd.append("--list-unlabeled")
     print(f"gate: running {' '.join(cmd[1:])}")
     result = subprocess.run(cmd, cwd=_ROOT)
     if result.returncode != 0:
@@ -146,6 +148,8 @@ def main() -> None:
     parser.add_argument("--no-run", action="store_true",
                         help="Skip running eval_model.py stages; check the newest existing "
                              "report. The strict gold eval always re-runs (fast, ~15s).")
+    parser.add_argument("--list-unlabeled", action="store_true",
+                        help="Print every unlabeled strict-gold item (non-gating, output only)")
     parser.add_argument("--min-p5", type=float, default=0.80)
     parser.add_argument("--min-ndcg", type=float, default=0.85)
     parser.add_argument("--min-intent", type=float, default=0.88,
@@ -164,7 +168,7 @@ def main() -> None:
 
     if not args.no_run:
         run_eval_stages()
-    strict_result = run_strict_eval()
+    strict_result = run_strict_eval(args.list_unlabeled)
     sys.exit(check(
         newest_report(), args.min_p5, args.min_ndcg, args.min_intent,
         strict_result, args.min_strict_p5, args.max_unlabeled,

@@ -1,0 +1,24 @@
+rows 112425 queries 100
+base done
+kids done
+veto done
+gender done
+retype done
+all done
+n queries = 100
+base    nDCG@5(unlabelled=0) 0.7620  P@5 0.8293  unlabelled 2  queries changed vs base 0
+kids    nDCG@5(unlabelled=0) 0.7620  P@5 0.8293  unlabelled 2  queries changed vs base 0
+veto    nDCG@5(unlabelled=0) 0.7620  P@5 0.8293  unlabelled 2  queries changed vs base 0
+gender  nDCG@5(unlabelled=0) 0.7651  P@5 0.8427  unlabelled 8  queries changed vs base 16
+retype  nDCG@5(unlabelled=0) 0.7616  P@5 0.8293  unlabelled 2  queries changed vs base 3
+all     nDCG@5(unlabelled=0) 0.7638  P@5 0.8404  unlabelled 8  queries changed vs base 13
+kids    nDCG@5  paired diff +0.0000 CI95 [+0.0000, +0.0000] n=100
+kids    P@5     paired diff +0.0000 CI95 [+0.0000, +0.0000] n=100
+veto    nDCG@5  paired diff +0.0000 CI95 [+0.0000, +0.0000] n=100
+veto    P@5     paired diff +0.0000 CI95 [+0.0000, +0.0000] n=100
+gender  nDCG@5  paired diff +0.0031 CI95 [-0.0033, +0.0105] n=100
+gender  P@5     paired diff +0.0134 CI95 [+0.0036, +0.0259] n=100
+retype  nDCG@5  paired diff -0.0004 CI95 [-0.0012, +0.0000] n=100
+retype  P@5     paired diff +0.0000 CI95 [+0.0000, +0.0000] n=100
+all     nDCG@5  paired diff +0.0018 CI95 [-0.0052, +0.0096] n=100
+all     P@5     paired diff +0.0112 CI95 [+0.0017, +0.0230] n=100

@@ -21,8 +21,10 @@ Covers:
 
 from __future__ import annotations
 
+import os
 import re
 
+import numpy as np
 import pandas as pd
 
 from src.agents.intent_parser import _COLOUR_SORTED
@@ -90,7 +92,16 @@ def is_fabric_bolt_text(text: str | None) -> bool:
 # retrieval layer (src/retrieval/hybrid_search.py) and the plain-search node
 # (src/agents/graph.py) can both apply it as an UNCONDITIONAL hard exclusion,
 # mirroring is_fabric_bolt_text above, without importing from the agents layer.
-_KIDS_MARKER_RE = re.compile(r"\b(junior|juniors|girl|girls|boy|boys|kid|kids)\b", re.IGNORECASE)
+#
+# 2026-12-06: added child/children. campusshoes titles its kids' range "<MODEL> <colour> Child
+# Running Shoes" (119 rows, gender "unknown", none carrying kid/kids/boys/girls), so the four
+# markers above let them through every unfiltered search. Read in full: all 119 names contain
+# the word "Child" as the age tier, zero false positives; no other store has a "child" title.
+# Deliberately NOT added: baby/little/teens/youth (colours "Baby Pink", "Baby Tee"/"Baby Doll
+# Top", "JadeBlue Youth" brand line, "Little Heart" jewellery, "Teens" pendants are all adult).
+_KIDS_MARKER_RE = re.compile(
+    r"\b(junior|juniors|girl|girls|boy|boys|kid|kids|child|children)\b", re.IGNORECASE
+)
 
 # 2026-08-10 (occasion-register wave, Cluster C): a bare kids-marker scan over
 # detail_desc (the same word list as _KIDS_MARKER_RE above) hits 3,492 rows
@@ -196,6 +207,41 @@ def has_gender_text_conflict(prod_name: str | None, look_gender: str) -> bool:
     if look_gender == "women":
         return bool(_MEN_NAME_RE.search(name) or _LEADING_MEN_RE.search(name))
     return bool(_WOMEN_NAME_RE.search(name) or _LEADING_WOMEN_RE.search(name))
+
+
+# Plain-search use of the same rule (docs/gender-mix.md). Kill switch GENDER_TEXT_CONFLICT=0 is
+# read per call. Every pattern behind has_gender_text_conflict starts a word with one of these
+# stems ("men"/"women" cover men's/mens/for men/womens), so the full rule only runs on rows that
+# have one; the prefilter is checked against the full scan in tests and in reports/gender-mix.
+GENDER_TEXT_CONFLICT_ENV = "GENDER_TEXT_CONFLICT"
+_GENDER_WORD_HINT_RE = re.compile(r"\b(?:wo)?men|\bboy|\bgirl|\blad(?:y|ies)", re.IGNORECASE)
+
+
+def gender_text_conflict_enabled() -> bool:
+    """Kill switch for the plain-search name-conflict exclusion: ``GENDER_TEXT_CONFLICT=0``."""
+    return os.environ.get(GENDER_TEXT_CONFLICT_ENV, "1").strip().lower() not in {
+        "0",
+        "false",
+        "off",
+        "no",
+    }
+
+
+def gender_text_conflict_mask(names: pd.Series, look_gender: str) -> np.ndarray:
+    """Boolean array aligned with `names`: True where `has_gender_text_conflict(name, gender)`.
+
+    Same result as calling it on every row; the cheap substring pre-pass only skips rows that
+    cannot match (asserted in tests/test_gender_text_conflict_search.py).
+    """
+    texts = names.fillna("").astype(str)
+    out: np.ndarray = np.zeros(len(texts), dtype=bool)
+    if look_gender not in ("men", "women"):
+        return out
+    candidates = np.flatnonzero(texts.str.contains(_GENDER_WORD_HINT_RE, regex=True).to_numpy())
+    values = texts.to_numpy()
+    for i in candidates:
+        out[i] = has_gender_text_conflict(values[i], look_gender)
+    return out
 
 
 # ---------------------------------------------------------------------------

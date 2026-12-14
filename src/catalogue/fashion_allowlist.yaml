@@ -441,6 +441,16 @@ title_fallback:
     rathore:
       garment: [classic set]  # menswear; "BUTTONS SET" stays excluded by the title veto words
 
+# Gift bundles (Amendment 5, GG decision 2026-12-05): a title matching BOTH word lists of a rule, for
+# that store, is excluded whatever its merchant type says. voylla sells a rakhi bundled with a
+# mug / bottle / sipper ("Evil Eye Rakhi And Sipper Bottle Combo", "Rakhis With Cool Bro Bottle",
+# "Rakhi With Chumbak Mug"): the product is the gift set, not the wearable. A plain rakhi is
+# untouched. "glasses" is deliberately absent ("Glasses And Controller Kids Thread Rakhi" is a rakhi).
+bundle_vetoes:
+  voylla:
+    - with: [rakhi, rakhis]
+      and_any: [mug, mugs, bottle, bottles, sipper, flask, tumbler, cup, cups]
+
 # Tag fallback (rows that carry tags; the local catalogue has none). Normalised exact match on one
 # tag. `excluded` wins over any fashion class.
 tag_rules:

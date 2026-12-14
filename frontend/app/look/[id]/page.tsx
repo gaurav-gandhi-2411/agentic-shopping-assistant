@@ -291,7 +291,7 @@ export default async function SharedLookPage({
                     href={link.buy_url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="flex items-center justify-between min-h-11 rounded-lg border px-3 py-2 text-xs hover:bg-accent hover:text-accent-foreground transition-colors"
+                    className="flex items-center justify-between min-h-11 rounded-lg border border-border px-3 py-2 text-xs hover:bg-accent hover:text-accent-foreground transition-colors"
                   >
                     <span className="truncate mr-2">{link.name}</span>
                     <ExternalLink className="h-3 w-3 shrink-0" />

@@ -1,0 +1,288 @@
+
+### 'child running shoes' gender=None
+  base (n=10, name-conflict=0, kids=10):
+     campusshoes  unknown [footwear] FIRST-CHILD Black Child Running Shoes
+     campusshoes  unknown [footwear] FIRST-CHILD Grey Child Running Shoes
+     campusshoes  unknown [footwear] CS-26101C Black Child School Shoes
+     campusshoes  unknown [footwear] NUTRO C Black Child Running Shoes
+     campusshoes  unknown [footwear] NUTRO C-N Navy Child Running Shoes
+     campusshoes  unknown [footwear] OLLIE CH Grey Child Running Shoes
+  new  (n=10, name-conflict=0, kids=0):
+     campusshoes  men     [footwear] TERMINATOR Blue Men's Running Shoes
+     campusshoes  men     [footwear] TERMINATOR N Blue Men's Running Shoes
+     campusshoes  men     [footwear] FIRST White Men's Running Shoes
+     campusshoes  men     [footwear] STREET-RUN Grey Men's Running Shoes
+     campusshoes  women   [footwear] JESSICA Blue Women's Running Shoes
+     campusshoes  men     [footwear] FIRST Black Men's Running Shoes
+
+### 'kids sneakers' gender=None
+  base (n=10, name-conflict=0, kids=4):
+     campusshoes  unknown [footwear] LERIX C Navy Child Sneakers
+     campusshoes  unknown [footwear] SWAY CH Navy Child Sneakers
+     campusshoes  unknown [footwear] BIL Black Child Sneakers
+     campusshoes  unknown [footwear] SWAY CH Grey Child Sneakers
+     fizzygoblet  women   [footwear] Izzy 01 : Sneakers
+     snitch       men     [footwear] Aero White and Blue Sneakers
+  new  (n=10, name-conflict=0, kids=0):
+     fizzygoblet  women   [footwear] Izzy 01 : Sneakers
+     campusshoes  men     [footwear] OG-14 White Men's Sneakers
+     snitch       men     [footwear] Aero White and Blue Sneakers
+     coralhaze    women   [footwear] Frisco
+     snitch       men     [footwear] Aero Black Sneakers
+     campusshoes  men     [footwear] OG-03 White Men's Sneakers
+
+### 'school shoes' gender=None
+  base (n=10, name-conflict=0, kids=4):
+     campusshoes  unknown [footwear] CUBS CH Black Child Shoes
+     campusshoes  unknown [footwear] CUBS CH V Black Child Shoes
+     campusshoes  unknown [footwear] CS-26105C Black Child School Shoes
+     campusshoes  unknown [footwear] CS-26101C Black Child School Shoes
+     powerlook    men     [shirt] Wine Corduroy Buttondown Shirt 100% Cotton
+     coralhaze    women   [footwear] Draft
+  new  (n=10, name-conflict=0, kids=0):
+     campusshoes  men     [footwear] CUBS Black Men's Shoes
+     campusshoes  men     [footwear] PROMOTE Navy Men's Sports Shoes
+     powerlook    men     [shirt] Wine Corduroy Buttondown Shirt 100% Cotton
+     snitch       men     [top] Old School 100% Cotton T-Shirt
+     coralhaze    women   [footwear] Draft
+     globalrepublic women   [outerwear] White Textured Coat
+
+### 'suit set with dupatta' gender=women
+  base (n=10, name-conflict=0, kids=0):
+     libas        women   [dupatta] Multicoloured Printed Organza Straight Suit Set With Dupatta
+     libas        women   [dupatta] Black Embroidered Cotton Straight Suit Set With Dupatta
+     libas        women   [dupatta] Green Embroidered Cotton Straight Suit Set With Dupatta
+     libas        women   [dupatta] Blue Printed Cotton Straight Suit Set With Dupatta
+     libas        women   [dupatta] Blue Embroidered Cotton Straight Suit Set With Dupatta
+     libas        women   [dupatta] White Embroidered Organza Straight Suit Set With Dupatta
+  new  (n=10, name-conflict=0, kids=0):
+     libas        women   [suits] Multicoloured Printed Organza Straight Suit Set With Dupatta
+     libas        women   [suits] Black Embroidered Cotton Straight Suit Set With Dupatta
+     libas        women   [suits] Red Embroidered Velvet Straight Suit Set With Dupatta
+     libas        women   [suits] White Embroidered Organza Straight Suit Set With Dupatta
+     libas        women   [suits] Blue Embroidered Cotton Straight Suit Set With Dupatta
+     libas        women   [suits] Green Printed Wool Straight Suit Set With Dupatta
+
+### 'anarkali suit' gender=women
+  base (n=10, name-conflict=0, kids=0):
+     libas        women   [anarkali] Yellow Embellished Silk Blend Anarkali Suit Set With Dupatta
+     libas        women   [anarkali] Wine Printed Wool Blend Anarkali Suit With Dupatta
+     libas        women   [anarkali] Purple Printed Cotton Anarkali Suit With Dupatta
+     libas        women   [anarkali] Peach Printed Cotton Anarkali Suit Set With Dupatta
+     libas        women   [anarkali] Blue Printed Cotton Anarkali Suit With Dupatta
+     libas        women   [anarkali] Burgundy Printed Cotton Anarkali Suit With Dupatta
+  new  (n=10, name-conflict=0, kids=0):
+     libas        women   [anarkali] Yellow Embellished Silk Blend Anarkali Suit Set With Dupatta
+     libas        women   [anarkali] Wine Printed Wool Blend Anarkali Suit With Dupatta
+     libas        women   [anarkali] Purple Printed Cotton Anarkali Suit With Dupatta
+     libas        women   [anarkali] Peach Printed Cotton Anarkali Suit Set With Dupatta
+     libas        women   [anarkali] Blue Printed Cotton Anarkali Suit With Dupatta
+     libas        women   [anarkali] Burgundy Printed Cotton Anarkali Suit With Dupatta
+
+### 'kurta and dupatta set' gender=women
+  base (n=10, name-conflict=4, kids=0):
+     vastramay    women   [dupatta] Men's Cream Viscose Kurta, Pant And Dupatta Set
+     vastramay    women   [dupatta] Men's Black Viscose Kurta,Patiala And Dupatta Set.
+     libas        women   [dupatta] Plus Size White Printed Silk blend Straight Suit Set With Dupatta
+     kalpraag     women   [kurta] Jay Bhanushali in Aditya Haldi Kurta Set with Jacket and Dupatta
+     kisah        women   [kurta] Black Cotton Blend Embellished Kurta Patiyala Set With Dupatta
+     tjori        women   [dupatta] Set of 3: The Kingly Beige Kota Dupatta matched with The Flawless White Kota Kur
+  new  (n=10, name-conflict=1, kids=0):
+     libas        women   [suits] Plus Size White Printed Silk blend Straight Suit Set With Dupatta
+     kalpraag     women   [kurta] Jay Bhanushali in Aditya Haldi Kurta Set with Jacket and Dupatta
+     kisah        women   [kurta] Black Cotton Blend Embellished Kurta Patiyala Set With Dupatta
+     tjori        women   [kurta] Set of 3: The Kingly Beige Kota Dupatta matched with The Flawless White Kota Kur
+     libas        women   [suits] Maroon Embellished Silk Blend Straight Suit Set With Dupatta
+     globalrepublic women   [kurta] Green V-Neck Printed Kurta Bottom Set With Dupatta
+
+### 'dupatta' gender=women
+  base (n=10, name-conflict=4, kids=0):
+     kisah        women   [dupatta] Men Multi Color Printed Dupatta
+     vastramay    women   [dupatta] Men's Cream Dupatta
+     libas        women   [dupatta] Blue Embroidered Cotton Straight Suit Set With Dupatta
+     kisah        women   [dupatta] Light Green Crushed Festive Dupatta
+     libas        women   [dupatta] Black Embroidered Cotton Straight Suit Set With Dupatta
+     libas        women   [dupatta] Purple Embroidered Cotton Straight Suit Set With Dupatta
+  new  (n=10, name-conflict=0, kids=0):
+     kisah        women   [dupatta] Light Green Crushed Festive Dupatta
+     libas        women   [suits] Blue Embroidered Cotton Straight Suit Set With Dupatta
+     libas        women   [suits] Blue Printed Cotton Straight Suit Set With Dupatta
+     libas        women   [suits] Multicoloured Printed Organza Straight Suit Set With Dupatta
+     libas        women   [suits] Black Embroidered Cotton Straight Suit Set With Dupatta
+     5-elements   women   [dupatta] Hiranyaa Dupatta
+
+### 'banarasi dupatta' gender=women
+  base (n=10, name-conflict=3, kids=0):
+     libas        women   [saree] Red Banarasi Satin Saree With Unstiched Blouse Piece And Dupatta
+     libas        women   [saree] Green Banarasi Satin Saree With Unstiched Blouse Piece And Dupatta
+     libas        women   [saree] Pink Banarasi Satin Saree With Unstiched Blouse Piece And Dupatta
+     libas        women   [saree] Libas Art Red Banarasi Satin Saree With Unstiched Blouse Piece And Dupatta
+     vastramay    women   [dupatta] Men's Multicolor Geometric Print Dupatta
+     tjori        women   [kurta] Set of 3: Grey Banarsi Kurta and Stripes Chanderi Silk Pallazo With Grey Banarsi
+  new  (n=10, name-conflict=0, kids=0):
+     libas        women   [saree] Red Banarasi Satin Saree With Unstiched Blouse Piece And Dupatta
+     libas        women   [saree] Green Banarasi Satin Saree With Unstiched Blouse Piece And Dupatta
+     libas        women   [saree] Pink Banarasi Satin Saree With Unstiched Blouse Piece And Dupatta
+     libas        women   [saree] Libas Art Red Banarasi Satin Saree With Unstiched Blouse Piece And Dupatta
+     kisah        women   [dupatta] Multi-Color Silk Printed Ethnic Dupatta.
+     5-elements   women   [dupatta] Hiranyaa Dupatta
+
+### 'phulkari dupatta' gender=women
+  base (n=10, name-conflict=3, kids=0):
+     vastramay    women   [dupatta] Men's Cream Dupatta
+     kisah        women   [dupatta] Light Green Crushed Festive Dupatta
+     libas        women   [dupatta] Purple Printed Silk Blend Straight Suit With Dupatta
+     kisah        women   [dupatta] Men Multi Color Printed Dupatta
+     vastramay    women   [dupatta] Men's Maroon Dupatta
+     libas        women   [dupatta] Blue Embroidered Cotton Straight Suit Set With Dupatta
+  new  (n=10, name-conflict=0, kids=0):
+     kisah        women   [dupatta] Light Green Crushed Festive Dupatta
+     libas        women   [suits] Purple Printed Silk Blend Straight Suit With Dupatta
+     libas        women   [suits] Pink Embroidered Velvet Straight Suit Set With Dupatta
+     5-elements   women   [dupatta] Hiranyaa Dupatta
+     taurjuttis   women   [footwear] Multy Zari Jutti
+     ishhaara     women   [bag] Pink Phulkari Clutch
+
+### 'rakhi for brother' gender=None
+  base (n=10, name-conflict=0, kids=0):
+     voylla       women   [Rakhi] Navy Blue Enamel Big Brother Rakhi For Brother | Voylla Rakhi
+     voylla       men     [Rakhi] Evil Eye Men's Thread Rakhi For Brother | Voylla Rakhi
+     ishhaara     women   [Fashion] Evil Eye Chocolate Candy Rakhi For Brother And Bhabhi
+     voylla       women   [Rakhi] Studded Yellow Thread Mens Rakhi For Brother | Voylla Rakhi
+     voylla       women   [Rakhi] Lightly Embellished Simple Thread Rakhi For Brother | Voylla Rakhi
+     ishhaara     women   [Fashion] Couple Bracelet Rakhi Set For Bhaiya Bhabhi
+  new  (n=10, name-conflict=0, kids=0):
+     voylla       women   [Rakhi] Navy Blue Enamel Big Brother Rakhi For Brother | Voylla Rakhi
+     voylla       men     [Rakhi] Evil Eye Men's Thread Rakhi For Brother | Voylla Rakhi
+     ishhaara     women   [Fashion] Evil Eye Chocolate Candy Rakhi For Brother And Bhabhi
+     voylla       women   [Rakhi] Studded Yellow Thread Mens Rakhi For Brother | Voylla Rakhi
+     voylla       women   [Rakhi] Lightly Embellished Simple Thread Rakhi For Brother | Voylla Rakhi
+     ishhaara     women   [Fashion] Couple Bracelet Rakhi Set For Bhaiya Bhabhi
+
+### 'rakhi with mug' gender=None
+  base (n=10, name-conflict=0, kids=0):
+     voylla       women   [Rakhi] Designer Ganesha Rakhi with Roli Chaawal Pack With Chumbak Mug | Voylla
+     voylla       women   [Rakhi] Multicolored Rakhi Combo Set With Mug For Brother
+     voylla       women   [Rakhi] Evil Eye Rakhi Gift Combo With Mug For Brother
+     voylla       women   [Rakhi] Elegant Blue Beaded Rakhi And Mug Combo For Brother
+     ishhaara     women   [Fashion] Beautiful Rakhi With Best Bhaiya Bhabhi Mug
+     ishhaara     women   [Fashion] Evil Eye Chocolate Candy Rakhi For Brother And Bhabhi
+  new  (n=10, name-conflict=0, kids=0):
+     voylla       women   [Rakhi] Classic Divine Rakhi With Roli Chaawal Pack | Voylla Rakhi
+     voylla       women   [Rakhi] Designer Multicolored Thread Rakhi With Roli Chaawal Pack | Voylla
+     ishhaara     women   [Fashion] Beautiful Rakhi With Best Bhaiya Bhabhi Mug
+     voylla       women   [Rakhi] Designer Veera Enameled Rakhi With Roli Chaawal Pack | Voylla Rakhi
+     voylla       women   [Rakhi] Stone Studded Designer Rakhi With Roli Chaawal Pack | Voylla Rakhi
+     ishhaara     women   [Fashion] Couple Bracelet Rakhi Set For Bhaiya Bhabhi
+
+### 'rakhi bottle' gender=None
+  base (n=10, name-conflict=0, kids=0):
+     voylla       women   [Rakhi] Evil Eye Rakhi And Sipper Bottle Combo For Brother
+     ishhaara     women   [Fashion] Lumba Rakhi For Bhaiya Bhabhi
+     voylla       women   [Rakhi] Evil Eye Thread And Chain Bhaiya Bhabhi Rakhi With Cool Bro Bottle | Voylla
+     voylla       women   [Rakhi] Traditional And Divine Motifs Pack Of 2 Thread Rakhis With Cool Bro Bottle | Voy
+     voylla       men     [Rakhi] White Pearls And Colourful Gems Traditional Men's Rakhis With Cool Bro Bottle | 
+     vastramay    men     [kurta] Men's Bottle Green Digital Print Kurta Rakhi Gift Box for Brother | Includes Rak
+  new  (n=10, name-conflict=0, kids=0):
+     ishhaara     women   [Fashion] Lumba Rakhi For Bhaiya Bhabhi
+     voylla       women   [Rakhi] Set of 2 Meenakari Kundan Embellished Rakhi | Voylla Rakhi
+     voylla       women   [Rakhi] Om Pearl Enameled Rakhi With Roli Chaawal Pack | Voylla Rakhi
+     vastramay    men     [kurta] Men's Bottle Green Digital Print Kurta Rakhi Gift Box for Brother | Includes Rak
+     tjori        unknown [kurta] Set of 2: Irvin Plain Bottle Green Cotton A line Kurta with chooridaar kota slee
+     libas        women   [saree] Bottle Green Embellished Silk Blend Saree
+
+### "men's kurta" gender=men
+  base (n=10, name-conflict=0, kids=0):
+     vastramay    men     [kurta] Plus Men's White Cotton Blend Kurta
+     kisah        men     [kurta] Men Blue Floral Kurta
+     kisah        men     [kurta] Men Green Abstract Kurta
+     vastramay    men     [kurta] Men's Black Silk Blend Kurta
+     kisah        men     [kurta] Men Blue Solid Kurta
+     globalrepublic men     [kurta] Mens Black Round Nack Solid Kurta
+  new  (n=10, name-conflict=0, kids=0):
+     kisah        men     [kurta] Men Blue Floral Kurta
+     vastramay    men     [kurta] Plus Men's White Cotton Blend Kurta
+     kisah        men     [kurta] Men Green Abstract Kurta
+     vastramay    men     [kurta] Men's Black Silk Blend Kurta
+     kisah        men     [kurta] Men Blue Solid Kurta
+     globalrepublic men     [kurta] Mens Black Round Nack Solid Kurta
+
+### "men's kurta pyjama set" gender=men
+  base (n=10, name-conflict=0, kids=0):
+     vastramay    men     [kurta] Men's Rust Bandhni Kurta Pyjama Set
+     vastramay    men     [kurta] Men's Red Bandhni Kurta Pyjama Set
+     vastramay    men     [kurta] Men's Green Bandhni Kurta Pyjama Set
+     vastramay    men     [kurta] Men's Black Viscose Kurta And Pyjama Set
+     kisah        men     [kurta] Multicolour Solid Kurta Pyjama Set
+     kisah        men     [kurta] Multicolour Printed Kurta Pyjama Set
+  new  (n=10, name-conflict=0, kids=0):
+     vastramay    men     [kurta] Men's Rust Bandhni Kurta Pyjama Set
+     vastramay    men     [kurta] Men's Red Bandhni Kurta Pyjama Set
+     vastramay    men     [kurta] Men's Green Bandhni Kurta Pyjama Set
+     vastramay    men     [kurta] Men's Black Viscose Kurta And Pyjama Set
+     kisah        men     [kurta] Multicolour Solid Kurta Pyjama Set
+     kisah        men     [kurta] Multicolour Printed Kurta Pyjama Set
+
+### "women's kurta" gender=women
+  base (n=10, name-conflict=0, kids=0):
+     globalrepublic women   [kurta] Women Indigo Round Neck Printed Kurta Set
+     globalrepublic women   [kurta] Women Sea Green V-Neck Printed Kurta Set
+     globalrepublic women   [kurta] Women Green V-Neck Printed Kurta Set
+     globalrepublic women   [kurta] Women Blue Round Neck Printed Kurta Set
+     vastramay    women   [kurta] Women's Rust Floral Pleated Kurta
+     vastramay    women   [kurta] Women's Black Cotton Straight Kurta Set
+  new  (n=10, name-conflict=0, kids=0):
+     globalrepublic women   [kurta] Women Indigo Round Neck Printed Kurta Set
+     globalrepublic women   [kurta] Women Sea Green V-Neck Printed Kurta Set
+     globalrepublic women   [kurta] Women Green V-Neck Printed Kurta Set
+     globalrepublic women   [kurta] Women Blue Round Neck Printed Kurta Set
+     vastramay    women   [kurta] Women's Rust Floral Pleated Kurta
+     vastramay    women   [kurta] Women's Black Cotton Straight Kurta Set
+
+### 'kurta set' gender=women
+  base (n=9, name-conflict=1, kids=0):
+     libas        women   [kurta] Blue Printed Cotton Straight Kurta Set
+     libas        women   [kurta] Blue Printed Cotton A-Line Kurta Set
+     libas        women   [kurta] Green Solid Silk Blend Straight Kurta Set
+     libas        women   [kurta] Multi Floral Printed Cotton Straight Kurta Set
+     globalrepublic women   [kurta] Black Knitted Regular Fit Kurta Set For
+     globalrepublic women   [kurta] Maroon Knitted Regular Fit Kurta Set
+  new  (n=9, name-conflict=0, kids=0):
+     libas        women   [kurta] Blue Printed Cotton Straight Kurta Set
+     libas        women   [kurta] Black Floral Printed Cotton Straight Kurta Set
+     libas        women   [kurta] Multi Floral Printed Cotton Straight Kurta Set
+     libas        women   [kurta] Blue Printed Cotton A-Line Kurta Set
+     globalrepublic women   [kurta] Black Knitted Regular Fit Kurta Set For
+     globalrepublic women   [kurta] Maroon Knitted Regular Fit Kurta Set
+
+### "men's sherwani" gender=men
+  base (n=10, name-conflict=0, kids=0):
+     vastramay    men     [sherwani] Men's Black Silk Blend Sherwani Set
+     kisah        men     [sherwani] Men Green Sherwani Dhoti Set
+     kisah        men     [sherwani] Cream Embroidered Short Sherwani Set
+     kisah        men     [sherwani] Green Brocade Sherwani with Dhoti
+     vastramay    men     [sherwani] Men's Gold Silk-Blend Ethnic Motiff Thigh Length Sherwani Set with Pyjama
+     kisah        men     [trousers] Men Green Sherwani Trouser Set
+  new  (n=10, name-conflict=0, kids=0):
+     vastramay    men     [sherwani] Men's Black Silk Blend Sherwani Set
+     kisah        men     [sherwani] Men Green Sherwani Dhoti Set
+     kisah        men     [sherwani] Cream Embroidered Short Sherwani Set
+     vastramay    men     [sherwani] Men's Gold Silk-Blend Ethnic Motiff Thigh Length Sherwani Set with Pyjama
+     kisah        men     [sherwani] Green Brocade Sherwani with Dhoti
+     kisah        men     [trousers] Men Green Sherwani Trouser Set
+
+### 'indo western men' gender=men
+  base (n=10, name-conflict=0, kids=0):
+     kisah        men     [indowestern] Men Grey Jacquard Indowestern Dhoti Set
+     vastramay    men     [indowestern] Men's Black Indo-Western with Black Pant Set
+     kisah        men     [trousers] Men Black Heavy Thread Work Indo Western Trouser Set
+     vastramay    men     [indowestern] Men Black Velvet Embroidered Indo-Western Set with Black Pant
+     vastramay    men     [indowestern] Men's Gray Velvet Indo Western
+     kisah        men     [trousers] Men Maroon Woven Design Long Jacket Indo Western Trouser Set
+  new  (n=10, name-conflict=0, kids=0):
+     kisah        men     [indowestern] Men Grey Jacquard Indowestern Dhoti Set
+     vastramay    men     [indowestern] Men's Black Indo-Western with Black Pant Set
+     kisah        men     [trousers] Men Black Heavy Thread Work Indo Western Trouser Set
+     vastramay    men     [indowestern] Men Black Velvet Embroidered Indo-Western Set with Black Pant
+     vastramay    men     [indowestern] Men's Gray Velvet Indo Western
+     kisah        men     [trousers] Men Maroon Woven Design Long Jacket Indo Western Trouser Set

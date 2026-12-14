@@ -18,7 +18,7 @@ interface LogoProps {
  * forming a knot, evoking both a marigold (the flower strung through Indian
  * wedding decor) and a bond/friendship knot (Maitri = friend). Inlined from
  * `public/brand/mark.svg`. Rendered with `currentColor` so callers can still
- * override color via `iconClassName` (defaults to the champagne-gold brand
+ * override color via `iconClassName` (defaults to the gold-mark brand
  * accent, matching the static mark.svg/favicon assets).
  */
 export function LogoMark({ className }: LogoMarkProps) {
@@ -48,16 +48,16 @@ export function LogoMark({ className }: LogoMarkProps) {
   )
 }
 
-/** Full lockup: icon + "Style Maitri" wordmark ("Style" in ink, "Maitri" in champagne gold). */
+/** Full lockup: icon + "Style Maitri" wordmark ("Style" in ink, "Maitri" in gold-text). */
 export function Logo({ className, iconClassName, wordmarkClassName, showWordmark = true }: LogoProps) {
   return (
     <span className={`inline-flex items-center gap-2 ${className ?? ""}`}>
-      <LogoMark className={iconClassName ?? "h-6 w-6 text-champagne shrink-0"} />
+      <LogoMark className={iconClassName ?? "h-6 w-6 text-gold-mark shrink-0"} />
       {showWordmark && (
         <span
           className={`font-serif font-semibold tracking-tight text-base leading-none text-foreground ${wordmarkClassName ?? ""}`}
         >
-          Style <span className="text-champagne">Maitri</span>
+          Style <span className="text-gold-text">Maitri</span>
         </span>
       )}
     </span>

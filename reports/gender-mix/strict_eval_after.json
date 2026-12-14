@@ -1,0 +1,32 @@
+{
+  "mode": "pipeline-occasion-gated",
+  "precision_at_5": 0.834070796460177,
+  "n_relevant": 377,
+  "n_scored": 452,
+  "n_unlabeled": 1,
+  "by_category": {
+    "style": {
+      "relevant": 114,
+      "miss": 11,
+      "unlabeled": 0
+    },
+    "literal": {
+      "relevant": 65,
+      "miss": 7,
+      "unlabeled": 0
+    },
+    "occasion": {
+      "relevant": 108,
+      "miss": 38,
+      "unlabeled": 0
+    },
+    "multi_attribute": {
+      "relevant": 90,
+      "miss": 19,
+      "unlabeled": 1
+    }
+  },
+  "mrr_at_k": 0.8533333333333333,
+  "mrr_n": 100,
+  "mrr_excluded": 0
+}

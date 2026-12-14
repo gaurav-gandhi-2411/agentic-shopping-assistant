@@ -1,0 +1,37 @@
+catalogue rows 112425
+
+## women query: title states the opposite gender, label (after fix) = women
+rows flagged anywhere 8850; label-after-fix == women: 112 (of which kids-marker rows already dropped by the kids mask: 3)
+by store: {'vastramay': 3, 'sukkhi': 3, 'voylla': 83, 'jompers': 23}
+by product_type: {'Pendant': 51, 'dupatta': 20, 'Cufflinks': 15, 'Rakhi': 9, 'kurta': 6, 'Ring': 4, 'Bracelet': 4, 'Earring': 3}
+-- jompers (23), distinct titles 10, first 5:
+     Embroidered Silk Blend Kurta Pyjama and Dupatta Set for Men
+     Embroidered Silk Blend Kurta and Dupatta for Men
+     Elvish Yadav in Embroidered Navy Blue Silk Blend Kurta Salwar and Dupatta Set for Men
+     Aman Maheshwari in Embroidered Navy Blue Silk Blend Kurta Salwar and Dupatta Set for Men
+     Embroidered Kurta Salwar and Dupatta Set for Men
+-- sukkhi (3), distinct titles 3, first 5:
+     Scintillare By Sukkhi Silver Metal 6 mm Magnetic Crystal Stones Studded Non-Pierced Earrings for Women & Girls |Jewellery for Men & Boys|E107242
+     Scintillare By Sukkhi Superman Stylish Stainless Steel Black Studs Earrings for Men & Boys|Earrings for Women|Pair of 1|Gift for Anniversary Birthday|E107237
+     Scintillare By Sukkhi Latest Stylish Magnetic Non Piercing Stainless Steel Dark Moon Studs Earring for Men & Boys|Earring for Women|Pair of 1|E107235
+-- vastramay (3), distinct titles 3, first 5:
+     VASTRAMAY Men's Maroon Cotton Silk Blend Kurta, Pyjama & Dupatta Set
+     VASTRAMAY Men's Maroon Viscose Dupatta
+     VASTRAMAY Men's White Cotton Kurta, Pyjama & Dupatta Set
+-- voylla (83), distinct titles 80, first 5:
+     Divine Krishna Thread Mens Rakhi For Brother | Voylla Rakhi
+     Green Beads And White Pearls Floral Motif Mens Rakhi For Brother | Voylla
+     White Pearls And Red Gems Mens Rakhi For Brother | Voylla Rakhi
+     White Pearls And Green Beads Mens Rakhi For Brother | Voylla Rakhi
+     Colourful Threads Embellished Mens Rakhi For Brother | Voylla Rakhi
+
+## men query: title states the opposite gender, label (after fix) = men
+rows flagged anywhere 2371; label-after-fix == men: 60 (of which kids-marker rows already dropped by the kids mask: 60)
+by store: {'vastramay': 60}
+by product_type: {'kurta': 35, 'dress': 19, 'Clothing Set': 5, 'footwear': 1}
+-- vastramay (60), distinct titles 52, first 5:
+     Girl's' Black Gown
+     Girl's' Green Sequinced Long Dress With Detachable Cuff Sleeves
+     Girl's' Mint Green Viscose Kurta And Straight Pant Set
+     Girl's' Rust Dress
+     Girl's' Yellow Dress

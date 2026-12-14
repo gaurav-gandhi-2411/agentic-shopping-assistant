@@ -31,10 +31,16 @@ Rules (pre-registered in evals/retrieval/results/plain_search_gate_rule.md):
    keep their rank and do not take a turn). With one gender only the order is unchanged. Only
    the reranker's own picks (`mix_window`) take part: a gender with nothing ranked well is not
    padded with whatever retrieval put next.
+4b. Gender mix floor (GENDER_MIX, kill switch GENDER_MIX=0): when the query carries no gender and
+   a gender has fewer than MIX_MIN_PER_GENDER cards among the picks but the deeper list holds
+   cards of it scoring >= MIX_FLOOR_RATIO x the best score, the best-ranked of those join the
+   alternation (each gender still in its own rank order). A gender with no such card is not
+   padded; unisex/unknown cards never count toward either gender.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
@@ -45,6 +51,12 @@ from src.catalogue.hygiene import non_fashion_filter_enabled
 from src.retrieval.hybrid_search import normalize_prod_name
 
 MAX_PER_STORE = 3  # architect decision 2026-11-26 (first draft: 2); kill switch = set to 99
+GENDER_MIX_ENV = "GENDER_MIX"
+MIX_MIN_PER_GENDER = 2  # of the 5 shown: a 3/2 split at worst when both genders qualify
+# A topped-up card must score >= this share of the best card's RRF score (retrieval's own scale).
+# 0.30 admits the women's kurta sets at r=0.32-0.34 on "Haldi kurta set" and nothing near the
+# noise tail (r<=0.25 there); see docs/gender-mix.md for the pools it was read off.
+MIX_FLOOR_RATIO = 0.30
 MIN_SUBSET_WORDS = 3  # shorter title must carry >= 3 words before containment counts as a copy
 GENDERS = ("women", "men")
 # Copy sent when a shopper taps the Women / Men refine control (the query is re-run with the
@@ -169,6 +181,46 @@ def is_gender_refine_rerun(raw_query: str, messages: Sequence[Any]) -> bool:
     return len(users) >= 2 and users[-2].strip().lower() == m.group(1).strip().lower()
 
 
+def gender_mix_enabled() -> bool:
+    """Kill switch for rule 4b: ``GENDER_MIX=0`` turns it off (read on every search)."""
+    return os.environ.get(GENDER_MIX_ENV, "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
+def _mix_extras(
+    ranked: Sequence[dict], window: int, min_per_gender: int, floor_ratio: float
+) -> dict[str, list[tuple[float, dict]]]:
+    """Per gender, the cards behind the window (rank order kept) that may top it up, or [] when
+    the window already holds `min_per_gender` of that gender. Cards at or above the relevance
+    floor only; with no numeric score anywhere there is no floor to apply.
+
+    Each card comes with a sort key for the alternation: the position just after the other
+    gender's card of the same ordinal ("my 2nd woman sits after the 2nd man"), never before this
+    gender's own earlier cards. Their raw rank is behind the whole window, so unisex cards would
+    otherwise all be taken first and the other gender starved while the alternation waited."""
+    scores = [
+        float(s) for it in ranked if isinstance(s := it.get("score"), (int, float)) and s == s
+    ]
+    floor = floor_ratio * max(scores) if scores else None
+    out: dict[str, list[tuple[float, dict]]] = {g: [] for g in GENDERS}
+    for g in GENDERS:
+        own = [i for i, it in enumerate(ranked[:window]) if gender_of(it) == g]
+        if len(own) >= min_per_gender:
+            continue
+        other = [i for i, it in enumerate(ranked[:window]) if gender_of(it) not in (g, "other")]
+        key = float(own[-1]) if own else -1.0
+        for j, (idx, it) in enumerate(
+            (i, c)
+            for i, c in enumerate(ranked)
+            if i >= window
+            and gender_of(c) == g
+            and (floor is None or float(c.get("score") or 0.0) >= floor)
+        ):
+            slot = len(own) + j
+            key = max(other[slot] + 0.5 if slot < len(other) else float(window + idx), key + 1e-6)
+            out[g].append((key, it))
+    return out
+
+
 def select_results(
     ranked: Sequence[dict],
     top_k: int,
@@ -177,6 +229,8 @@ def select_results(
     interleave_genders: bool = False,
     max_per_store: int = MAX_PER_STORE,
     mix_window: int | None = None,
+    min_per_gender: int = 0,
+    mix_floor_ratio: float = MIX_FLOOR_RATIO,
 ) -> tuple[list[dict], dict[str, Any]]:
     """Pick up to `top_k` cards from `ranked` (best first). Returns (cards, report).
 
@@ -184,6 +238,10 @@ def select_results(
     the alternation (the reranker's own picks); the items behind them are used only to fill slots
     once the window is spent, so a gender with nothing good ranked is never padded with whatever
     retrieval put next. None = the whole list.
+
+    `min_per_gender` (rule 4b, 0 = off): a gender with fewer than this many admissible cards in the
+    window may be topped up from behind it, best-ranked first, but only with cards scoring at
+    least `mix_floor_ratio` x the best score in `ranked`.
 
     report: n_ranked, n_shown, removed {reason: count} (non_fashion, duplicate, store_cap,
     over_budget, no_price), non_fashion_stores {store: count}, interleaved (bool), short_reason (None, or why fewer than top_k were shown)."""
@@ -223,21 +281,40 @@ def select_results(
 
     interleaved = False
     window = len(ranked) if mix_window is None else mix_window
-    if interleave_genders and len({gender_of(it) for it in ranked[:window]} & set(GENDERS)) == 2:
+    # Rule 4b (GENDER_MIX): cards behind the window that may top a thin gender up to
+    # `min_per_gender`; empty (rule off) unless asked for.
+    extras: dict[str, list[tuple[float, dict]]] = (
+        _mix_extras(ranked, window, min_per_gender, mix_floor_ratio)
+        if interleave_genders and min_per_gender > 0
+        else {g: [] for g in GENDERS}
+    )
+    mix_consumed: set[int] = set()  # id() of every card drawn from `extras` (taken or rejected)
+    mix_pulled = 0
+    present = {gender_of(it) for it in ranked[:window]} | {g for g in GENDERS if extras[g]}
+    if interleave_genders and len(present & set(GENDERS)) == 2:
         interleaved = True
-        queues: dict[str, list[tuple[int, dict]]] = {"women": [], "men": [], "other": []}
+        queues: dict[str, list[tuple[float, dict]]] = {"women": [], "men": [], "other": []}
         for idx, it in enumerate(ranked[:window]):
             queues[gender_of(it)].append((idx, it))
 
-        def head(kind: str) -> tuple[int, dict] | None:
+        def head(kind: str) -> tuple[float, dict] | None:
             q = queues[kind]
-            while q:
+            while True:
+                if (
+                    not q
+                    and kind in GENDERS
+                    and extras[kind]
+                    and sum(gender_of(c) == kind for c in chosen) < min_per_gender
+                ):
+                    q.append(extras[kind].pop(0))  # later rank than everything in the window
+                    mix_consumed.add(id(q[0][1]))
+                if not q:
+                    return None
                 why = reject_reason(q[0][1])
                 if why is None:
                     return q[0]
                 removed[why] += 1
                 q.pop(0)
-            return None
 
         turn: str | None = None
         while len(chosen) < top_k:
@@ -257,11 +334,15 @@ def select_results(
                 kind, pick = min(avail, key=lambda kh: kh[1][0])
             queues[kind].pop(0)
             take(pick[1])
+            mix_pulled += id(pick[1]) in mix_consumed
             if kind in GENDERS:
                 turn = "men" if kind == "women" else "women"
-        for it in ranked[window:]:  # window spent: fill remaining slots in plain ranked order
+        for it in ranked[window:]:
+            # window spent: fill remaining slots in plain ranked order
             if len(chosen) >= top_k:
                 break
+            if id(it) in mix_consumed:
+                continue  # already shown, or already counted as removed, by the mix above
             why = reject_reason(it)
             if why is None:
                 take(it)
@@ -288,6 +369,7 @@ def select_results(
         "n_shown": len(chosen),
         "removed": dict(removed),
         "interleaved": interleaved,
+        "gender_mix_pulled": mix_pulled,
         "short_reason": short_reason,
         "non_fashion_stores": dict(nf_stores),
     }
