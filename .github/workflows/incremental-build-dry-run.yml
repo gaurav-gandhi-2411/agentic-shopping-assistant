@@ -50,6 +50,9 @@ on:
       product_requests_per_store:
         description: "Max per-handle product requests per store per run (inside requests_per_store). 40: run F saw 12 stores answer 429 at 65-81 requests"
         default: "40"
+      lastmod_unusable_ratio:
+        description: "Share of handles whose sitemap lastmod moved above which a store is refreshed in bulk /products.json pages (page mode) instead of per handle"
+        default: "0.5"
       min_gap_s:
         description: "Seconds between requests to one domain (>= 1.0; 2.0 after run F's 12 x 429 at 1.0 s)"
         default: "2.0"
@@ -92,6 +95,7 @@ jobs:
       REQUESTS: ${{ inputs.requests_per_store }}
       MIN_GAP: ${{ inputs.min_gap_s }}
       PRODUCT_REQUESTS: ${{ inputs.product_requests_per_store }}
+      LASTMOD_RATIO: ${{ inputs.lastmod_unusable_ratio }}
       OVERRIDES: ${{ inputs.store_overrides }}
       PREV_RUN: ${{ inputs.prev_run_id }}
       PREV_STATE_RUN: ${{ inputs.prev_state_run_id }}
@@ -110,6 +114,7 @@ jobs:
         run: |
           case "$REQUESTS" in ''|*[!0-9]*) echo "requests_per_store must be an integer"; exit 1;; esac
           case "$PRODUCT_REQUESTS" in ''|*[!0-9]*) echo "product_requests_per_store must be an integer"; exit 1;; esac
+          case "$LASTMOD_RATIO" in ''|*[!0-9.]*) echo "lastmod_unusable_ratio must be a number"; exit 1;; esac
           case "$MIN_GAP" in ''|*[!0-9.]*) echo "min_gap_s must be a number"; exit 1;; esac
           case "$OVERRIDES" in *[!a-z0-9=:.,-]*) echo "store_overrides: SLUG=GAP:REQUESTS list only"; exit 1;; esac
           case "$PREV_RUN" in *[!0-9]*) echo "prev_run_id must be digits"; exit 1;; esac
@@ -186,6 +191,7 @@ jobs:
           for o in $(echo "$OVERRIDES" | tr ',' ' '); do OVR_ARGS="$OVR_ARGS --store-override $o"; done
           python scripts/ops/delta_fetch.py --out fetch.json --raw-dir raw --only "$STORES" \
             --requests-per-store "$REQUESTS" --product-requests-per-store "$PRODUCT_REQUESTS" \
+            --lastmod-unusable-ratio "$LASTMOD_RATIO" \
             --min-gap "$MIN_GAP" $OVR_ARGS \
             $PREV_ARG | tee fetch.md
           { echo "## Fetch"; cat fetch.md; } >> "$GITHUB_STEP_SUMMARY"

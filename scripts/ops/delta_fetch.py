@@ -71,6 +71,13 @@ DEFAULT_REQUESTS_PER_STORE = 80
 # under the lowest 429 seen (65) and the doubled gap halves the rate. Not a measured limit: do not
 # probe for one.
 DEFAULT_PRODUCT_REQUESTS = 40
+# Page mode (bulk ``/products.json?limit=250`` pages, which carry variant ``available``): used for a
+# store whose sitemap ``lastmod`` is unusable as a change signal. Run F: 5-elements 1,739 of 1,739
+# handles "changed", ishhaara 9,556 of 9,556 (store-wide or daily lastmod): per-handle delta then
+# degenerates to a full re-crawl at 40 requests a day. When more than this share of the handles that
+# have a stored lastmod moved, the store is ``lastmod_unusable`` and is refreshed in pages.
+DEFAULT_LASTMOD_UNUSABLE_RATIO = 0.5
+LASTMOD_MIN_KNOWN = 20  # fewer handles with a stored lastmod: no verdict (too small to judge)
 DEFAULT_MIN_GAP_S = 2.0  # run default; MIN_GAP_S (1.0) stays the etiquette floor
 # Collection pass (page-capped stores): stop when each of the last COLL_STALL_PASSES collections
 # added fewer than COLL_STALL_MIN_NEW unknown products; the sitemap path picks up the rest.
@@ -356,6 +363,79 @@ def parse_js_product(body: str) -> dict[str, Any] | None:
     }
 
 
+def page_refresh(
+    fx: rf.StoreFetcher,
+    record: StoreRecord,
+    handles: dict[str, list[str]],
+    sitemap: dict[str, str],
+    gone: list[str],
+    start_page: int,
+    res: rf.FetchResult,
+    budget: Budget,
+    products: list[dict],
+    info: dict[str, Any],
+) -> dict[str, Any]:
+    """Refresh a ``lastmod_unusable`` store from bulk feed pages, from ``start_page``.
+
+    Every product of a page is appended (the builder's content hash decides what changed) and its
+    handle entry is rewritten with the id, ``updated_at`` and the CURRENT sitemap lastmod. The pass
+    is complete when a short or empty page ends the feed, or on HTTP 400 past page 1 (Shopify's
+    page cap: treated as the end of pages, never retried). A pass that runs out of budget or is
+    stopped (429, error) keeps its progress and persists ``page_mode`` + ``page_next`` so the next
+    run resumes there instead of falling back to per-handle fetches. On a complete pass the handle
+    map is rebuilt: sitemap handles the pages did not list are recorded without an id.
+    """
+    page = start_page
+    seen: set[str] = set()
+    complete = False
+    pages_this_run = 0
+    while budget.left > 0:
+        url = record.feed_url(page)
+        assert url is not None  # noqa: S101 - shopify stores only
+        resp = _get(fx, url, res)
+        if resp is None:
+            break
+        if resp.status == 400 and page > 1:  # the known page cap: end of pages, not an error
+            info["page_cap"] = f"HTTP 400 on page {page}"
+            complete = True
+            break
+        if not _usable(resp, res, f"page {page}"):
+            break
+        try:
+            batch = json.loads(resp.body)["products"]
+            if not isinstance(batch, list):
+                raise TypeError
+        except (ValueError, KeyError, TypeError):
+            res.status, res.detail = rf.NOT_SHOPIFY, f"not a products.json on page {page}"
+            break
+        for p in batch:
+            if isinstance(p, dict) and p.get("id") is not None:
+                products.append(p)
+                h = str(p.get("handle") or "")
+                if h:
+                    seen.add(h)
+                    handles[h] = [str(p["id"]), str(p.get("updated_at") or ""), sitemap.get(h, "")]
+        res.pages += 1
+        pages_this_run += 1
+        page += 1
+        if len(batch) < rf.FEED_PAGE_SIZE:
+            complete = True
+            break
+    info["pages_fetched"] = pages_this_run
+    info["page_mode"] = "complete" if complete else "partial"
+    for h in gone:
+        handles.pop(h, None)
+    if complete:
+        for h, lm in sitemap.items():
+            if h not in seen:  # listed but not served by the feed: remember it, no id
+                handles[h] = ["", "", lm]
+        info["remaining"] = 0
+        return {"crawl": "complete", "next_page": 1, "handles": handles}
+    left = max(len(sitemap) - len(seen), 1)
+    info["remaining"] = max(-(-left // rf.FEED_PAGE_SIZE), 1)  # pages still to fetch (estimate)
+    return {"crawl": "complete", "next_page": 1, "handles": handles, "page_mode": True, "page_next": page}
+
+
 def delta_store(
     fx: rf.StoreFetcher,
     record: StoreRecord,
@@ -367,6 +447,7 @@ def delta_store(
     *,
     collections_first: bool = False,
     product_cap: int = DEFAULT_PRODUCT_REQUESTS,
+    lastmod_ratio: float = DEFAULT_LASTMOD_UNUSABLE_RATIO,
 ) -> dict[str, Any]:
     """Sitemap diff, then fetch new/changed products while the shared budget lasts; return meta.
 
@@ -416,6 +497,17 @@ def delta_store(
     handles = dict(known)
     for h in baseline:  # record the sitemap's own clock; nothing is refetched for it
         handles[h] = [handles[h][0], handles[h][1], sitemap[h]]
+    # Is the sitemap lastmod a usable change signal? Share of handles with a stored lastmod that
+    # moved. Above ``lastmod_ratio`` (or while a page pass is resuming) refresh in bulk pages.
+    if not collections_first and len(sitemap) <= PAGE_CAP_ITEMS:
+        stored = sum(1 for h in known if h in sitemap and len(known[h]) > 2 and known[h][2])
+        ratio = len(changed) / stored if stored else 0.0
+        info["lastmod_moved_ratio"] = round(ratio, 3)
+        resuming = bool(meta.get("page_mode"))
+        if resuming or (stored >= LASTMOD_MIN_KNOWN and ratio > lastmod_ratio):
+            info["lastmod_unusable"] = True
+            start = int(meta.get("page_next") or 1) if resuming else 1
+            return page_refresh(fx, record, handles, sitemap, gone, start, res, budget, products, info)
     out: dict[str, Any] = {}
     coll_done = bool(meta.get("coll_done"))
     if collections_first and new and not coll_done and budget.left > 0:
@@ -645,6 +737,7 @@ def fetch_store(
     requests: int,
     raw_dir: Path | None,
     product_requests: int = DEFAULT_PRODUCT_REQUESTS,
+    lastmod_ratio: float = DEFAULT_LASTMOD_UNUSABLE_RATIO,
 ) -> dict[str, Any]:
     """One store, one run. Returns the per-store summary row (``meta`` is None when carried over).
 
@@ -685,7 +778,7 @@ def fetch_store(
                 info["page_cap"] = cap_detail
                 new_meta = delta_store(
                     fx, record, new_meta, res, budget, products, info, collections_first=True,
-                product_cap=product_requests,
+                product_cap=product_requests, lastmod_ratio=lastmod_ratio,
                 )
                 if res.status == SITEMAP_EMPTY:  # no product in the sitemap: use collections instead
                     res.status, res.detail = rf.OK, ""
@@ -696,7 +789,7 @@ def fetch_store(
         elif mode == "delta":
             new_meta = delta_store(
                 fx, record, prev, res, budget, products, info, collections_first=kind == "sitemap",
-                product_cap=product_requests,
+                product_cap=product_requests, lastmod_ratio=lastmod_ratio,
             )
             if res.status == SITEMAP_EMPTY and kind == "sitemap":  # fallback store, sitemap unusable
                 res.status, res.detail = rf.OK, ""
@@ -778,6 +871,7 @@ def run(
     min_gap_s: float = DEFAULT_MIN_GAP_S,
     sleep: Callable[[float], None] = time.sleep,
     product_requests_per_store: int = DEFAULT_PRODUCT_REQUESTS,
+    lastmod_ratio: float = DEFAULT_LASTMOD_UNUSABLE_RATIO,
     store_overrides: dict[str, tuple[float, int]] | None = None,
 ) -> dict[str, Any]:
     """Fetch ``slugs`` sequentially, one budgeted pass; return the summary (with per-store meta)."""
@@ -808,7 +902,7 @@ def run(
             budget = min(budget, cap)
         row = fetch_store(
             fx, STORE_REGISTRY[slug], prev_meta.get(slug), budget, raw_dir,
-            min(product_requests_per_store, budget),
+            min(product_requests_per_store, budget), lastmod_ratio,
         )
         row["http_429"] = rec.by_slug_status[slug].get("429", 0)
         stores.append(row)
@@ -891,6 +985,12 @@ def main(argv: list[str] | None = None) -> int:
         "--min-gap", type=float, default=DEFAULT_MIN_GAP_S, help="seconds between requests"
     )
     ap.add_argument(
+        "--lastmod-unusable-ratio",
+        type=float,
+        default=DEFAULT_LASTMOD_UNUSABLE_RATIO,
+        help="share of handles whose sitemap lastmod moved above which a store is refreshed in pages",
+    )
+    ap.add_argument(
         "--product-requests-per-store",
         type=int,
         default=DEFAULT_PRODUCT_REQUESTS,
@@ -934,6 +1034,7 @@ def main(argv: list[str] | None = None) -> int:
         requests_per_store=args.requests_per_store,
         min_gap_s=args.min_gap,
         product_requests_per_store=args.product_requests_per_store,
+        lastmod_ratio=args.lastmod_unusable_ratio,
         store_overrides=overrides,
     )
     args.out.write_text(json.dumps(summary), encoding="utf-8")
