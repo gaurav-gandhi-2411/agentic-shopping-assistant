@@ -348,8 +348,8 @@ n = 15 prompts per arm. Artifacts: `%TEMP%\claude\agentic-shopping-assistant\202
    | arm | Claude | gpt-oss-120b |
    |---|---|---|
    | off-strip (n=15) | 0/2/13 | 1/1/13 |
-   | on-fixed s1 | 5/2/8 (n=14, one identical pair not judged) | 3/3/9 |
-   | on-fixed s2 | 4/2/8 (n=14, same) | 6/1/7 |
+   | on-fixed s1 | 5/2/8 (n=15) | 3/3/9 (n=15) |
+   | on-fixed s2 | 4/2/8 (n=14, p07/ws identical pair not judged) | 6/1/7 (n=14, same) |
    | on-fixed pooled (n=29) | 9/4/16 | 9/4/16 |
 
    Pooled `on-fixed`: wins + ties = 13 < `off` wins 16 for both judges, so it does NOT qualify under
