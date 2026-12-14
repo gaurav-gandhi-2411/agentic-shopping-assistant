@@ -8,8 +8,9 @@ Seen in the 2026-12-14 live check ("Sangeet outfit under ₹3,000": 9 cards, str
   2026-07-16; commit ddb548b is a squash dated 2026-08-06) the rationale lives only in the
   `outfit_rationale` field (the "Stylist's note" box), to stop it printing twice.
 - #148 did touch the rationale itself: `src/agents/outfit/rationale.py` (~line 516) runs
-  `ground_reply` on each generated rationale, and `api/routes/chat.py` (~line 765) runs it on the
-  chat reply. So the `outfit_rationale` field does go through grounding; the bubble does not.
+  `ground_reply` on each generated rationale (so the `outfit_rationale` field does go through
+  grounding). `api/routes/chat.py` (~line 765) calls it only in the WS empty-reply retry path
+  (`retry_text`), not on the general chat reply; the outfit bubble does not go through it.
 - The pre-#148 live eval already shows the same bubble with grounding OFF:
   `reports/grounding_live_2026-12-05/off.json` (p07, outfit path) has `**Outfit suggestion**`
   followed by four "I don't have pricing information" lines

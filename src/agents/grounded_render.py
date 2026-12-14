@@ -24,6 +24,7 @@ from typing import Any
 from src.agents.claim_checker import Violation, _extract_claims, _mentions, _sentences, check
 from src.agents.grounded_names import (
     collapse_repeats,
+    glued_rival_fragment,
     name_parts,
     rival_fits_typed_better,
     short_name,
@@ -265,7 +266,9 @@ def _render_sentence(
                     segs[i], item, [o for k, o in by_id.items() if k != m.group("id")]
                 )
                 others = [o for k, o in by_id.items() if k != m.group("id")]
-                if rival_fits_typed_better(segs[i], item, others):
+                if rival_fits_typed_better(segs[i], item, others) or glued_rival_fragment(
+                    strip_tail_repeat(segs[i], name, tag), item, others
+                ):
                     flags.append(f"name_mismatch:{m.group('id')}")
                     bad = True  # the typed words are another item's name: never pair them
                 last_named = m.group("id")

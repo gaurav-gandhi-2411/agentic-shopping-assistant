@@ -247,8 +247,39 @@ def _title_words(item: dict[str, Any]) -> set[str]:
     return {_stem(w) for w in _WORD.findall(raw.lower())}
 
 
+_INNER_DASH = re.compile(r"(?<=\w)[–—―−](?=\w)")
+# a hyphen-like char hugging the end of a word: what a partial name strip leaves behind ("off-")
+_DANGLING_DASH = re.compile(r"\w[-‐-―−]\s*$")
+_COLOUR_WORDS = frozenset(_stem(w) for w in _COLOURS | _COLOUR_MODS)
+
+
+def glued_rival_fragment(leftover: str, item: dict[str, Any], others: list[dict[str, Any]]) -> bool:
+    """True when what a name strip left before the token would glue a rival's name fragment on.
+
+    ``leftover`` is the typed text with a copy of the item's own name removed. Two shapes fail
+    closed: a word with a dash still attached ("off-" + "White Sherwani"), and a last word that
+    belongs to another shown item's title, not to this one's, and is not a plain colour word
+    ("embroidered" + "Sherwani" for a rival "Embroidered Sherwani"; "Blue" before "Cotton Kurta"
+    stays a colour label that the catalogue name replaces).
+    """
+    if _DANGLING_DASH.search(leftover):
+        return True
+    words = _typed_words(leftover)
+    if not words:
+        return False
+    last, own = words[-1], _title_words(item)
+    return (
+        last not in own
+        and last not in _COLOUR_WORDS
+        and any(last in _title_words(o) for o in others)
+    )
+
+
 def _typed_words(before: str) -> list[str]:
     """Stemmed content words of the clause that ends right before a token."""
+    # a dash with no space around it ("off–white", "off—white") is a hyphen inside a word; only a
+    # spaced dash ("Kurta – just") separates clauses
+    before = _INNER_DASH.sub("-", before)
     tail = _CLAUSE_BREAK.split(before.rstrip(" ,"))[-1]
     return [
         _stem(w)
@@ -292,14 +323,12 @@ def typed_phrase_names_item(
     the clause (back to the last comma / dash / bracket) counts as naming the item when it ends
     on a word of the item's title, shares >= 2 words with it and >= 60% of its content words are
     in the title ("navy blue suit blazer" for "Men's Navy Blue Solid ... Blazer"), AND no other
-    shown item shares as many. ``others`` must exclude this item; an item whose short name equals
-    another's is never treated as named (the renderer must tell the twins apart).
+    shown item shares as many. ``others`` must exclude this item. An item with the same short name
+    as another (twins) is never treated as named: the twin matches equally, so the strict
+    "no other item shares as many" test already rejects it (checked by mutation, 2026-12-14).
     """
     own = _title_words(item)
     if not own:
-        return False
-    me = short_name(item).casefold()
-    if any(short_name(o).casefold() == me for o in others):
         return False
     words = _typed_words(before)
     rivals = [_title_words(o) for o in others]

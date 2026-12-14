@@ -181,6 +181,58 @@ def test_typed_phrase_check_skips_items_sharing_a_short_name() -> None:
     assert "Store One" in out
 
 
+# ---- verifier round 2 (PR #170): dashes inside a word, fragments of a longer rival name ----
+
+DASH_ITEMS = [
+    _item("A", "White Sherwani | Azania", 47284.0),
+    _item("B", "Off-White Sherwani | Azania", 62036.0),
+]
+
+
+@pytest.mark.parametrize("dash", ["-", "‐", "‑", "–", "—"])
+@pytest.mark.parametrize("two_items", [False, True])
+def test_dash_inside_a_typed_word_is_not_a_clause_break(dash: str, two_items: bool) -> None:
+    raw = f"Take the off{dash}white sherwani [item:A] at [price:A]."
+    if two_items:
+        raw += " Or the white sherwani [item:B] at [price:B]."
+    result = ground_reply(raw, DASH_ITEMS)
+    assert "off" not in result.text.lower().replace("off-white", "")  # no glued fragment
+    assert "name_mismatch:A" in result.flags
+
+
+def test_spaced_dash_is_still_a_clause_break() -> None:
+    raw = "The cheapest is the [item:A] at [price:A] – just [item:A] at [price:A]."
+    out = ground_reply(raw, KURTA).text
+    assert out.endswith("– just ₹787.")
+    assert out.count("Aquamarine") == 1
+
+
+def test_fragment_of_a_longer_rival_name_fails_closed() -> None:
+    items = [
+        _item("A", "White Sherwani | Azania", 47284.0),
+        _item("B", "Off-White Embroidered Sherwani | Azania", 62036.0),
+    ]
+    result = ground_reply("Take the off-white sherwani [item:A] at [price:A].", items)
+    assert "name_mismatch:A" in result.flags
+    items = [
+        _item("A", "Sherwani | Azania", 100.0),
+        _item("B", "Embroidered Sherwani | TULA", 200.0),
+    ]
+    result = ground_reply("Take the embroidered sherwani [item:A] at [price:A].", items)
+    assert "name_mismatch:A" in result.flags
+
+
+def test_equal_fit_for_a_rival_does_not_fail_closed() -> None:
+    # typed words fit A and B equally well (3 words each): not a mismatch, A's own name renders
+    items = [
+        _item("A", "Off White Sherwani Set | Azania", 100.0),
+        _item("B", "Off-White Sherwani | TULA", 200.0),
+    ]
+    result = ground_reply("Take the off-white sherwani [item:A] at [price:A].", items)
+    assert result.flags == []
+    assert result.text == "Take the Off White Sherwani Set at ₹100."
+
+
 # ---- the repo checker already treats a disclaimer as no claim (user_text set) ----
 
 
