@@ -28,6 +28,7 @@ from src.agents.grounded_names import (
     short_name,
     strip_head_repeat,
     strip_tail_repeat,
+    typed_phrase_names_item,
 )
 from src.agents.grounding import grounded_fallback_reply
 
@@ -97,6 +98,14 @@ _TYPED_PRICE = re.compile(
     r"\s*(?:\(\s*|[:,—-]*\s*(?:(?:at|for|is|are|was|costs?|priced|only|just|@)\s+){0,2})"
     r"(?:₹|Rs\.?|INR)\s*\d",
     re.I,
+)
+
+
+# "at" / "for" left dangling in front of a price once a repeated item name is dropped
+_BARE_CONNECTOR = re.compile(r"^\s*(?:at|for|@)\s*$")
+# "₹1,078 and ₹1,078 respectively" (two id-bound prices that came out equal) -> "₹1,078 each"
+_EQUAL_PRICES = re.compile(
+    rf"({_MARK_OPEN}(₹[\d,]+){_MARK_CLOSE})\s+and\s+{_MARK_OPEN}\2{_MARK_CLOSE}\s+respectively"
 )
 
 
@@ -214,6 +223,7 @@ def _render_sentence(
     ]
     priced = {m.group("id") for m in toks if m.group("kind").lower() == "price"}
     bad = False
+    named_here: set[str] = set()  # ids whose name was already printed / typed in this sentence
     prev_ids = list(ctx) if ctx is not None else []
     known = [m for m in toks if m.group("id") in by_id]
     if not _price_binding_ok(known, prev_ids, flags):
@@ -227,15 +237,33 @@ def _render_sentence(
         out += segs[i]
         kind = m.group("kind").lower()
         item = by_id.get(m.group("id"))
+        deduped = False
         if item is None:
             flags.append(f"unknown_id:{m.group('id')}")
             bad = True
             continue
         if kind == "item":
             rendered = _record_name(item)
+            nxt = toks[i + 1] if i + 1 < len(toks) else None
+            if (
+                rendered
+                and enrich
+                and m.group("id") in named_here
+                and nxt is not None
+                and nxt.group("kind").lower() == "price"
+                and nxt.group("id") == m.group("id")
+            ):
+                # named already in this sentence, now "just [item:A] at [price:A]": price only
+                segs[i + 1] = _BARE_CONNECTOR.sub("", segs[i + 1])  # "just ₹787", not "at ₹787"
+                continue
             if rendered and enrich:
                 name, tag = _display_name(item, by_id)
+                before_strip = out
                 out = strip_tail_repeat(out, name, tag)
+                deduped = out == before_strip and typed_phrase_names_item(
+                    segs[i], item, [o for k, o in by_id.items() if k != m.group("id")]
+                )
+                named_here.add(m.group("id"))
                 # what is left of the typed text once a copy of THIS item's name is removed
                 leftover = strip_tail_repeat(segs[i], name, tag)
                 if _types_another_items_name(leftover, short_name(item), m.group("id"), by_id):
@@ -249,6 +277,13 @@ def _render_sentence(
                     # against name text (marked here, unmarked at the end of the sentence)
                     rendered = f"{name} {_MARK_OPEN}({price}){_MARK_CLOSE}"
                     priced.add(m.group("id"))  # one price per item per sentence
+                if deduped:
+                    # the typed words already name it: keep them, add at most the price
+                    out = out.rstrip(" ,")
+                    tail = rendered[len(name) :].strip()
+                    rendered = (" " + tail) if tail else ""
+                    if not tail and segs[i + 1][:1].isalnum():
+                        rendered = " "
         elif kind == "price":
             price_text = _record_price(item) or ""
             rendered = f"{_MARK_OPEN}{price_text}{_MARK_CLOSE}" if price_text else ""
@@ -256,13 +291,14 @@ def _render_sentence(
             flags.append(f"unsupported_token:{kind}")
             bad = True
             continue
-        if not rendered:
+        if not rendered and not deduped:
             flags.append(f"no_record_value:{kind}:{m.group('id')}")
             bad = True
         out += rendered
     out += segs[-1]
     if enrich:
         out = collapse_repeats(out)
+        out = _EQUAL_PRICES.sub(lambda mt: f"{mt.group(1)} each", out)
     if not bad and _STRAY_RE.search(out):
         flags.append("stray_token")
         bad = True

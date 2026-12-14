@@ -236,6 +236,60 @@ def strip_head_repeat(text: str, name: str, tag: str) -> str:
     return text
 
 
+_CLAUSE_BREAK = re.compile(r"[,;:.!?()–—]")
+_MIN_PHRASE_MATCH = 2  # one shared word ("kurta") is prose, not a description of this item
+_MIN_PHRASE_PRECISION = 0.6  # share of the typed content words that the item's title backs
+_PHRASE_WINDOW = 10
+
+
+def _title_words(item: dict[str, Any]) -> set[str]:
+    raw = str(item.get("display_name") or item.get("prod_name") or "")
+    return {_stem(w) for w in _WORD.findall(raw.lower())}
+
+
+def typed_phrase_names_item(
+    before: str, item: dict[str, Any], others: list[dict[str, Any]]
+) -> bool:
+    """True when the clause just before an ``[item:ID]`` token already names that item.
+
+    The model sometimes writes "the Off-White Sherwani from Azania [item:A]": its own descriptive
+    name, then the token. Printing the catalogue title after it names the item twice. A suffix of
+    the clause (back to the last comma / dash / bracket) counts as naming the item when it ends
+    on a word of the item's title, shares >= 2 words with it and >= 60% of its content words are
+    in the title ("navy blue suit blazer" for "Men's Navy Blue Solid ... Blazer"), AND no other
+    shown item shares as many. ``others`` must exclude this item; an item whose short name equals
+    another's is never treated as named (the renderer must tell the twins apart).
+    """
+    own = _title_words(item)
+    if not own:
+        return False
+    me = short_name(item).casefold()
+    if any(short_name(o).casefold() == me for o in others):
+        return False
+    tail = _CLAUSE_BREAK.split(before.rstrip(" ,"))[-1]
+    words = [
+        _stem(w)
+        for w in _WORD.findall(tail.lower())
+        if w not in _FUNCTION_WORDS and w not in _PHRASE_FILLER
+    ][-_PHRASE_WINDOW:]
+    rivals = [_title_words(o) for o in others]
+    for k in range(_MIN_PHRASE_MATCH, len(words) + 1):
+        win = words[-k:]
+        matched = sum(w in own for w in win)
+        if (
+            win[-1] in own
+            and matched >= _MIN_PHRASE_MATCH
+            and matched / k >= _MIN_PHRASE_PRECISION
+            and all(sum(w in r for w in win) < matched for r in rivals)
+        ):
+            return True
+    return False
+
+
+_PHRASE_FILLER = frozenset(
+    "just only also this that these those our your try pick get both".split()
+)
+
 _REPEAT = re.compile(r"(?i)\b((?:[\w'’-]+\s+){1,7}[\w'’-]+)\s+\1\b")
 
 
