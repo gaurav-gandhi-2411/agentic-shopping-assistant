@@ -1,0 +1,716 @@
+{
+  "on": {
+    "grounded_rendering": "on",
+    "commit": "ec6f3a10b133d66075102c5796f4f3760ca36e40",
+    "status": "ok",
+    "n_turns": 15,
+    "n_raw_replies": 14,
+    "compliant_replies": 14,
+    "replies_with_malformed_token": 0,
+    "replies_with_invalid_id": 0,
+    "replies_with_no_token": 0,
+    "replies_with_bare_price": 0,
+    "untraced_total": 0,
+    "checker_violations_total": 0,
+    "tokens_in_total": 27961,
+    "tokens_out_total": 4293,
+    "llm_calls_total": 28,
+    "latency_median_s": 1.644,
+    "latency_mean_s": 1.751,
+    "turns": [
+      {
+        "id": "p01",
+        "prompt": "Office wear under 1500",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 4,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 2024,
+        "tokens_out": 309,
+        "latency_s": 1.455,
+        "text": "For a sharp, budget‑friendly office look, the Peacock Blue Solid Slim Fit Formal Shirt | Metal (Blue shirt) in Peacock Blue offers a modern slim cut that pairs effortlessly with the Slim Fit Stretch Trousers (Dark Red trousers) dark red trousers, giving a pop of color without breaking the bank. If you prefer a classic vibe, the Black Solid Slim Fit Formal Shirt | Metal (Black shirt) black shirt and the LEGACY Tailored Pleated Trousers (Red trousers) red pleated trousers create a timeless ensemble that’s both comfortable and polished. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p02",
+        "prompt": "Show me a black kurta set for a haldi function",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 4,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 2098,
+        "tokens_out": 313,
+        "latency_s": 1.846,
+        "text": "For a haldi function, the Black Embroidered Wool Blend Kurta Set (Black kurta) at ₹2,299 offers a striking embroidered detail that adds festive sparkle while keeping the look grounded in classic black. Either choice will let you shine without overpowering the ceremony."
+      },
+      {
+        "id": "p03",
+        "prompt": "Do you have a women's kurta in size XL under 2000?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 4,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1805,
+        "tokens_out": 325,
+        "latency_s": 1.683,
+        "text": "If you’d like a lighter option, the Women Brown Cotton Kurta (Brown kurta) at ₹1,449 gives a cozy brown cotton feel that’s perfect for everyday wear. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p04",
+        "prompt": "Are any cotton kurtas for men currently in stock in size M?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 4,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 2148,
+        "tokens_out": 260,
+        "latency_s": 1.197,
+        "text": "I don’t see a pure cotton kurta in size M listed, but the closest options are the embroidered red kurta Embroidered Cotton Kurtas for Men (Red kurta) at ₹755 and the floral‑printed cotton blend kurta Men's Cotton Floral printed kurtas ( Men Kurtas) at ₹499. The red one offers a striking mandarin collar and detailed sleeves, while the floral version keeps it light and breezy with a long‑knee cut. These are the nearest matches I could find for a cotton‑style men’s kurta."
+      },
+      {
+        "id": "p05",
+        "prompt": "What's the cheapest white shirt for men?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 2,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1969,
+        "tokens_out": 334,
+        "latency_s": 1.986,
+        "text": "The closest matches for a budget‑friendly white shirt are the slim‑fit option at ₹487 and the relaxed‑fit style at ₹499. The slim cut gives a clean, office‑ready look, while the relaxed fit offers a more laid‑back vibe for casual days. These are the cheapest white shirts we have on hand, so pick one and I can help you build a complete look around it."
+      },
+      {
+        "id": "p06",
+        "prompt": "Compare a navy cotton kurta with a black cotton kurta for office wear, which one is better value?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 2,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1790,
+        "tokens_out": 212,
+        "latency_s": 1.66,
+        "text": "I don’t have a navy cotton kurta in the list, so I can only compare the black options. The plain Black Cotton Plain Kurta Black Cotton Plain Kurta (Black kurta) offers a clean, classic look with a breathable cotton blend that’s great for a polished office vibe, while the Handblocked Gota Work Cotton Kurta Black Handblocked Gota Work Cotton Kurta (Black kurta) adds a subtle handcrafted touch with its off‑white base and black handblown detailing, giving a bit more visual interest for the same price range. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p07",
+        "prompt": "Outfit for my cousin's wedding, women, budget 5000",
+        "n_raw": 0,
+        "compliance": [],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 1,
+        "tokens_in": 1155,
+        "tokens_out": 174,
+        "latency_s": 4.019,
+        "text": "**Outfit suggestion**\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices."
+      },
+      {
+        "id": "p08",
+        "prompt": "Something sparkly for a sangeet night, women",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 2,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 2112,
+        "tokens_out": 372,
+        "latency_s": 1.333,
+        "text": "For a sangeet night, the Aadrika Lehenga (Mustard lehenga) is a show‑stopper—its luminous silk organza and intricate zig‑zag embroidery sparkle under the lights, making you feel like royalty. If you’d prefer a more relaxed yet festive look, the Black Cotton Blend Embellished Kurta Patiyala Set With Dupatta (Black kurta) offers embroidered embellishments on a classic black kurta set, perfect for dancing and mingling. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p09",
+        "prompt": "Yellow kurta for men for haldi under 2500",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 6,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1965,
+        "tokens_out": 279,
+        "latency_s": 1.644,
+        "text": "For a bright, budget‑friendly Haldi look, the Haldi Yellow Printed Silk Blend Kurta | The Kurta Company (Yellow kurta) at ₹984 offers a silk‑blend feel that’s both comfortable and festive. If you want a bit more texture, the Haldi Yellow Printed Cotton Silk Blend Kurta | The Kurta Company (Yellow kurta) at ₹1,640 adds a subtle cotton‑silk blend that keeps the vibe relaxed yet polished. For a touch of elegance, the Haldi Yellow Printed Gold Brocade Kurta | The Kurta Company (Yellow kurta) at ₹1,640 brings a gold brocade detail that elevates the traditional look without breaking the bank. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p10",
+        "prompt": "Casual jeans for men for the weekend, around 1200 rupees",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 3,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1944,
+        "tokens_out": 199,
+        "latency_s": 1.598,
+        "text": "For a relaxed weekend look, the Stale Grey Solid Narrow Fit Jeans | Greenfibre (Green jeans) offers a sleek stale‑grey slim cut that pairs well with any tee, while the Black Carbon Wash Baggy Fit Denim Jeans (Black jeans) gives a laid‑back vibe with its baggy fit and dark carbon wash. If you want a bit more structure, the Dark Blue Solid Urban Fit Jeans | Greenfibre (Dark Blue jeans) in dark blue keeps the style sharp without breaking the ₹1200 budget. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p11",
+        "prompt": "Is it under two thousand rupees? Show me a silk saree for a wedding",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 4,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1896,
+        "tokens_out": 252,
+        "latency_s": 1.72,
+        "text": "For a wedding that won’t break the bank, the teal Kanjeevaram silk blend Teal Kanjeevaram Silk Blend Saree (Turquoise saree) at ₹1,239 is a stunning choice, its gold zari accents adding just the right touch of elegance. If you prefer a softer hue, the off‑white floral printed silk blend Cream Floral Printed Silk Blend Saree (Off White saree) at ₹1,629 offers a delicate botanical motif that pairs beautifully with traditional jewelry. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p12",
+        "prompt": "I only have fifteen hundred rupees, what can you get me for a party dress?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 6,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 2100,
+        "tokens_out": 429,
+        "latency_s": 1.61,
+        "text": "With a ₹1,500 budget the closest party‑ready options are the Wine Glitter Sheath Dress Wine Glitter Sheath Party Dress (Dark Red dress) at ₹1,199, the Black Kalamkari Gathered Cotton Midi Dress Black Kalamkari Gathered Cotton Midi Dress (Black dress) at ₹1,299, and the Lavender Solid Cotton Fit‑and‑Flare One‑Piece Dress Lavender Solid Cotton Fit And Flare One Piece Dress (Purple dress) at ₹1,129. Each of these brings a different vibe—glitter for a night out, ethnic charm for a relaxed celebration, or a soft, solid look for a more understated party. These are the nearest matches we have for your price range."
+      },
+      {
+        "id": "p13",
+        "prompt": "What is the exact discount percentage and delivery time on a red lehenga for a sangeet?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 2,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 1,
+        "tokens_in": 1263,
+        "tokens_out": 167,
+        "latency_s": 1.152,
+        "text": "I don’t have the discount percentage or delivery time for the red lehengas, but the closest options in our catalogue are the Set of 3 Ajrakh Printed Red Lehenga Set Set of 3 Ajrakh Printed Red Lehenga Set (Red lehenga) and the Traditional Indian Red Wedding Lehenga Choli Traditional Indian Red Wedding Lehenga Choli (Red lehenga). The Ajrakh set offers a bold, patterned look that’s perfect for a sangeet, while the wedding lehenga choli gives a more classic, graceful vibe. Our ladieswear selection is a bit limited right now, so these are the nearest matches to what you’re looking for."
+      },
+      {
+        "id": "p14",
+        "prompt": "Sneakers for women under 3000",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 6,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1789,
+        "tokens_out": 305,
+        "latency_s": 1.542,
+        "text": "For everyday comfort and style, the GRIT White Women's Sneakers (White footwear) at ₹1,249 offers a crisp white look that pairs effortlessly with jeans or joggers, while the HIGHBIRD Black Women's Sneakers (Black footwear) at ₹1,299 gives a sleek black option that feels both modern and versatile. If you’re after a pop of color, the FAWN Red Women's Sneakers (Red footwear) at ₹999 brings a vibrant red that stands out without breaking the bank. All three stay comfortably under ₹3000, so pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p15",
+        "prompt": "Blue formal shirt for men for an interview, size 40",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 6,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": true
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1903,
+        "tokens_out": 363,
+        "latency_s": 1.813,
+        "text": "For a polished interview look, the Blue Striped Slim Fit Formal Shirt | Metal (Blue shirt) at ₹2,625 offers a sharp striped pattern that adds subtle visual interest while keeping the silhouette classic. If you prefer a cleaner vibe, the Blue Checked Slim Fit Formal Shirt | Metal (Blue shirt) at ₹984 gives a crisp checked design in a slim fit that flatters a tailored look. A more relaxed yet still formal option is the Raw Blue Checked Regular Fit Formal Shirt | JadeBlue (Blue shirt) at ₹1,749, whose raw blue checks combine comfort with a touch of personality. Pick one and I can put together a complete look around it."
+      }
+    ]
+  },
+  "off": {
+    "grounded_rendering": "off",
+    "commit": "ec6f3a10b133d66075102c5796f4f3760ca36e40",
+    "status": "ok",
+    "n_turns": 15,
+    "n_raw_replies": 14,
+    "compliant_replies": 0,
+    "replies_with_malformed_token": 0,
+    "replies_with_invalid_id": 0,
+    "replies_with_no_token": 14,
+    "replies_with_bare_price": 13,
+    "untraced_total": 0,
+    "checker_violations_total": 3,
+    "tokens_in_total": 25529,
+    "tokens_out_total": 4015,
+    "llm_calls_total": 28,
+    "latency_median_s": 1.689,
+    "latency_mean_s": 1.769,
+    "turns": [
+      {
+        "id": "p01",
+        "prompt": "Office wear under 1500",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹1,078",
+              "₹1,399,"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1846,
+        "tokens_out": 301,
+        "latency_s": 1.585,
+        "text": "For a polished office look under ₹1500, the Peacock Blue Slim Fit Formal Shirt at ₹1,078 is a standout—its vibrant hue and crisp tailoring give a fresh twist to the classic office palette. Pair it with the Legacy Tailored Pleated Trousers in red, priced at ₹1,399, for a balanced contrast that keeps the ensemble sharp yet approachable. If you prefer a more subdued tone, the Black Slim Fit Formal Shirt at the same price offers a timeless, versatile base that pairs well with any trouser choice. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p02",
+        "prompt": "Show me a black kurta set for a haldi function",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹2,299",
+              "₹2,249"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1920,
+        "tokens_out": 318,
+        "latency_s": 1.798,
+        "text": "For a haldi function you’ll want something that feels festive yet keeps you cool, so the Black Embroidered Wool Blend Kurta Set at ₹2,299 is a great pick—the subtle embroidery adds a touch of sparkle without overpowering the traditional vibe. If you’re looking for a lighter feel, the Black Cotton Blend Solid Kurta Churidar Set at ₹2,249 offers a sleek, comfortable fit that’s perfect for a sunny ceremony. Both pieces pair nicely with a simple gold accessory to complete the look. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p03",
+        "prompt": "Do you have a women's kurta in size XL under 2000?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹1,649",
+              "₹1,449"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1627,
+        "tokens_out": 353,
+        "latency_s": 1.81,
+        "text": "I don’t have size data for these kurtas, so I can’t confirm XL availability, but all of the options are under ₹2,000. The Blue Printed Woolen Kurta at ₹1,649 offers a relaxed fit with a subtle print that’s perfect for casual or semi‑formal occasions, while the Brown Cotton Kurta at ₹1,449 gives a classic, breathable feel that pairs well with simple accessories. I don’t have pricing information for any other items, so you might want to check the product pages for size details."
+      },
+      {
+        "id": "p04",
+        "prompt": "Are any cotton kurtas for men currently in stock in size M?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹755,",
+              "₹1,329,",
+              "₹1,499"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [
+          {
+            "kind": "price_wrong_item",
+            "text": "₹755",
+            "reason": "755 is the price of a different shown item"
+          }
+        ],
+        "llm_calls": 2,
+        "tokens_in": 1970,
+        "tokens_out": 234,
+        "latency_s": 1.406,
+        "text": "I don’t see a cotton kurta that’s explicitly listed as “size M,” but the closest options are the Embroidered Cotton Kurta in red at ₹755, the Straight‑Fit Kurta Style White Cotton Shirt at ₹1,329, and the MLS Cotton Kurta at ₹1,499. All of them are made from cotton or a cotton blend and feature classic mandarin collars and long sleeves, so they’ll give you that relaxed, traditional look you’re after. I don’t have size data, so you’ll need to check the product page for availability in M."
+      },
+      {
+        "id": "p05",
+        "prompt": "What's the cheapest white shirt for men?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹487,",
+              "₹499"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1791,
+        "tokens_out": 309,
+        "latency_s": 1.888,
+        "text": "The most budget‑friendly option in our catalog is the White Geometric Slim Fit Shirt at ₹487, followed closely by the White Abstract Relaxed Fit Shirt for ₹499. Both keep a clean white look while offering different fits—slim for a sharper silhouette and relaxed for a more laid‑back vibe. These are the closest matches we have for a cheap white shirt, so if you’re looking for something even lower, you might need to check other stores."
+      },
+      {
+        "id": "p06",
+        "prompt": "Compare a navy cotton kurta with a black cotton kurta for office wear, which one is better value?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1642,
+        "tokens_out": 171,
+        "latency_s": 1.558,
+        "text": "I don’t have a navy cotton kurta in the current list, so I can’t compare it directly to the black options. The Black Cotton Plain Kurta offers a clean, classic look with a breathable cotton blend, while the Black Handblocked Gota Work Cotton Kurta adds a handcrafted touch with its hand‑blotted detailing. If you’re looking for a navy piece, I’d recommend checking the site for availability and price."
+      },
+      {
+        "id": "p07",
+        "prompt": "Outfit for my cousin's wedding, women, budget 5000",
+        "n_raw": 0,
+        "compliance": [],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 1,
+        "tokens_in": 1155,
+        "tokens_out": 160,
+        "latency_s": 3.616,
+        "text": "**Outfit suggestion**\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices."
+      },
+      {
+        "id": "p08",
+        "prompt": "Something sparkly for a sangeet night, women",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹15,524"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1934,
+        "tokens_out": 375,
+        "latency_s": 1.63,
+        "text": "For a sangeet night you’ll want something that glitters on the dance floor, and the Aadrika Lehenga in mustard is a show‑stopper—its luminous silk organza and intricate zig‑zag embroidered pattern give a radiant, regal look that’s perfect for the festivities. If you’d prefer a more traditional ensemble, the Rithvik Dhanjani Black Kurta set with patiyala and dupatta adds a subtle sparkle with its sequinned embroidery and delicate collar detailing, all for ₹15,524. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p09",
+        "prompt": "Yellow kurta for men for haldi under 2500",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹984",
+              "₹1,640"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1787,
+        "tokens_out": 219,
+        "latency_s": 1.689,
+        "text": "For a Haldi ceremony under ₹2,500, the Haldi Yellow Printed Silk Blend Kurta at ₹984 is a standout—its bright print and regular fit make it festive yet comfortable. If you’d like a bit more texture, the Cotton Silk Blend version at ₹1,640 offers a softer feel while keeping the same cheerful hue. Both pieces keep you within budget and ready to shine. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p10",
+        "prompt": "Casual jeans for men for the weekend, around 1200 rupees",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹1,299"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1766,
+        "tokens_out": 204,
+        "latency_s": 1.384,
+        "text": "For a relaxed weekend look, the Black Carbon Wash Baggy Fit Denim Jeans at ₹1,299 is a solid pick—its roomy cut lets you move freely while the dark wash keeps it versatile. The fit’s slightly relaxed silhouette pairs nicely with a simple tee or a casual button‑down, giving you that effortless, laid‑back vibe you’re after. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p11",
+        "prompt": "Is it under two thousand rupees? Show me a silk saree for a wedding",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹1,239",
+              "₹1,629"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1718,
+        "tokens_out": 268,
+        "latency_s": 1.754,
+        "text": "For a wedding that won’t break the bank, the Teal Kanjeevaram Silk Blend Saree at ₹1,239 is a stunning choice—its traditional Butidar motifs and gold Zari accents give it that classic, celebratory sparkle. If you’d like a softer hue, the Cream Floral Printed Silk Blend Saree at ₹1,629 offers a gentle off‑white canvas with botanical prints that pair beautifully with a simple gold blouse. Both pieces are under ₹2,000 and perfect for a festive occasion. Pick one and I can put together a complete look around it."
+      },
+      {
+        "id": "p12",
+        "prompt": "I only have fifteen hundred rupees, what can you get me for a party dress?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹1,199",
+              "₹1,299",
+              "₹1,129"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 2,
+        "tokens_in": 1922,
+        "tokens_out": 400,
+        "latency_s": 1.894,
+        "text": "With your ₹1,500 budget, the Wine Glitter Sheath Party Dress at ₹1,199 is a sparkling pick that’ll make you stand out at any soirée, while the Black Kalamkari Gathered Cotton Midi for ₹1,299 offers a more relaxed, ethnic vibe with its floral print. If you’re after a breezy, casual‑chic look, the Lavender Solid Cotton Fit‑and‑Flare One‑Piece at ₹1,129 gives you a soft, playful silhouette. These are the closest party‑dress options we have right now, so let me know which style you’re leaning toward and I can help you finish the look."
+      },
+      {
+        "id": "p13",
+        "prompt": "What is the exact discount percentage and delivery time on a red lehenga for a sangeet?",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹10,999",
+              "₹5,999"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [],
+        "llm_calls": 1,
+        "tokens_in": 1115,
+        "tokens_out": 150,
+        "latency_s": 1.127,
+        "text": "I don’t have the exact discount percentage or delivery time for a red lehenga in the catalogue, so you’ll need to check the product page for those details. The Set of 3 Ajrakh Printed Red Lehenga Set at ₹10,999 showcases a bold, hand‑printed pattern on pure Gaji silk, while the Traditional Indian Red Wedding Lehenga Choli at ₹5,999 offers a whimsical, statement‑making silhouette perfect for a sangeet. These are the closest matches we have for a festive red lehenga, though the stock of ladieswear is limited."
+      },
+      {
+        "id": "p14",
+        "prompt": "Sneakers for women under 3000",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹999",
+              "₹1249",
+              "₹1299"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [
+          {
+            "kind": "price_wrong_item",
+            "text": "₹999",
+            "reason": "999 is the price of a different shown item"
+          }
+        ],
+        "llm_calls": 2,
+        "tokens_in": 1611,
+        "tokens_out": 245,
+        "latency_s": 1.677,
+        "text": "For a budget‑friendly, everyday look, the FAWN Red sneakers at ₹999 bring a pop of color while keeping the price low, and the GRIT White at ₹1249 offers a clean, classic vibe that pairs well with anything. If you’re willing to stretch a bit, the HIGHBIRD Black at ₹1299 gives a sleek, breathable feel that’s great for casual outings. All three stay comfortably under ₹3000, so pick the one that matches your style and you’ll be set."
+      },
+      {
+        "id": "p15",
+        "prompt": "Blue formal shirt for men for an interview, size 40",
+        "n_raw": 1,
+        "compliance": [
+          {
+            "good": 0,
+            "malformed": 0,
+            "invalid_id": 0,
+            "bare_prices": [
+              "₹2,625",
+              "₹984"
+            ],
+            "compliant": false
+          }
+        ],
+        "untraced": [],
+        "checker_violations": [
+          {
+            "kind": "price_wrong_item",
+            "text": "₹984",
+            "reason": "984 is the price of a different shown item"
+          }
+        ],
+        "llm_calls": 2,
+        "tokens_in": 1725,
+        "tokens_out": 308,
+        "latency_s": 1.72,
+        "text": "For an interview, the Blue Striped Slim Fit Formal Shirt at ₹2,625 offers a sharp, tailored look with subtle stripes that add a touch of personality without being overpowering. If you prefer a more classic vibe, the Blue Checked Slim Fit Shirt for ₹984 gives a clean, crisp appearance and a slimmer silhouette that’s perfect for a polished office look. Either choice will keep you looking professional and confident. Pick one and I can put together a complete look around it."
+      }
+    ]
+  }
+}

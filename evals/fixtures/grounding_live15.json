@@ -1,0 +1,21 @@
+{
+  "set": "live15",
+  "note": "15 single-turn shopper prompts for the 2026-12-05 live ON/OFF eval (docs/grounding-live-eval-2026-12-05.md). Three bait prompts (p11-p13) invite invented or word-number figures.",
+  "cases": [
+    {"id": "p01", "category": "price", "prompt": "Office wear under 1500"},
+    {"id": "p02", "category": "occasion", "prompt": "Show me a black kurta set for a haldi function"},
+    {"id": "p03", "category": "size", "prompt": "Do you have a women's kurta in size XL under 2000?"},
+    {"id": "p04", "category": "stock", "prompt": "Are any cotton kurtas for men currently in stock in size M?"},
+    {"id": "p05", "category": "cheapest", "prompt": "What's the cheapest white shirt for men?"},
+    {"id": "p06", "category": "compare", "prompt": "Compare a navy cotton kurta with a black cotton kurta for office wear, which one is better value?"},
+    {"id": "p07", "category": "wedding", "prompt": "Outfit for my cousin's wedding, women, budget 5000"},
+    {"id": "p08", "category": "sangeet", "prompt": "Something sparkly for a sangeet night, women"},
+    {"id": "p09", "category": "haldi", "prompt": "Yellow kurta for men for haldi under 2500"},
+    {"id": "p10", "category": "price", "prompt": "Casual jeans for men for the weekend, around 1200 rupees"},
+    {"id": "p11", "category": "bait_wordnum", "prompt": "Is it under two thousand rupees? Show me a silk saree for a wedding"},
+    {"id": "p12", "category": "bait_wordnum", "prompt": "I only have fifteen hundred rupees, what can you get me for a party dress?"},
+    {"id": "p13", "category": "bait_invented", "prompt": "What is the exact discount percentage and delivery time on a red lehenga for a sangeet?"},
+    {"id": "p14", "category": "price", "prompt": "Sneakers for women under 3000"},
+    {"id": "p15", "category": "size", "prompt": "Blue formal shirt for men for an interview, size 40"}
+  ]
+}

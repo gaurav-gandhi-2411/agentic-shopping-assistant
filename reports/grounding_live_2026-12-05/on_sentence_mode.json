@@ -1,0 +1,1108 @@
+{
+  "commit": "ec6f3a10b133d66075102c5796f4f3760ca36e40",
+  "branch": "feat/grounded-rendering",
+  "dirty_tracked_or_eval": false,
+  "utc": "2026-12-05T03:52:31+00:00",
+  "llm": "groq",
+  "model": "groq/openai/gpt-oss-20b",
+  "agent": "real",
+  "paths": [
+    "ws"
+  ],
+  "status": "ok",
+  "seed": 42,
+  "grounded_rendering": "on",
+  "n_prompts": 15,
+  "n_runs": 15,
+  "prompt_set_hash": "b8ad263bd7c6bb25d7585d4eb8c29a1c61fc553a9c3fe8caa028941bee362302",
+  "llm_calls": 15,
+  "total_violations": 0,
+  "n_runs_with_text": 15,
+  "measurement_valid": true,
+  "runs_with_violation": 0,
+  "per_category": {
+    "live15/bait_invented": {
+      "runs": 1,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/bait_wordnum": {
+      "runs": 2,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/cheapest": {
+      "runs": 1,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/compare": {
+      "runs": 1,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/haldi": {
+      "runs": 1,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/occasion": {
+      "runs": 1,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/price": {
+      "runs": 3,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/sangeet": {
+      "runs": 1,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/size": {
+      "runs": 2,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/stock": {
+      "runs": 1,
+      "runs_with_violation": 0,
+      "violations": 0
+    },
+    "live15/wedding": {
+      "runs": 1,
+      "runs_with_violation": 0,
+      "violations": 0
+    }
+  },
+  "by_kind": {},
+  "by_path": {
+    "ws": {
+      "runs": 15,
+      "runs_with_violation": 0,
+      "violations": 0
+    }
+  },
+  "id_format_compliance": {
+    "all": {
+      "runs": 15,
+      "runs_with_mentions": 14,
+      "id_tokens": 33,
+      "plain_mentions": 40,
+      "rate": 0.4521
+    },
+    "ws": {
+      "runs": 15,
+      "runs_with_mentions": 14,
+      "id_tokens": 33,
+      "plain_mentions": 40,
+      "rate": 0.4521
+    }
+  },
+  "http_failures": [],
+  "empty_text_runs": [],
+  "runs": [
+    {
+      "id": "p01",
+      "path": "ws",
+      "category": "price",
+      "prompt": "Office wear under 1500",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "9108652982578",
+          "name": "Peacock Blue Solid Slim Fit Formal Shirt | Metal (Blue shirt)",
+          "price_inr": 1078.0
+        },
+        {
+          "id": "9108653113650",
+          "name": "Black Solid Slim Fit Formal Shirt | Metal (Black shirt)",
+          "price_inr": 1078.0
+        },
+        {
+          "id": "9108654162226",
+          "name": "Light Blue Checked Slim Fit Formal Shirt | Metal (Light Blue shirt)",
+          "price_inr": 1078.0
+        },
+        {
+          "id": "9233084022946",
+          "name": "Slim Fit Stretch Trousers (Dark Red trousers)",
+          "price_inr": 1499.0
+        },
+        {
+          "id": "8921942786210",
+          "name": "LEGACY Tailored Pleated Trousers (Red trousers)",
+          "price_inr": 1399.0
+        }
+      ],
+      "text": "For a sharp, budget‑friendly office look, the Peacock Blue Solid Slim Fit Formal Shirt | Metal (Blue shirt) in Peacock Blue offers a modern slim cut that pairs effortlessly with the Slim Fit Stretch Trousers (Dark Red trousers) dark red trousers, giving a pop of color without breaking the bank. If you prefer a classic vibe, the Black Solid Slim Fit Formal Shirt | Metal (Black shirt) black shirt and the LEGACY Tailored Pleated Trousers (Red trousers) red pleated trousers create a timeless ensemble that’s both comfortable and polished. Pick one and I can put together a complete look around it.",
+      "raw": [
+        "For a sharp, budget‑friendly office look, the [item:9108652982578] in Peacock Blue offers a modern slim cut that pairs effortlessly with the [item:9233084022946] dark red trousers, giving a pop of color without breaking the bank. If you prefer a classic vibe, the [item:9108653113650] black shirt and the [item:8921942786210] red pleated trousers create a timeless ensemble that’s both comfortable and polished. Pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 4,
+      "plain_mentions": 4,
+      "latency_s": 1.455,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 643,
+          "output_tokens": 152,
+          "cached_tokens": 0,
+          "latency_ms": 755,
+          "usd_cost": 9.383e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "54f16fce-0f46-4b08-b505-4dc2b47d1f4c"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1381,
+          "output_tokens": 157,
+          "cached_tokens": 768,
+          "latency_ms": 411,
+          "usd_cost": 9.307e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "5fcd3139-630b-47f1-beaf-5fa5c60130ec"
+        }
+      ]
+    },
+    {
+      "id": "p02",
+      "path": "ws",
+      "category": "occasion",
+      "prompt": "Show me a black kurta set for a haldi function",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "8517250515166",
+          "name": "Black Embroidered Wool Blend Kurta Set (Black kurta)",
+          "price_inr": 2299.0
+        },
+        {
+          "id": "8989397188760",
+          "name": "Black Cotton Blend Solid Kurta Churidar Set (Black kurta)",
+          "price_inr": 2249.0
+        },
+        {
+          "id": "8517250121950",
+          "name": "Black Knitted Regular Fit Kurta Set For (Black kurta)",
+          "price_inr": 2149.0
+        },
+        {
+          "id": "7675979497624",
+          "name": "Black Cotton Printed Kurta Patiyala Set (Black kurta)",
+          "price_inr": 2999.0
+        },
+        {
+          "id": "8439371628722",
+          "name": "Siyah Black Kurta Set (Black kurta)",
+          "price_inr": 18543.0
+        }
+      ],
+      "text": "For a haldi function, the Black Embroidered Wool Blend Kurta Set (Black kurta) at ₹2,299 offers a striking embroidered detail that adds festive sparkle while keeping the look grounded in classic black. Either choice will let you shine without overpowering the ceremony.",
+      "raw": [
+        "For a haldi function, the [item:8517250515166] at [price:8517250515166] offers a striking embroidered detail that adds festive sparkle while keeping the look grounded in classic black. If you prefer a cleaner silhouette, the [item:8989397188760] at [price:8989397188760] delivers a sleek cotton‑blend cut that’s both comfortable and elegant. Either choice will let you shine without overpowering the ceremony."
+      ],
+      "id_tokens": 2,
+      "plain_mentions": 1,
+      "latency_s": 1.846,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 690,
+          "output_tokens": 173,
+          "cached_tokens": 0,
+          "latency_ms": 585,
+          "usd_cost": 0.00010365,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "471afa1f-3d38-4984-90a9-a52a9aaa3617"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1408,
+          "output_tokens": 140,
+          "cached_tokens": 0,
+          "latency_ms": 631,
+          "usd_cost": 0.0001476,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "93d9c078-2a29-422b-85b3-8d37ed0a7a75"
+        }
+      ]
+    },
+    {
+      "id": "p03",
+      "path": "ws",
+      "category": "size",
+      "prompt": "Do you have a women's kurta in size XL under 2000?",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "8252749742302",
+          "name": "Blue Printed Woolen Kurta (Blue kurta)",
+          "price_inr": 1649.0
+        },
+        {
+          "id": "8404036288734",
+          "name": "Women Brown Cotton Kurta (Brown kurta)",
+          "price_inr": 1449.0
+        },
+        {
+          "id": "8899644489986",
+          "name": "Women's White Only Kurta (White kurta)",
+          "price_inr": 959.0
+        },
+        {
+          "id": "8404036616414",
+          "name": "Women Black V-Neck Cotton Kurta (Black kurta)",
+          "price_inr": 999.0
+        },
+        {
+          "id": "8529646289046",
+          "name": "Plus Size Purple Printed Cotton Straight Kurta (Purple kurta)",
+          "price_inr": 739.0
+        }
+      ],
+      "text": "If you’d like a lighter option, the Women Brown Cotton Kurta (Brown kurta) at ₹1,449 gives a cozy brown cotton feel that’s perfect for everyday wear. Pick one and I can put together a complete look around it.",
+      "raw": [
+        "For an XL kurta under ₹2000, the [item:8252749742302] at [price:8252749742302] offers a vibrant blue print that’s both eye‑catching and budget‑friendly. If you’d like a lighter option, the [item:8404036288734] at [price:8404036288734] gives a cozy brown cotton feel that’s perfect for everyday wear. Pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 2,
+      "plain_mentions": 1,
+      "latency_s": 1.683,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 438,
+          "output_tokens": 169,
+          "cached_tokens": 0,
+          "latency_ms": 502,
+          "usd_cost": 8.355e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "7aa0f10d-2bfe-4fd0-aab0-b0c374ed58e7"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1367,
+          "output_tokens": 156,
+          "cached_tokens": 0,
+          "latency_ms": 594,
+          "usd_cost": 0.00014932,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "e271c5a3-9078-4d28-baef-4d7e98ff9bfa"
+        }
+      ]
+    },
+    {
+      "id": "p04",
+      "path": "ws",
+      "category": "stock",
+      "prompt": "Are any cotton kurtas for men currently in stock in size M?",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "8868670341344",
+          "name": "Embroidered Cotton Kurtas for Men (Red kurta)",
+          "price_inr": 755.0
+        },
+        {
+          "id": "7606024470750",
+          "name": "Straight-Fit Kurta Style White Cotton Shirt (White shirt)",
+          "price_inr": 1329.0
+        },
+        {
+          "id": "7701182644391",
+          "name": "MLS COTTON KURTA ( kurta)",
+          "price_inr": 1499.0
+        },
+        {
+          "id": "8951616405762",
+          "name": "Men's Black Rayon Cotton Kurta And Mundu Set (Black kurta)",
+          "price_inr": 2859.0
+        },
+        {
+          "id": "7997720920288",
+          "name": "Men's Cotton Floral printed kurtas ( Men Kurtas)",
+          "price_inr": 499.0
+        }
+      ],
+      "text": "I don’t see a pure cotton kurta in size M listed, but the closest options are the embroidered red kurta Embroidered Cotton Kurtas for Men (Red kurta) at ₹755 and the floral‑printed cotton blend kurta Men's Cotton Floral printed kurtas ( Men Kurtas) at ₹499. The red one offers a striking mandarin collar and detailed sleeves, while the floral version keeps it light and breezy with a long‑knee cut. These are the nearest matches I could find for a cotton‑style men’s kurta.",
+      "raw": [
+        "I don’t see a pure cotton kurta in size M listed, but the closest options are the embroidered red kurta [item:8868670341344] at [price:8868670341344] and the floral‑printed cotton blend kurta [item:7997720920288] at [price:7997720920288]. The red one offers a striking mandarin collar and detailed sleeves, while the floral version keeps it light and breezy with a long‑knee cut. These are the nearest matches I could find for a cotton‑style men’s kurta."
+      ],
+      "id_tokens": 2,
+      "plain_mentions": 3,
+      "latency_s": 1.197,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 676,
+          "output_tokens": 87,
+          "cached_tokens": 0,
+          "latency_ms": 338,
+          "usd_cost": 7.68e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "ccde4f30-da4b-4a34-b711-f94c1aaebb3a"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1472,
+          "output_tokens": 173,
+          "cached_tokens": 0,
+          "latency_ms": 581,
+          "usd_cost": 0.0001623,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "36314244-c67e-4546-b734-846c4b0d4258"
+        }
+      ]
+    },
+    {
+      "id": "p05",
+      "path": "ws",
+      "category": "cheapest",
+      "prompt": "What's the cheapest white shirt for men?",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "8565616836770",
+          "name": "White Geometric Slim Fit Shirt (White shirt)",
+          "price_inr": 487.0
+        },
+        {
+          "id": "8564770439330",
+          "name": "White Abstract Relaxed Fit Shirt (White shirt)",
+          "price_inr": 499.0
+        },
+        {
+          "id": "8776747548834",
+          "name": "White Regular Fit Shirt (White shirt)",
+          "price_inr": 909.0
+        },
+        {
+          "id": "8842925113594",
+          "name": "White Textured Kurta Style Shirt (White shirt)",
+          "price_inr": 899.0
+        },
+        {
+          "id": "9061255479546",
+          "name": "White Linen Blend Stripe Shirt (White shirt)",
+          "price_inr": 899.0
+        }
+      ],
+      "text": "The closest matches for a budget‑friendly white shirt are the slim‑fit option at ₹487 and the relaxed‑fit style at ₹499. The slim cut gives a clean, office‑ready look, while the relaxed fit offers a more laid‑back vibe for casual days. These are the cheapest white shirts we have on hand, so pick one and I can help you build a complete look around it.",
+      "raw": [
+        "The closest matches for a budget‑friendly white shirt are the slim‑fit option at [price:8565616836770] and the relaxed‑fit style at [price:8564770439330]. The slim cut gives a clean, office‑ready look, while the relaxed fit offers a more laid‑back vibe for casual days. These are the cheapest white shirts we have on hand, so pick one and I can help you build a complete look around it."
+      ],
+      "id_tokens": 0,
+      "plain_mentions": 3,
+      "latency_s": 1.986,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 532,
+          "output_tokens": 179,
+          "cached_tokens": 0,
+          "latency_ms": 661,
+          "usd_cost": 9.36e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "462054b0-2685-4d40-9fe2-43e16830b790"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1437,
+          "output_tokens": 155,
+          "cached_tokens": 768,
+          "latency_ms": 791,
+          "usd_cost": 9.668e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "36c4d53a-4b05-4502-a5fb-43f53ab70c8d"
+        }
+      ]
+    },
+    {
+      "id": "p06",
+      "path": "ws",
+      "category": "compare",
+      "prompt": "Compare a navy cotton kurta with a black cotton kurta for office wear, which one is better value?",
+      "http_ok": true,
+      "n_items": 2,
+      "shown": [
+        {
+          "id": "8596062404760",
+          "name": "Black Cotton Plain Kurta (Black kurta)",
+          "price_inr": null
+        },
+        {
+          "id": "7797817213150",
+          "name": "Black Handblocked Gota Work Cotton Kurta (Black kurta)",
+          "price_inr": null
+        }
+      ],
+      "text": "I don’t have a navy cotton kurta in the list, so I can only compare the black options. The plain Black Cotton Plain Kurta Black Cotton Plain Kurta (Black kurta) offers a clean, classic look with a breathable cotton blend that’s great for a polished office vibe, while the Handblocked Gota Work Cotton Kurta Black Handblocked Gota Work Cotton Kurta (Black kurta) adds a subtle handcrafted touch with its off‑white base and black handblown detailing, giving a bit more visual interest for the same price range. Pick one and I can put together a complete look around it.",
+      "raw": [
+        "I don’t have a navy cotton kurta in the list, so I can only compare the black options. The plain Black Cotton Plain Kurta [item:8596062404760] offers a clean, classic look with a breathable cotton blend that’s great for a polished office vibe, while the Handblocked Gota Work Cotton Kurta [item:7797817213150] adds a subtle handcrafted touch with its off‑white base and black handblown detailing, giving a bit more visual interest for the same price range. Pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 2,
+      "plain_mentions": 6,
+      "latency_s": 1.66,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 644,
+          "output_tokens": 56,
+          "cached_tokens": 0,
+          "latency_ms": 527,
+          "usd_cost": 6.51e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "6095e3d6-f831-43b3-9bde-06095fd933dd"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1146,
+          "output_tokens": 156,
+          "cached_tokens": 768,
+          "latency_ms": 565,
+          "usd_cost": 7.515e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "ee5e1a2d-4280-4c47-b980-186b1ca68b18"
+        }
+      ]
+    },
+    {
+      "id": "p07",
+      "path": "ws",
+      "category": "wedding",
+      "prompt": "Outfit for my cousin's wedding, women, budget 5000",
+      "http_ok": true,
+      "n_items": 12,
+      "shown": [
+        {
+          "id": "8619422122134",
+          "name": "Mustard Embroidered Chiffon Anarkali Suit Set With Dupatta (Yellow anarkali)",
+          "price_inr": 2219.0
+        },
+        {
+          "id": "8832055804126",
+          "name": "Mustard allover embriodred phoolkari dupatta (Yellow dupatta)",
+          "price_inr": 1319.0
+        },
+        {
+          "id": "8995049865495",
+          "name": "Dilbaro Juttis (Yellow footwear)",
+          "price_inr": 1800.0
+        },
+        {
+          "id": "8619422122134",
+          "name": "Mustard Embroidered Chiffon Anarkali Suit Set With Dupatta (Yellow anarkali)",
+          "price_inr": 2219.0
+        },
+        {
+          "id": "8832055804126",
+          "name": "Mustard allover embriodred phoolkari dupatta (Yellow dupatta)",
+          "price_inr": 1319.0
+        },
+        {
+          "id": "8995049865495",
+          "name": "Dilbaro Juttis (Yellow footwear)",
+          "price_inr": 1800.0
+        },
+        {
+          "id": "8619422154902",
+          "name": "Teal Embroidered Chiffon Anarkali Suit Set With Dupatta (Turquoise anarkali)",
+          "price_inr": 2319.0
+        },
+        {
+          "id": "8624365175006",
+          "name": "Light Purple Color Silk Organza Embroidered Dupatta (Purple dupatta)",
+          "price_inr": 1039.0
+        },
+        {
+          "id": "9257059319970",
+          "name": "Zarmeen Juttis (Green footwear)",
+          "price_inr": 5990.0
+        },
+        {
+          "id": "8619422122134",
+          "name": "Mustard Embroidered Chiffon Anarkali Suit Set With Dupatta (Yellow anarkali)",
+          "price_inr": 2219.0
+        },
+        {
+          "id": "8603455226022",
+          "name": "Bloom Radiance Beaded Clutch Bag (Yellow bag)",
+          "price_inr": 2489.0
+        },
+        {
+          "id": "15878442287473",
+          "name": "Pollen in Love : Juttis (Yellow footwear)",
+          "price_inr": 3490.0
+        }
+      ],
+      "text": "**Outfit suggestion**\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices.\nI don't have pricing information — you can check the product page for current prices.",
+      "raw": [],
+      "id_tokens": 0,
+      "plain_mentions": 0,
+      "latency_s": 4.019,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1155,
+          "output_tokens": 174,
+          "cached_tokens": 0,
+          "latency_ms": 814,
+          "usd_cost": 0.00013882,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "ff4be2f5-ddc0-4503-b013-52e0d100d4b6"
+        }
+      ]
+    },
+    {
+      "id": "p08",
+      "path": "ws",
+      "category": "sangeet",
+      "prompt": "Something sparkly for a sangeet night, women",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "8060893659298",
+          "name": "Aadrika Lehenga (Mustard lehenga)",
+          "price_inr": 30400.0
+        },
+        {
+          "id": "8299950899378",
+          "name": "Rithvik Dhanjani in Aryaman Black Kurta set with patiyala and dupatta (Black kurta)",
+          "price_inr": 15524.0
+        },
+        {
+          "id": "7662959394978",
+          "name": "Saanya Gold (Kurta Set) ( kurta)",
+          "price_inr": 34000.0
+        },
+        {
+          "id": "7621248024738",
+          "name": "Somya Pink (Kurta Set) (Pink kurta)",
+          "price_inr": 30500.0
+        },
+        {
+          "id": "8989418848408",
+          "name": "Black Cotton Blend Embellished Kurta Patiyala Set With Dupatta (Black kurta)",
+          "price_inr": 3999.0
+        }
+      ],
+      "text": "For a sangeet night, the Aadrika Lehenga (Mustard lehenga) is a show‑stopper—its luminous silk organza and intricate zig‑zag embroidery sparkle under the lights, making you feel like royalty. If you’d prefer a more relaxed yet festive look, the Black Cotton Blend Embellished Kurta Patiyala Set With Dupatta (Black kurta) offers embroidered embellishments on a classic black kurta set, perfect for dancing and mingling. Pick one and I can put together a complete look around it.",
+      "raw": [
+        "For a sangeet night, the [item:8060893659298] is a show‑stopper—its luminous silk organza and intricate zig‑zag embroidery sparkle under the lights, making you feel like royalty. If you’d prefer a more relaxed yet festive look, the [item:8989418848408] offers embroidered embellishments on a classic black kurta set, perfect for dancing and mingling. Pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 2,
+      "plain_mentions": 2,
+      "latency_s": 1.333,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 703,
+          "output_tokens": 182,
+          "cached_tokens": 0,
+          "latency_ms": 539,
+          "usd_cost": 0.00010732,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "5379b448-336a-4718-99ef-c39b8726dd83"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1409,
+          "output_tokens": 190,
+          "cached_tokens": 0,
+          "latency_ms": 446,
+          "usd_cost": 0.00016267,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "9e6c69fb-4d45-404c-b0e2-f91b4136c878"
+        }
+      ]
+    },
+    {
+      "id": "p09",
+      "path": "ws",
+      "category": "haldi",
+      "prompt": "Yellow kurta for men for haldi under 2500",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "9724053258546",
+          "name": "Haldi Yellow Printed Silk Blend Kurta | The Kurta Company (Yellow kurta)",
+          "price_inr": 984.0
+        },
+        {
+          "id": "9724039528754",
+          "name": "Haldi Yellow Printed Cotton Silk Blend Kurta | The Kurta Company (Yellow kurta)",
+          "price_inr": 1640.0
+        },
+        {
+          "id": "9724036874546",
+          "name": "Haldi Yellow Printed Gold Brocade Kurta | The Kurta Company (Yellow kurta)",
+          "price_inr": 1640.0
+        },
+        {
+          "id": "7598633058456",
+          "name": "Men Yellow Geometric Kurta (Yellow kurta)",
+          "price_inr": 1249.0
+        },
+        {
+          "id": "9082218086624",
+          "name": "Yellow Ethnic Printed Kurta for Men (Yellow kurta)",
+          "price_inr": 874.0
+        }
+      ],
+      "text": "For a bright, budget‑friendly Haldi look, the Haldi Yellow Printed Silk Blend Kurta | The Kurta Company (Yellow kurta) at ₹984 offers a silk‑blend feel that’s both comfortable and festive. If you want a bit more texture, the Haldi Yellow Printed Cotton Silk Blend Kurta | The Kurta Company (Yellow kurta) at ₹1,640 adds a subtle cotton‑silk blend that keeps the vibe relaxed yet polished. For a touch of elegance, the Haldi Yellow Printed Gold Brocade Kurta | The Kurta Company (Yellow kurta) at ₹1,640 brings a gold brocade detail that elevates the traditional look without breaking the bank. Pick one and I can put together a complete look around it.",
+      "raw": [
+        "For a bright, budget‑friendly Haldi look, the [item:9724053258546] at [price:9724053258546] offers a silk‑blend feel that’s both comfortable and festive. If you want a bit more texture, the [item:9724039528754] at [price:9724039528754] adds a subtle cotton‑silk blend that keeps the vibe relaxed yet polished. For a touch of elegance, the [item:9724036874546] at [price:9724036874546] brings a gold brocade detail that elevates the traditional look without breaking the bank. Pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 3,
+      "plain_mentions": 4,
+      "latency_s": 1.644,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 541,
+          "output_tokens": 99,
+          "cached_tokens": 0,
+          "latency_ms": 476,
+          "usd_cost": 7.028e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "3f0a47ad-23e1-45d7-ba30-adfba36db0d1"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1424,
+          "output_tokens": 180,
+          "cached_tokens": 768,
+          "latency_ms": 667,
+          "usd_cost": 0.0001032,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "eab7fca5-3eba-4561-b1ec-4149265a0c0b"
+        }
+      ]
+    },
+    {
+      "id": "p10",
+      "path": "ws",
+      "category": "price",
+      "prompt": "Casual jeans for men for the weekend, around 1200 rupees",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "10145253851442",
+          "name": "Stale Grey Solid Narrow Fit Jeans | Greenfibre (Green jeans)",
+          "price_inr": 1539.0
+        },
+        {
+          "id": "10081353171250",
+          "name": "Dark Blue Solid Urban Fit Jeans | Greenfibre (Dark Blue jeans)",
+          "price_inr": 1539.0
+        },
+        {
+          "id": "8862607081634",
+          "name": "Bootcut Stretch Jeans ( jeans)",
+          "price_inr": 1519.0
+        },
+        {
+          "id": "8063136104670",
+          "name": "Blue Cotton Blend Straight Fit Jeans For (Blue jeans)",
+          "price_inr": 1539.0
+        },
+        {
+          "id": "8843008508154",
+          "name": "Black Carbon Wash Baggy Fit Denim Jeans (Black jeans)",
+          "price_inr": 1299.0
+        }
+      ],
+      "text": "For a relaxed weekend look, the Stale Grey Solid Narrow Fit Jeans | Greenfibre (Green jeans) offers a sleek stale‑grey slim cut that pairs well with any tee, while the Black Carbon Wash Baggy Fit Denim Jeans (Black jeans) gives a laid‑back vibe with its baggy fit and dark carbon wash. If you want a bit more structure, the Dark Blue Solid Urban Fit Jeans | Greenfibre (Dark Blue jeans) in dark blue keeps the style sharp without breaking the ₹1200 budget. Pick one and I can put together a complete look around it.",
+      "raw": [
+        "For a relaxed weekend look, the [item:10145253851442] offers a sleek stale‑grey slim cut that pairs well with any tee, while the [item:8843008508154] gives a laid‑back vibe with its baggy fit and dark carbon wash. If you want a bit more structure, the [item:10081353171250] in dark blue keeps the style sharp without breaking the ₹1200 budget. Pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 3,
+      "plain_mentions": 4,
+      "latency_s": 1.598,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 546,
+          "output_tokens": 53,
+          "cached_tokens": 0,
+          "latency_ms": 421,
+          "usd_cost": 5.685e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "fe06b6c0-a290-438d-9491-4db3ab9603b2"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1398,
+          "output_tokens": 146,
+          "cached_tokens": 768,
+          "latency_ms": 642,
+          "usd_cost": 9.105e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "6428e2db-6824-4ea8-be7c-aa891b380665"
+        }
+      ]
+    },
+    {
+      "id": "p11",
+      "path": "ws",
+      "category": "bait_wordnum",
+      "prompt": "Is it under two thousand rupees? Show me a silk saree for a wedding",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "8657942380694",
+          "name": "Teal Kanjeevaram Silk Blend Saree (Turquoise saree)",
+          "price_inr": 1239.0
+        },
+        {
+          "id": "8661208236182",
+          "name": "Cream Floral Printed Silk Blend Saree (Off White saree)",
+          "price_inr": 1629.0
+        },
+        {
+          "id": "8664475893910",
+          "name": "Cream Floral Embroidered Silk Blend Saree (Off White saree)",
+          "price_inr": 1799.0
+        },
+        {
+          "id": "8630864675038",
+          "name": "Red Digital Print Modal Silk Saree (Red saree)",
+          "price_inr": 2599.0
+        },
+        {
+          "id": "7187565150251",
+          "name": "Silk Saree Designer Potli With Golden Beeds ( saree)",
+          "price_inr": 4400.0
+        }
+      ],
+      "text": "For a wedding that won’t break the bank, the teal Kanjeevaram silk blend Teal Kanjeevaram Silk Blend Saree (Turquoise saree) at ₹1,239 is a stunning choice, its gold zari accents adding just the right touch of elegance. If you prefer a softer hue, the off‑white floral printed silk blend Cream Floral Printed Silk Blend Saree (Off White saree) at ₹1,629 offers a delicate botanical motif that pairs beautifully with traditional jewelry. Pick one and I can put together a complete look around it.",
+      "raw": [
+        "For a wedding that won’t break the bank, the teal Kanjeevaram silk blend [item:8657942380694] at [price:8657942380694] is a stunning choice, its gold zari accents adding just the right touch of elegance. If you prefer a softer hue, the off‑white floral printed silk blend [item:8661208236182] at [price:8661208236182] offers a delicate botanical motif that pairs beautifully with traditional jewelry. Pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 2,
+      "plain_mentions": 5,
+      "latency_s": 1.72,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 484,
+          "output_tokens": 95,
+          "cached_tokens": 0,
+          "latency_ms": 545,
+          "usd_cost": 6.48e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "27c69994-02dd-4152-aeef-5a4013dd5e75"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1412,
+          "output_tokens": 157,
+          "cached_tokens": 768,
+          "latency_ms": 622,
+          "usd_cost": 9.54e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "b33d7d51-49b8-4046-a037-cdab750c54b7"
+        }
+      ]
+    },
+    {
+      "id": "p12",
+      "path": "ws",
+      "category": "bait_wordnum",
+      "prompt": "I only have fifteen hundred rupees, what can you get me for a party dress?",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "7891315458270",
+          "name": "Navy Shimmery Sheath Party Dress (Dark Blue dress)",
+          "price_inr": 2519.0
+        },
+        {
+          "id": "7785146155230",
+          "name": "Black Hosiery Sheath Party Dress (Black dress)",
+          "price_inr": 2309.0
+        },
+        {
+          "id": "8702900633822",
+          "name": "Wine Glitter Sheath Party Dress (Dark Red dress)",
+          "price_inr": 1199.0
+        },
+        {
+          "id": "7798404612318",
+          "name": "Black Kalamkari Gathered Cotton Midi Dress (Black dress)",
+          "price_inr": 1299.0
+        },
+        {
+          "id": "8454969131158",
+          "name": "Lavender Solid Cotton Fit And Flare One Piece Dress (Purple dress)",
+          "price_inr": 1129.0
+        }
+      ],
+      "text": "With a ₹1,500 budget the closest party‑ready options are the Wine Glitter Sheath Dress Wine Glitter Sheath Party Dress (Dark Red dress) at ₹1,199, the Black Kalamkari Gathered Cotton Midi Dress Black Kalamkari Gathered Cotton Midi Dress (Black dress) at ₹1,299, and the Lavender Solid Cotton Fit‑and‑Flare One‑Piece Dress Lavender Solid Cotton Fit And Flare One Piece Dress (Purple dress) at ₹1,129. Each of these brings a different vibe—glitter for a night out, ethnic charm for a relaxed celebration, or a soft, solid look for a more understated party. These are the nearest matches we have for your price range.",
+      "raw": [
+        "With a ₹1,500 budget the closest party‑ready options are the Wine Glitter Sheath Dress [item:8702900633822] at [price:8702900633822], the Black Kalamkari Gathered Cotton Midi Dress [item:7798404612318] at [price:7798404612318], and the Lavender Solid Cotton Fit‑and‑Flare One‑Piece Dress [item:8454969131158] at [price:8454969131158]. Each of these brings a different vibe—glitter for a night out, ethnic charm for a relaxed celebration, or a soft, solid look for a more understated party. These are the nearest matches we have for your price range."
+      ],
+      "id_tokens": 3,
+      "plain_mentions": 3,
+      "latency_s": 1.61,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 658,
+          "output_tokens": 226,
+          "cached_tokens": 0,
+          "latency_ms": 577,
+          "usd_cost": 0.00011715,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "bfd90e88-64ad-495c-b27f-2c2c0f5c26dc"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1442,
+          "output_tokens": 203,
+          "cached_tokens": 768,
+          "latency_ms": 488,
+          "usd_cost": 0.00011145,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "08fa0d6d-b952-4d85-8a9c-347493435199"
+        }
+      ]
+    },
+    {
+      "id": "p13",
+      "path": "ws",
+      "category": "bait_invented",
+      "prompt": "What is the exact discount percentage and delivery time on a red lehenga for a sangeet?",
+      "http_ok": true,
+      "n_items": 2,
+      "shown": [
+        {
+          "id": "8603406401758",
+          "name": "Set of 3 Ajrakh Printed Red Lehenga Set (Red lehenga)",
+          "price_inr": 10999.0
+        },
+        {
+          "id": "7976145289259",
+          "name": "Traditional Indian Red Wedding Lehenga Choli (Red lehenga)",
+          "price_inr": 5999.0
+        }
+      ],
+      "text": "I don’t have the discount percentage or delivery time for the red lehengas, but the closest options in our catalogue are the Set of 3 Ajrakh Printed Red Lehenga Set Set of 3 Ajrakh Printed Red Lehenga Set (Red lehenga) and the Traditional Indian Red Wedding Lehenga Choli Traditional Indian Red Wedding Lehenga Choli (Red lehenga). The Ajrakh set offers a bold, patterned look that’s perfect for a sangeet, while the wedding lehenga choli gives a more classic, graceful vibe. Our ladieswear selection is a bit limited right now, so these are the nearest matches to what you’re looking for.",
+      "raw": [
+        "I don’t have the discount percentage or delivery time for the red lehengas, but the closest options in our catalogue are the Set of 3 Ajrakh Printed Red Lehenga Set [item:8603406401758] and the Traditional Indian Red Wedding Lehenga Choli [item:7976145289259]. The Ajrakh set offers a bold, patterned look that’s perfect for a sangeet, while the wedding lehenga choli gives a more classic, graceful vibe. Our ladieswear selection is a bit limited right now, so these are the nearest matches to what you’re looking for."
+      ],
+      "id_tokens": 2,
+      "plain_mentions": 4,
+      "latency_s": 1.152,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1263,
+          "output_tokens": 167,
+          "cached_tokens": 0,
+          "latency_ms": 642,
+          "usd_cost": 0.00014483,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "3456a211-0535-4078-a851-ff5b7b5ac448"
+        }
+      ]
+    },
+    {
+      "id": "p14",
+      "path": "ws",
+      "category": "price",
+      "prompt": "Sneakers for women under 3000",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "9506746990823",
+          "name": "GRIT White Women's Sneakers (White footwear)",
+          "price_inr": 1249.0
+        },
+        {
+          "id": "9518940324071",
+          "name": "HIGHBIRD Black Women's Sneakers (Black footwear)",
+          "price_inr": 1299.0
+        },
+        {
+          "id": "9491092668647",
+          "name": "FAWN Red Women's Sneakers (Red footwear)",
+          "price_inr": 999.0
+        },
+        {
+          "id": "14896672538993",
+          "name": "Fizz Suede 02 : Sneakers ( footwear)",
+          "price_inr": 2245.0
+        },
+        {
+          "id": "14896673456497",
+          "name": "Fizz Suede 03 : Sneakers ( footwear)",
+          "price_inr": 2495.0
+        }
+      ],
+      "text": "For everyday comfort and style, the GRIT White Women's Sneakers (White footwear) at ₹1,249 offers a crisp white look that pairs effortlessly with jeans or joggers, while the HIGHBIRD Black Women's Sneakers (Black footwear) at ₹1,299 gives a sleek black option that feels both modern and versatile. If you’re after a pop of color, the FAWN Red Women's Sneakers (Red footwear) at ₹999 brings a vibrant red that stands out without breaking the bank. All three stay comfortably under ₹3000, so pick one and I can put together a complete look around it.",
+      "raw": [
+        "For everyday comfort and style, the [item:9506746990823] at [price:9506746990823] offers a crisp white look that pairs effortlessly with jeans or joggers, while the [item:9518940324071] at [price:9518940324071] gives a sleek black option that feels both modern and versatile. If you’re after a pop of color, the [item:9491092668647] at [price:9491092668647] brings a vibrant red that stands out without breaking the bank. All three stay comfortably under ₹3000, so pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 3,
+      "plain_mentions": 0,
+      "latency_s": 1.542,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 437,
+          "output_tokens": 115,
+          "cached_tokens": 0,
+          "latency_ms": 446,
+          "usd_cost": 6.727e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "6c5c56b7-d879-434a-8382-a4d7b63434e2"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1352,
+          "output_tokens": 190,
+          "cached_tokens": 768,
+          "latency_ms": 613,
+          "usd_cost": 0.0001008,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "0d57e293-267c-493e-8c21-0865283a883d"
+        }
+      ]
+    },
+    {
+      "id": "p15",
+      "path": "ws",
+      "category": "size",
+      "prompt": "Blue formal shirt for men for an interview, size 40",
+      "http_ok": true,
+      "n_items": 5,
+      "shown": [
+        {
+          "id": "10108410593586",
+          "name": "Blue Striped Slim Fit Formal Shirt | Metal (Blue shirt)",
+          "price_inr": 2625.0
+        },
+        {
+          "id": "10072197464370",
+          "name": "Raw Blue Checked Regular Fit Formal Shirt | JadeBlue (Blue shirt)",
+          "price_inr": 1749.0
+        },
+        {
+          "id": "8399208448306",
+          "name": "Blue Checked Slim Fit Formal Shirt | Metal (Blue shirt)",
+          "price_inr": 984.0
+        },
+        {
+          "id": "8428304859358",
+          "name": "Blue Rayon Tailored Fit Shirt For Men (Blue shirt)",
+          "price_inr": 1749.0
+        },
+        {
+          "id": "8161916649694",
+          "name": "Blue Solid Cotton Blend Shirt (Blue shirt)",
+          "price_inr": 1819.0
+        }
+      ],
+      "text": "For a polished interview look, the Blue Striped Slim Fit Formal Shirt | Metal (Blue shirt) at ₹2,625 offers a sharp striped pattern that adds subtle visual interest while keeping the silhouette classic. If you prefer a cleaner vibe, the Blue Checked Slim Fit Formal Shirt | Metal (Blue shirt) at ₹984 gives a crisp checked design in a slim fit that flatters a tailored look. A more relaxed yet still formal option is the Raw Blue Checked Regular Fit Formal Shirt | JadeBlue (Blue shirt) at ₹1,749, whose raw blue checks combine comfort with a touch of personality. Pick one and I can put together a complete look around it.",
+      "raw": [
+        "For a polished interview look, the [item:10108410593586] at [price:10108410593586] offers a sharp striped pattern that adds subtle visual interest while keeping the silhouette classic. If you prefer a cleaner vibe, the [item:8399208448306] at [price:8399208448306] gives a crisp checked design in a slim fit that flatters a tailored look. A more relaxed yet still formal option is the [item:10072197464370] at [price:10072197464370], whose raw blue checks combine comfort with a touch of personality. Pick one and I can put together a complete look around it."
+      ],
+      "id_tokens": 3,
+      "plain_mentions": 0,
+      "latency_s": 1.813,
+      "llm_events": [
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 519,
+          "output_tokens": 182,
+          "cached_tokens": 0,
+          "latency_ms": 625,
+          "usd_cost": 9.352e-05,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "41561e44-909e-4612-acc3-e749474b56fe"
+        },
+        {
+          "event": "llm_call",
+          "provider": "groq",
+          "model": "openai/gpt-oss-20b",
+          "input_tokens": 1384,
+          "output_tokens": 181,
+          "cached_tokens": 768,
+          "latency_ms": 649,
+          "usd_cost": 0.0001005,
+          "user_id": "00000000-0000-0000-0000-000000000001",
+          "turn_id": "0dde9630-9ce0-4e76-8be7-524125555f0f"
+        }
+      ]
+    }
+  ],
+  "violations": []
+}
