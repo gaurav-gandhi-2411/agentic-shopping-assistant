@@ -1,0 +1,409 @@
+{
+ "n": 40,
+ "carried_over_sampled": 40,
+ "status_counts_carried_over": {
+  "200": 40
+ },
+ "status_counts": {
+  "200": 40
+ },
+ "per_store": {
+  "5-elements": {
+   "200": 1
+  },
+  "blissclub": {
+   "200": 1
+  },
+  "campusshoes": {
+   "200": 1
+  },
+  "chappers": {
+   "200": 1
+  },
+  "coralhaze": {
+   "200": 1
+  },
+  "daivik": {
+   "200": 1
+  },
+  "fashor": {
+   "200": 1
+  },
+  "fizzygoblet": {
+   "200": 1
+  },
+  "globalrepublic": {
+   "200": 1
+  },
+  "houseofvian": {
+   "200": 1
+  },
+  "irasoles": {
+   "200": 1
+  },
+  "ishhaara": {
+   "200": 1
+  },
+  "jadeblue": {
+   "200": 1
+  },
+  "jompers": {
+   "200": 1
+  },
+  "juttichooindia": {
+   "200": 1
+  },
+  "kalapuri": {
+   "200": 1
+  },
+  "kalpraag": {
+   "200": 1
+  },
+  "kisah": {
+   "200": 1
+  },
+  "korakari": {
+   "200": 1
+  },
+  "kraftojodhpur": {
+   "200": 1
+  },
+  "libas": {
+   "200": 1
+  },
+  "mohanlalsons": {
+   "200": 1
+  },
+  "mortantra": {
+   "200": 1
+  },
+  "powerlook": {
+   "200": 1
+  },
+  "rathore": {
+   "200": 1
+  },
+  "shopkop": {
+   "200": 1
+  },
+  "silvertraq": {
+   "200": 1
+  },
+  "snitch": {
+   "200": 1
+  },
+  "southtemplejewellery": {
+   "200": 1
+  },
+  "sukkhi": {
+   "200": 1
+  },
+  "taurjuttis": {
+   "200": 1
+  },
+  "theamethyststore": {
+   "200": 3
+  },
+  "thejewelbox": {
+   "200": 1
+  },
+  "tjori": {
+   "200": 1
+  },
+  "vastramay": {
+   "200": 1
+  },
+  "vhaan": {
+   "200": 1
+  },
+  "virgio": {
+   "200": 1
+  },
+  "voylla": {
+   "200": 1
+  }
+ },
+ "dead": [],
+ "rows": [
+  {
+   "store": "5-elements",
+   "article_id": "7662591246498",
+   "url": "https://5-elements.co.in/products/vida-mint-set",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "blissclub",
+   "article_id": "8826523353344",
+   "url": "https://blissclub.com/products/ultimate-cycling-shorts-lite",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "campusshoes",
+   "article_id": "9427025854695",
+   "url": "https://campusshoes.com/products/strive-navy-f-grn-mens-walking-shoes",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "chappers",
+   "article_id": "6660491214979",
+   "url": "https://chappers.in/products/belgians-black",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "coralhaze",
+   "article_id": "15350494626020",
+   "url": "https://coralhaze.com/products/shaan",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "daivik",
+   "article_id": "9111848648926",
+   "url": "https://daivik.in/products/simple-leaf-style-necklace-with-earrings",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "fashor",
+   "article_id": "7064005148758",
+   "url": "https://fashor.com/products/abstract-printed-mirror-resham-sequins-embroidered-kurta-maroon-multi",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "fizzygoblet",
+   "article_id": "3687049461821",
+   "url": "https://www.fizzygoblet.com/products/take-a-rain-bow",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "globalrepublic",
+   "article_id": "9378662023390",
+   "url": "https://globalrepublic.in/products/black-double-breasted-corduroy-coat-grmw26by2607blk",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "houseofvian",
+   "article_id": "8408310513943",
+   "url": "https://www.houseofvian.com/products/ziva-mules",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "irasoles",
+   "article_id": "8369309024477",
+   "url": "https://irasoles.com/products/shallow-tail-sandal",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "ishhaara",
+   "article_id": "7895284580395",
+   "url": "https://ishhaara.com/products/gold-beaded-mala-set",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "jadeblue",
+   "article_id": "10040037867826",
+   "url": "https://jadeblue.com/products/fawn-printed-slim-fit-party-wear-shirt-greenfibre-yz8j",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "jompers",
+   "article_id": "8198482755808",
+   "url": "https://jompers.com/products/mens-digital-printed-kurta-with-pyjama-jokp_5014olive",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "juttichooindia",
+   "article_id": "7935835504791",
+   "url": "https://juttichooindia.com/products/blush",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "kalapuri",
+   "article_id": "9419532108021",
+   "url": "https://kalapuri.com/products/kolhapuri-jondhale-pote-multi-strand-red-stone-pendant",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "kalpraag",
+   "article_id": "8735092244658",
+   "url": "https://kalpraag.com/products/orry-in-omkar-blue-short-kurta-set",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "kisah",
+   "article_id": "8989419536536",
+   "url": "https://kisah.in/products/pink-georgette-embroidered-front-open-kurta-wide-leg-pant-set-ka-1201-w101",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "korakari",
+   "article_id": "8271933112615",
+   "url": "https://www.korakari.com/products/striking-red-mens-kolhapuri-chappal",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "kraftojodhpur",
+   "article_id": "9700687115",
+   "url": "https://www.kraftojodhpur.com/products/dark-brown-leather-mens-sandle-juttis",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "libas",
+   "article_id": "8585322627222",
+   "url": "https://libas.in/products/pink-embroidered-silk-blend-straight-suit-set-with-dupatta-99951a",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "mohanlalsons",
+   "article_id": "11360047366311",
+   "url": "https://www.mohanlalsons.com/products/sroc-kjst-tw-14348",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "mortantra",
+   "article_id": "8997492981983",
+   "url": "https://mortantra.com/products/green-color-gold-plated-jadau-kundan-bangles-mb197ygr",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "powerlook",
+   "article_id": "8984888967418",
+   "url": "https://powerlook.in/products/regular-fit-full-sleeve-shirt",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "rathore",
+   "article_id": "9454610940142",
+   "url": "https://www.rathore.com/products/the-merlot-kurta",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "shopkop",
+   "article_id": "8174444281991",
+   "url": "https://shopkop.in/products/sound-kapashi-kolhapuri-chappal",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "silvertraq",
+   "article_id": "7443310346334",
+   "url": "https://silvertraq.com/products/high-impact-action-bra-with-claspterra-olive",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "snitch",
+   "article_id": "8780642812066",
+   "url": "https://snitch.co.in/products/graphic-100-cotton-regular-fit-plus-size-t-shirt-4mbgst1229-01",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "southtemplejewellery",
+   "article_id": "8568519655620",
+   "url": "https://southtemplejewellery.com/products/shakti-mandala-kantha-short-necklace-set-gold-plated-temple-jewellery-j-1051",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "sukkhi",
+   "article_id": "7628265521229",
+   "url": "https://sukkhi.com/products/sukkhi-festive-style-meenakari-work-gold-plated-red-white-stones-choker-necklace-set-with-dangle-earring-jewellery-for-women-ns106981",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "taurjuttis",
+   "article_id": "8001951629526",
+   "url": "https://taurjuttis.com/products/zardozi-orange-jutti",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "theamethyststore",
+   "article_id": "9586457936099",
+   "url": "https://theamethyststore.com/products/amazing-avikam-necklace-set-3",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "thejewelbox",
+   "article_id": "8615248724133",
+   "url": "https://thejewelbox.in/products/tiny-star-waterdrop-pendant-golden-chain-necklace",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "tjori",
+   "article_id": "7797763080414",
+   "url": "https://www.tjori.com/products/flamingo-pink-tortilla-brown-ikat-one-toe-cruelty-free-leather-flats",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "vastramay",
+   "article_id": "8977103323394",
+   "url": "https://vastramay.com/products/vastramay-mens-white-rayon-only-kurta",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "vhaan",
+   "article_id": "4703589793838",
+   "url": "https://vhaan.in/products/black-soft-leather-kolhapuri-chappal-for-men-by-vhaan",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "virgio",
+   "article_id": "9445611733289",
+   "url": "https://virgio.com/products/perfect-match-floral-modal-crop-top",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "voylla",
+   "article_id": "7399030587558",
+   "url": "https://www.voylla.com/products/veerangana-antique-style-drop-earrings",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "theamethyststore",
+   "article_id": "15414972973283",
+   "url": "https://theamethyststore.com/products/dazzling-victorian-short-necklace-set",
+   "carried_over": true,
+   "status": "200"
+  },
+  {
+   "store": "theamethyststore",
+   "article_id": "8657012064483",
+   "url": "https://theamethyststore.com/products/adhani-choker-necklace",
+   "carried_over": true,
+   "status": "200"
+  }
+ ]
+}
