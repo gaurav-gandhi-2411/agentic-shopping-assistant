@@ -380,8 +380,11 @@ n = 15 prompts per arm. Artifacts: `%TEMP%\claude\agentic-shopping-assistant\202
    the shopper's own budget echo (p11 has "under ₹2,000", echoing "under two thousand rupees"); the
    raw text had a bare price in 13 of 15 turns. A measurement label, not an implementation bug.
    Real weakness found: the strip is blunt. Raw -> final, trimmed to the changed sentences:
-   - p01 "Office wear under 1500": raw had 4 priced sentences, served kept 2, leaving a remainder
-     that refers to "the Light Blue Checked ... also stays within budget" without context.
+   - p01 "Office wear under 1500": raw had 4 sentences, the 2 priced ones ("...Peacock Blue ... at
+     ₹1078 ..." and "Pair any of these shirts with ... ₹1399 ... ₹1499 ...") were dropped whole, so
+     the served text is only "If you're looking to add a touch of pattern, the Light Blue Checked
+     Slim Fit Formal Shirt also stays within budget ... Pick one and I can put together a complete
+     look around it.", which refers to shirts the reader was never told about.
    - p09 "Yellow kurta for men for haldi under 2500": raw "...the Haldi Yellow Printed Silk Blend
      Kurta at ₹984 is a perfect pick... If you want a bit more texture, the Cotton Silk Blend
      version at ₹1,640 offers a softer feel while still staying under ₹2,500. Both pieces pair
