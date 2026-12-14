@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -32,6 +33,12 @@ OK = "ok"
 PARTIAL = "partial"  # incremental fetch stopped early (budget / 429): progress kept, cursor saved
 SHRINK_GUARD_RATIO = 0.5  # an "ok" store below this share of its previous rows is carried over
 SHRINK_GUARD_MIN_PREVIOUS = 20  # ... but only when it had at least this many rows
+# Rollout rule for PARTIAL stores (architect decision): previous rows whose handle is absent from
+# the store's CURRENT FULL sitemap are dropped; the rest are carried over. A drop larger than this
+# share of the previous rows is logged loudly (it is only ever applied with a complete sitemap).
+SITEMAP_DROP_LARGE_RATIO = 0.6
+
+log = logging.getLogger(__name__)
 
 
 class Embedder(Protocol):
@@ -68,6 +75,11 @@ class FeedStore:
     # When set, called once for this store instead of reading ``products`` (keeps the raw JSON of
     # all stores from sitting in memory at once; ``products`` is then empty).
     loader: Callable[[], list[dict]] | None = None
+    # Handles of the store's CURRENT full sitemap (every product sitemap read this run) and whether
+    # that read is affirmed complete. A PARTIAL store drops previous rows absent from it; ``None``,
+    # an empty set or ``sitemap_complete=False`` means "could not verify": nothing is dropped.
+    sitemap_handles: frozenset[str] | None = None
+    sitemap_complete: bool = False
 
 
 @dataclass
@@ -142,6 +154,40 @@ def _clean_row(row: dict) -> dict:
     return {str(k): _jsonable(v) for k, v in row.items()}
 
 
+def plan_sitemap_drop(
+    prev_rows: dict[str, StateRow], handles: frozenset[str] | None, complete: bool
+) -> tuple[set[str], str]:
+    """Article ids of previous rows to drop because their handle left the sitemap, plus a note.
+
+    Fails closed: anything short of a complete, non-empty sitemap that overlaps the stored handles
+    drops nothing. Rows without a ``pdp_handle`` cannot be checked and are kept. Notes: ``""`` (rule
+    applied, nothing unusual), ``no_sitemap``, ``sitemap_not_complete``, ``sitemap_empty``,
+    ``no_handle_overlap`` (refused: handles never match, likely a key mismatch) or ``large_drop``
+    (applied, more than ``SITEMAP_DROP_LARGE_RATIO`` of the previous rows).
+    """
+    if handles is None:
+        return set(), "no_sitemap"
+    if not complete:
+        return set(), "sitemap_not_complete"
+    if not handles:
+        return set(), "sitemap_empty"
+    absent: set[str] = set()
+    matched = 0
+    for aid, r in prev_rows.items():
+        h = r.row.get("pdp_handle")
+        if not isinstance(h, str) or not h:
+            continue
+        if h in handles:
+            matched += 1
+        else:
+            absent.add(aid)
+    if len(prev_rows) >= SHRINK_GUARD_MIN_PREVIOUS and matched == 0:
+        return set(), "no_handle_overlap"
+    if len(absent) > SITEMAP_DROP_LARGE_RATIO * len(prev_rows):
+        return absent, "large_drop"
+    return absent, ""
+
+
 def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
     return {
         "slug": slug,
@@ -155,6 +201,9 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "carried_over": 0,
         "carry_reason": "",
         "retained": 0,  # incremental fetch: previous rows not re-fetched this run, kept as they were
+        "served_rows": 0,  # rows the previous state held for this store
+        "sitemap_dropped": 0,  # partial store: previous rows whose handle left the full sitemap
+        "sitemap_note": "",  # why the sitemap drop was skipped or flagged (plan_sitemap_drop)
         "gender_corrected": 0,
         "gender_ambiguous": 0,
         "gender_ambiguous_hyphenated": 0,
@@ -184,12 +233,14 @@ def build_incremental(
     status: dict[str, str] = {}
     stores: list[dict[str, Any]] = []
     corrections: list[dict[str, Any]] = []
+    warnings: list[str] = []
 
     for slug in slugs:
         feed = feed_by_slug.get(slug)
         st_status = feed.status if feed else "not_attempted"
         rep = _empty_store_report(slug, st_status)
         prev_rows = prev_by_store.get(slug, {})
+        rep["served_rows"] = len(prev_rows)
         stores.append(rep)
         status[slug] = st_status
 
@@ -223,16 +274,35 @@ def build_incremental(
         prepared = {str(r["article_id"]): _clean_row(r) for r in prepare(slug, todo)}
         del todo
         retained: set[str] = set()
+        sitemap_dropped: set[str] = set()
         if feed.incremental:
+            if feed.status == PARTIAL:
+                sitemap_dropped, note = plan_sitemap_drop(
+                    prev_rows, feed.sitemap_handles, feed.sitemap_complete
+                )
+                sitemap_dropped -= set(items)  # a product fetched this run is by definition listed
+                rep["sitemap_note"] = note
+                if note not in ("", "no_sitemap"):
+                    msg = (
+                        f"{slug}: sitemap drop {'REFUSED' if not sitemap_dropped else 'LARGE'} "
+                        f"({note}); {len(sitemap_dropped)} of {len(prev_rows)} served rows"
+                    )
+                    warnings.append(msg)
+                    log.warning(msg)
             retained = {
                 i
                 for i in prev_rows
-                if i not in items and (feed.known_ids is None or i in feed.known_ids)
+                if i not in items
+                and i not in sitemap_dropped
+                and (feed.known_ids is None or i in feed.known_ids)
             }
             rep["retained"] = len(retained)
+            rep["sitemap_dropped"] = len(sitemap_dropped)
         kept_ids = unchanged | set(prepared) | retained
+        # Rows dropped because the full sitemap no longer lists them are verified removals, not a
+        # suspicious shrink: they must not trip the guard (mohanlalsons: ~94% of its rows are gone).
         if len(prev_rows) >= SHRINK_GUARD_MIN_PREVIOUS and (
-            len(kept_ids) < SHRINK_GUARD_RATIO * len(prev_rows)
+            len(kept_ids) + len(sitemap_dropped) < SHRINK_GUARD_RATIO * len(prev_rows)
         ):
             carry("shrink_guard")
             continue
@@ -320,6 +390,8 @@ def build_incremental(
         "dropped",
         "carried_over",
         "retained",
+        "served_rows",
+        "sitemap_dropped",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",
@@ -331,6 +403,7 @@ def build_incremental(
         "totals": {k: sum(s[k] for s in stores) for k in keys},
         "carried_over_stores": {s["slug"]: s["carry_reason"] for s in stores if s["carry_reason"]},
         "stores": stores,
+        "warnings": warnings,
         "gender_corrections": corrections,
     }
     built_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -346,11 +419,13 @@ def build_incremental(
 def to_markdown(report: dict[str, Any]) -> str:
     """Human-readable report: per-store table, totals, carry-overs, first gender corrections."""
     cols = (
+        "served_rows",
         "fetched",
         "kept",
         "new",
         "changed",
         "dropped",
+        "sitemap_dropped",
         "carried_over",
         "retained",
         "gender_corrected",
@@ -375,6 +450,9 @@ def to_markdown(report: dict[str, Any]) -> str:
     if report["carried_over_stores"]:
         lines += ["", "## Carried over untouched", ""]
         lines += [f"- {k}: {v}" for k, v in report["carried_over_stores"].items()]
+    if report.get("warnings"):
+        lines += ["", "## Sitemap-drop warnings", ""]
+        lines += [f"- {w}" for w in report["warnings"]]
     lines += ["", f"## Gender corrections ({len(report['gender_corrections'])}; first 20)", ""]
     for c in report["gender_corrections"][:20]:
         lines.append(

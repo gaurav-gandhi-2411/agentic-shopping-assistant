@@ -77,6 +77,10 @@ PAGE_CAP_ITEMS = 24_000  # CONFIRMED by run B: HTTP 400 {"errors":"Page * Limit 
 # whole catalogue and are capped like /products.json, so they only duplicate the reachable 25,000.
 META_COLLECTIONS = frozenset({"all", "frontpage"})
 SITEMAP_EMPTY = "sitemap_empty"
+# The store's full sitemap handle set of THIS run (written only after a complete read); the builder
+# reads it for the partial-store drop rule. A stale file is ignored: the summary row must say
+# ``sitemap_complete``.
+SITEMAP_FILE = "{slug}__sitemap.json.gz"
 SITEMAP_SHRINK = "sitemap_shrink"
 SITEMAP_INVALID = "sitemap_invalid"
 PARTIAL = "partial"
@@ -328,6 +332,10 @@ def delta_store(
         res.status = SITEMAP_SHRINK
         res.detail = f"{len(gone)} of {len(known)} known products missing from the sitemap"
         return meta
+    # Every product sitemap was read (load_sitemap returns None otherwise) and the empty/shrink
+    # guards passed: the builder may drop previous rows of a PARTIAL store absent from this set.
+    info["_sitemap_handles"] = sorted(sitemap)
+    info["sitemap_complete"] = True
     info.update(
         new=len(new),
         changed=len(changed),
@@ -632,6 +640,11 @@ def fetch_store(
     else:
         new_meta = None  # a stopped store keeps its previous meta: nothing half-written
         products = []
+    sitemap_handles = info.pop("_sitemap_handles", None)
+    if raw_dir and sitemap_handles is not None:
+        (raw_dir / SITEMAP_FILE.format(slug=record.slug)).write_bytes(
+            gzip.compress(json.dumps({"handles": sitemap_handles}).encode("utf-8"))
+        )
     if raw_dir and products:
         # Numbered after any page file already there (a previous run whose build never finished
         # is restored into the same directory), so nothing is overwritten.
@@ -664,6 +677,7 @@ def run(
     requests_per_store: int = DEFAULT_REQUESTS_PER_STORE,
     min_gap_s: float = MIN_GAP_S,
     sleep: Callable[[float], None] = time.sleep,
+    store_overrides: dict[str, tuple[float, int]] | None = None,
 ) -> dict[str, Any]:
     """Fetch ``slugs`` sequentially, one budgeted pass; return the summary (with per-store meta)."""
     if min_gap_s < MIN_GAP_S:
@@ -678,11 +692,20 @@ def run(
     )
     t0 = time.monotonic()
     stores = []
+    overrides = store_overrides or {}
+    for gap, budget in overrides.values():
+        if gap < MIN_GAP_S or budget < 1:
+            raise ValueError(f"store override needs gap >= {MIN_GAP_S} and requests >= 1")
     for slug in slugs:
         rec.current_slug = slug
-        row = fetch_store(
-            fx, STORE_REGISTRY[slug], prev_meta.get(slug), requests_per_store, raw_dir
-        )
+        budget = requests_per_store
+        if slug in overrides:
+            # Gentler only: the gap can be raised for this domain (never lowered) and the budget
+            # lowered (never raised above the run's ``requests_per_store``).
+            gap, cap = overrides[slug]
+            fx._throttle.set_min_interval(STORE_REGISTRY[slug].domain or "", gap)  # noqa: SLF001
+            budget = min(budget, cap)
+        row = fetch_store(fx, STORE_REGISTRY[slug], prev_meta.get(slug), budget, raw_dir)
         row["http_429"] = rec.by_slug_status[slug].get("429", 0)
         stores.append(row)
     rates = request_rate_by_domain(rec.log)
@@ -699,6 +722,22 @@ def run(
         "rate_by_domain": rates,
         "stores": stores,
     }
+
+
+def parse_store_overrides(specs: list[str]) -> dict[str, tuple[float, int]]:
+    """``["slug=3.0:40", ...]`` -> ``{slug: (min gap seconds, request budget)}``; ValueError if bad."""
+    out: dict[str, tuple[float, int]] = {}
+    for spec in specs:
+        try:
+            slug, rest = spec.split("=", 1)
+            gap_s, req_s = rest.split(":", 1)
+            gap, req = float(gap_s), int(req_s)
+        except ValueError as exc:
+            raise ValueError(f"{spec!r}: expected SLUG=GAP:REQUESTS") from exc
+        if slug not in STORE_REGISTRY or gap < MIN_GAP_S or req < 1:
+            raise ValueError(f"{spec!r}: unknown store, gap < {MIN_GAP_S} or requests < 1")
+        out[slug] = (gap, req)
+    return out
 
 
 def to_markdown(summary: dict[str, Any]) -> str:
@@ -744,9 +783,21 @@ def main(argv: list[str] | None = None) -> int:
         help="one shared request budget per store per run (pages + collections + sitemap + products)",
     )
     ap.add_argument("--min-gap", type=float, default=MIN_GAP_S, help="seconds between requests")
+    ap.add_argument(
+        "--store-override",
+        action="append",
+        default=[],
+        metavar="SLUG=GAP:REQUESTS",
+        help="gentler pacing for one store, e.g. mohanlalsons=3.0:40 (gap seconds, request budget)",
+    )
     args = ap.parse_args(argv)
     if args.min_gap < MIN_GAP_S or args.requests_per_store < 1:
         print(f"--min-gap must be >= {MIN_GAP_S}; --requests-per-store must be >= 1", file=sys.stderr)
+        return 2
+    try:
+        overrides = parse_store_overrides(args.store_override)
+    except ValueError as exc:
+        print(f"bad --store-override: {exc}", file=sys.stderr)
         return 2
     slugs = sorted(refreshable_stores())
     if args.only:
@@ -769,6 +820,7 @@ def main(argv: list[str] | None = None) -> int:
         args.raw_dir,
         requests_per_store=args.requests_per_store,
         min_gap_s=args.min_gap,
+        store_overrides=overrides,
     )
     args.out.write_text(json.dumps(summary), encoding="utf-8")
     # Crawl progress is saved HERE, before any build runs: a failed or cancelled build must never

@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from delta_fetch import SITEMAP_FILE  # noqa: E402
 from feed_delta_funnel import load_pages  # noqa: E402
 
 from src.refresh import incremental as inc  # noqa: E402
@@ -165,6 +166,7 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
         meta = s.get("meta")
         if meta is not None and s["status"] in (inc.OK, inc.PARTIAL):
             known = {v[0] for v in meta["handles"].values() if v[0]}
+            handles = load_sitemap_handles(raw_dir, s["slug"]) if s.get("sitemap_complete") else None
             feeds.append(
                 inc.FeedStore(
                     s["slug"],
@@ -173,6 +175,8 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
                     known_ids=known if meta.get("crawl") == "complete" else None,
                     meta=meta,
                     loader=lambda slug=s["slug"]: load_pages_latest(raw_dir, slug),
+                    sitemap_handles=handles,
+                    sitemap_complete=handles is not None,
                 )
             )
             continue
@@ -188,6 +192,20 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
             )
         )
     return feeds
+
+
+def load_sitemap_handles(raw_dir: Path, slug: str) -> frozenset[str] | None:
+    """This run's full sitemap handle set for ``slug``, or None when absent/unreadable/empty.
+
+    None means "could not verify": the builder then drops nothing for the store (fail closed).
+    """
+    f = raw_dir / SITEMAP_FILE.format(slug=slug)
+    try:
+        handles = json.loads(gzip.decompress(f.read_bytes()))["handles"]
+        out = frozenset(str(h) for h in handles)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return out or None
 
 
 def load_pages_latest(raw_dir: Path, slug: str) -> list[dict]:
