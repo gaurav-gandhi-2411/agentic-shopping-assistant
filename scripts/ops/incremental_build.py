@@ -19,6 +19,7 @@ scripts/build_clip_index.py, ``CLIPEncoder.encode_texts``); no image is download
 from __future__ import annotations
 
 import argparse
+import functools
 import gzip
 import hashlib
 import io
@@ -176,7 +177,7 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
                     incremental=True,
                     known_ids=known if meta.get("crawl") == "complete" else None,
                     meta=meta,
-                    loader=lambda slug=s["slug"]: load_pages_latest(raw_dir, slug),
+                    loader=functools.partial(load_pages_latest, raw_dir, s["slug"]),
                     sitemap_handles=handles,
                     sitemap_complete=handles is not None,
                     known_authoritative=s.get("page_mode") == "complete",
@@ -194,7 +195,7 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
             inc.FeedStore(
                 s["slug"],
                 inc.OK if has_pages else "no_pages",
-                loader=(lambda slug=s["slug"]: load_pages(raw_dir, slug)) if has_pages else None,
+                loader=functools.partial(load_pages, raw_dir, s["slug"]) if has_pages else None,
             )
         )
     return feeds
