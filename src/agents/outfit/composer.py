@@ -86,7 +86,7 @@ STORE_DIVERSITY_PENALTY: float = 0.85
 # for a formal-ethnic occasion has ONE accessory slot shared by dupatta, clutch and jewellery.
 # The pool does hold jewellery (390 of 2,610 pooled candidates over 30 public seeds, 350 of them
 # surviving every gate), but the slot's score is ~0.2 + 0.3*colour_score, so a colour-matched
-# dupatta or clutch beat the best jewellery by 0.003-0.04 in 30/30 looks: real jewellery won 0/30.
+# dupatta or clutch won the slot in 30/30 looks (margin 0.003-0.04 in the 6 inspected): real jewellery 0/30.
 # The bonus is additive and exceeds the largest colour swing (0.3 * 0.5 = 0.15), so jewellery
 # wins when any real piece survives the gates; dupatta/clutch still fill the slot when none does.
 # A lehenga/saree set usually ships its own dupatta, so the dupatta adds the least to the look.
