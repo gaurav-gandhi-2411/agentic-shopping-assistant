@@ -12,6 +12,7 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -266,7 +267,65 @@ def _cli(tmp_path: Path, bucket: Path, *extra: str, environ: dict[str, str] | No
     )
 
 
-def test_cli_refuses_a_bucket_publish_outside_master_and_writes_no_upload(tmp_path: Path) -> None:
+def test_master_only_guard_alone_refuses_a_bucket_publish_and_never_builds_a_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Every other argument is valid (real fetch summary, git sha), so only the guard can refuse."""
+    fetch = tmp_path / "fetch.json"
+    fetch.write_text(json.dumps(_summary()), encoding="utf-8")
+    built: list[str] = []
+
+    class _Sentinel(Exception):
+        pass
+
+    def fake_gcs(name: str) -> None:
+        built.append(name)
+        raise _Sentinel  # stops main right after the guard, offline
+
+    monkeypatch.setattr(rs, "GcsBuildStore", fake_gcs)
+    argv = [
+        "--work-dir", str(tmp_path / "w"), "--bucket", "b", "--publish", "--git-sha", "x",
+        "--built-dir", str(tmp_path), "--fetch-summary", str(fetch),
+    ]  # fmt: skip
+    rc = ri.main(argv, environ={"GITHUB_REF": "refs/heads/feature"})
+    assert rc == ri.EXIT_USAGE and built == []
+    assert "only runs on refs/heads/master" in capsys.readouterr().err
+    # positive control: on master the guard lets it through to the store (the sentinel proves it)
+    with pytest.raises(_Sentinel):
+        ri.main(argv, environ={"GITHUB_REF": "refs/heads/master"})
+    assert built == ["b"]
+
+
+def test_a_dry_run_hands_run_refresh_a_read_only_store_and_a_publish_does_not(
+    tmp_path: Path, bucket: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[Any] = []
+
+    def spy(**kw: Any) -> SimpleNamespace:
+        seen.append((kw["publish"], kw["store"]))
+        return SimpleNamespace(ok=True, exit_code=0)
+
+    monkeypatch.setattr(ri, "run_refresh", spy)
+    _cli(tmp_path, bucket, "--git-sha", "x")
+    _cli(tmp_path, bucket, "--git-sha", "x", "--publish")
+    (dry_publish, dry_store), (pub_publish, pub_store) = seen
+    assert dry_publish is False and isinstance(dry_store, rs.ReadOnlyStore)
+    with pytest.raises(rs.StoreError):  # and it really refuses writes, not just by type
+        dry_store.create_build(tmp_path, "20261201T000000Z")
+    assert pub_publish is True and isinstance(pub_store, rs.LocalBuildStore)
+
+
+def test_cli_refuses_a_bucket_publish_outside_master_and_writes_no_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A VALID fetch summary (the old nonexistent path made this refuse for the wrong reason) and a
+    # store constructor that must never run: only the master-only guard can produce this result.
+    (tmp_path / "f.json").write_text(json.dumps(_summary()), encoding="utf-8")
+
+    def no_store(name: str) -> None:
+        raise AssertionError("a store was built for a refused publish")
+
+    monkeypatch.setattr(rs, "GcsBuildStore", no_store)
     rc = ri.main(
         [
             "--work-dir",
