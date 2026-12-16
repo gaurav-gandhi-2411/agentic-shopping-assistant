@@ -51,6 +51,19 @@ def pin(doc: dict[str, Any]) -> str | None:
     return None
 
 
+def pin_is_literal(doc: dict[str, Any]) -> bool:
+    """False when INDEX_BUILD_ID is present but not a non-empty literal string.
+
+    A valueFrom / secret ref or a non-string value reads as ``pin() is None``, i.e. as "unset", and
+    so would compare equal to a truly unset pin. Callers must treat it as a mismatch (fail closed).
+    """
+    for env in _spec(doc)["containers"][0].get("env") or []:
+        if env.get("name") == PIN_ENV:
+            value = env.get("value")
+            return isinstance(value, str) and bool(value) and "valueFrom" not in env
+    return True  # absent entirely = genuinely unset
+
+
 def view(doc: dict[str, Any]) -> dict[str, Any]:
     """The fields that must not change between two revisions of one service."""
     spec = _spec(doc)
@@ -82,6 +95,11 @@ def problems(prev: dict[str, Any], new: dict[str, Any], expect_id: str | None) -
     flags = [e for e in (_spec(new)["containers"][0].get("env") or []) if e.get("name") == FLAG_ENV]
     if len(flags) != 1 or flags[0].get("value") != "true" or "valueFrom" in flags[0]:
         out.append(f"new revision must carry {FLAG_ENV}=true as a literal value exactly once; got {flags}")
+    for side, doc in (("serving", prev), ("new", new)):
+        if not pin_is_literal(doc):
+            out.append(f"{PIN_ENV} on the {side} revision is not a literal string; cannot compare pins")
+    if out and any("not a literal" in p for p in out):
+        return out
     prev_pin, new_pin = pin(prev), pin(new)
     if expect_id is None:
         if new_pin != prev_pin:

@@ -135,3 +135,29 @@ def test_cli_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> N
     b.write_text("{}", encoding="utf-8")
     assert cp.main([str(a), str(b)]) == 2  # no spec: fail closed, never "equal"
     assert "cannot compare" in capsys.readouterr().err
+
+
+def _nonliteral(doc: dict[str, Any], entry: dict[str, Any]) -> dict[str, Any]:
+    """``doc`` with its INDEX_BUILD_ID entry replaced by ``entry`` (a valueFrom / non-string pin)."""
+    env = [e for e in doc["spec"]["containers"][0]["env"] if e["name"] != "INDEX_BUILD_ID"]
+    doc["spec"]["containers"][0]["env"] = [*env, {"name": "INDEX_BUILD_ID", **entry}]
+    return doc
+
+
+NON_LITERALS = [
+    {"valueFrom": {"secretKeyRef": {"name": "s", "key": "k"}}},
+    {"valueFrom": {"configMapKeyRef": {"name": "c", "key": "k"}}},
+    {"value": 20261115},  # non-string
+    {"value": ""},
+]
+
+
+@pytest.mark.parametrize("entry", NON_LITERALS)
+def test_a_non_literal_pin_on_either_side_is_never_equal_to_unset(entry: dict[str, Any]) -> None:
+    # code deploy where the unset pin used to compare equal to a valueFrom pin
+    assert cp.problems(rev(None), _nonliteral(rev(None), entry), None)
+    assert cp.problems(_nonliteral(rev(None), entry), rev(None), None)
+    # both sides non-literal: still a mismatch, not "equal"
+    assert cp.problems(_nonliteral(rev(None), entry), _nonliteral(rev(None), entry), None)
+    # rollout: a non-literal serving pin cannot be shown not to be newer than the target
+    assert cp.problems(_nonliteral(rev(None), entry), rev(NEW), NEW)
