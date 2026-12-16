@@ -34,7 +34,7 @@ PARTIAL = "partial"  # incremental fetch stopped early (budget / 429): progress 
 SHRINK_GUARD_RATIO = 0.5  # an "ok" store below this share of its previous rows is carried over
 SHRINK_GUARD_MIN_PREVIOUS = 20  # ... but only when it had at least this many rows
 # LARGE-DROP RULE (architect decision, pre-registered 2026-12-16 in docs/ops/incremental-build-rules.md
-# section 9, before the first gated rollout). For every store with an incremental feed (partial AND
+# section 8, before the first gated rollout). For every store with an incremental feed (partial AND
 # ok) the BASE rows whose handle is absent from the store's CURRENT sitemap are dropped ONLY when
 #   (a) the sitemap read is complete: every child sitemap answered HTTP 200 and parsed, and
 #   (b) listed >= 0.8 x previous known, where listed = handles in the sitemap and previous known =

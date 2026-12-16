@@ -231,3 +231,46 @@ version stays 2 and older files read as `{}`).
   skipped, `all`/`frontpage` skipped; with a sitemap only handles it lists are tracked. The pass stops
   (`coll_done`, `coll_stalled`) when each of the last `COLL_STALL_PASSES` (3) collections added fewer
   than `COLL_STALL_MIN_NEW` (5) unknown products; later runs skip the pass and use the sitemap path.
+
+## 8. Rollout base and the large-drop rule (architect decision; PRE-REGISTERED 2026-12-16, before the first gated rollout)
+
+Pre-registered before the first gated rollout, so the thresholds below are not tuned on its outcome.
+Any change to them needs a dated amendment here, before the run it would affect.
+
+- **Base.** The rollout's previous state IS the served catalogue: `scripts/ops/seed_state_from_served.py`
+  reads `catalogue.parquet` + `dense.faiss` + `clip.faiss` (read-only) into the state schema (existing
+  vectors, `pdp_handle` as the handle, `content_hash` = `served-seed`, `state.SEED_CONTENT_HASH`).
+  It exits 2 when counts, id order or dims disagree.
+- **Rule.** For every store with an incremental feed (partial AND ok), base rows whose handle is absent
+  from the store's current sitemap are dropped ONLY when BOTH hold:
+  (a) the sitemap read is complete: every product child sitemap answered HTTP 200 and parsed
+  (`delta_fetch` records `sitemap_children`: path, verdict, http status, parsed, handle count; a child
+  not requested, non-200, unparsed, or no evidence at all is incomplete); and
+  (b) listed >= 0.8 x previous known, where listed = handles in the sitemap and **previous known = the
+  store's row count in the previous state (the base)**. On the first run the base is the seeded state,
+  so previous known is the **seeded served row count** of the store (the report labels it
+  `previous_known_source: seeded_served`; later runs say `state`). The comparison is integer
+  (`listed * 100 >= previous * 80`), so exactly 0.8 applies and 79 of 100 does not.
+- **Otherwise** nothing is dropped for that store: its rows are kept (a refused store also stops using
+  `known_ids` to drop rows), and the report records the refusal. Reasons, in the order checked:
+  `no_sitemap` (not an alert), `sitemap_not_complete`, `sitemap_child_failed`, `sitemap_empty`,
+  `listed_below_floor`, `no_handle_overlap` (listed >= 0.8 x previous but no stored handle matches:
+  likely a key mismatch). Per store the report carries `sitemap_note`, `sitemap_listed`,
+  `previous_known`, `previous_known_source`, `sitemap_ratio`, `base_rows`, `base_matched`,
+  `base_absent`, `sitemap_dropped`; every refusal is also an entry of `sitemap_alerts` (reason, listed,
+  previous known, ratio, floor percent, child statuses). A stopped store (HTTP error, sitemap child
+  failing) is carried whole and still raises an alert when its child evidence shows a failure.
+- **Alert.** `src/refresh/sitemap_alert.py` renders the prod-alert issue (stable title, one row per
+  store with the numbers above) from `sitemap_alerts`; `python -X utf8 -I -m src.refresh.sitemap_alert
+  --report out/report.json --out issue.json`. The workflow step that opens or updates the issue is
+  NOT on this branch (V3c #115): TODO(owner: the integration PR "catalogue refresh") wire `issue.json`
+  to `gh issue list/edit/create` on the stable title.
+- **Replaces** the earlier 0.6 `large_drop` path (apply a drop above 60% of the base when the sitemap
+  was complete). Unchanged fail-closed conditions: no sitemap, empty sitemap, no handle overlap.
+- **Offline dry run when this was written (2026-12-16; run F sitemaps, 38 stores, vs the served
+  catalogue as the base):** applied for 37 stores (12,550 rows dropped), refused for 1: jadeblue,
+  `listed_below_floor`, listed 4,626 vs previous known 8,023 (ratio 0.577); the old rule would have
+  dropped 4,283 of its rows. Closest applied stores: tjori 0.848 and kalpraag 0.851. mohanlalsons: listed
+  2,257 vs 1,733 (1.302), 1,384 rows dropped. Run F predates the child evidence (`sitemap_children`),
+  so (a) was taken from run F's `sitemap_complete: true`, which `load_sitemap` only sets after every
+  followed child answered 200 and parsed; the first gated run records the children for real.
