@@ -48,6 +48,9 @@ CLIP_BATCH_SIZE = 64  # build_clip_index.py's default --batch-size
 class FakeEmbedder:
     """Deterministic hash-seeded vectors; no model, no network (plumbing and dry checks)."""
 
+    kind = "fake"  # state marker: rows from here can never be published
+    model = "hash-fake"
+
     @staticmethod
     def _vec(key: str, dim: int) -> np.ndarray:
         seed = int.from_bytes(hashlib.sha256(key.encode()).digest()[:4], "little")
@@ -70,6 +73,9 @@ class RealEmbedder:
     drift apart. ``ENCODER_BACKEND=torch`` loads sentence-transformers instead (same vectors).
     """
 
+    kind = "real"
+    model = ""  # set from config in __init__
+
     def __init__(self) -> None:
         import yaml  # noqa: PLC0415 - heavy deps only when this embedder is chosen
 
@@ -80,6 +86,7 @@ class RealEmbedder:
         self._text = load_text_encoder(cfg["retrieval"]["dense_model"])
         self._text_batch = int(cfg["retrieval"]["dense_batch_size"])
         self._clip = get_clip_encoder(cfg["clip"]["model"])
+        self.model = f"{cfg['retrieval']['dense_model']}+{cfg['clip']['model']}"
 
     def embed_text(self, texts: list[str]) -> np.ndarray:
         """Same call as ``DenseRetriever.build_index``: batch 128, L2-normalised, float32."""
@@ -241,6 +248,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--report-json", required=True, type=Path)
     ap.add_argument("--report-md", required=True, type=Path)
     ap.add_argument("--embedder", choices=("fake", "real"), default="fake")
+    ap.add_argument(
+        "--require-publishable",
+        action="store_true",
+        help="refuse (exit 2) when the embedder is fake or any previous row came from the fake "
+        "embedder / has no marker on a non-seed state; also checks the new state",
+    )
     args = ap.parse_args(argv)
 
     try:
@@ -248,11 +261,20 @@ def main(argv: list[str] | None = None) -> int:
     except st.StateError as exc:
         print(f"refusing to build: {exc}", file=sys.stderr)
         return 2
+    if args.require_publishable:
+        reasons = ["the current embedder is fake"] if args.embedder == "fake" else []
+        reasons += [f"previous state: {r}" for r in st.publish_blockers(prev)]
+        if reasons:
+            print(f"refusing to build a publishable output: {'; '.join(reasons)}", file=sys.stderr)
+            return 2
     summary = json.loads(args.fetch_summary.read_text(encoding="utf-8"))
     feeds = load_feeds(summary, args.raw_dir)
     brands = load_brands([f.slug for f in feeds if f.status in (inc.OK, inc.PARTIAL)])
     embedder = RealEmbedder() if args.embedder == "real" else FakeEmbedder()
     res = inc.build_incremental(feeds, prev, make_prepare(brands), embedder)
+    if args.require_publishable and (blockers := st.publish_blockers(res.state)):
+        print(f"refusing: the new state is not publishable: {'; '.join(blockers)}", file=sys.stderr)
+        return 2
     st.write_state(res.state, args.state_out)
     args.report_json.write_text(json.dumps(res.report, indent=1), encoding="utf-8")
     args.report_md.write_text(inc.to_markdown(res.report), encoding="utf-8")

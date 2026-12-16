@@ -37,6 +37,9 @@ _ARRAYS_V2 = (*_COMMON, "row_json")
 _ARRAYS_V3 = (*_COMMON, "row_blob", "row_off")
 
 
+EMBEDDER_KINDS = ("real", "fake", "seed", "unknown")  # seed = vectors copied from the served index
+
+
 class StateError(Exception):
     """The state file is unreadable, corrupt or from an incompatible schema."""
 
@@ -51,6 +54,10 @@ class StateRow:
     row: dict
     text_vec: np.ndarray
     clip_vec: np.ndarray
+    # Which embedder produced the two vectors: one of EMBEDDER_KINDS. A row that reuses an old
+    # row's vectors keeps that row's marker. Files written before the marker existed read as
+    # "unknown" (publish_blockers decides what that is worth).
+    embedder: str = "unknown"
 
 
 @dataclass
@@ -63,6 +70,8 @@ class IndexState:
     # Per store: fetch cursor + handle -> [id, lastmod] (scripts/ops/delta_fetch.py). Lives in the
     # header only (additive: older files read as {}), so the schema version is unchanged.
     store_meta: dict[str, dict] = field(default_factory=dict)
+    # Model ids of the embedder that built the newest rows (header only; informational).
+    embedder_model: str = ""
 
     def by_store(self) -> dict[str, dict[str, StateRow]]:
         """Rows grouped ``store -> article_id -> row``."""
@@ -103,7 +112,29 @@ def _to_arrays(state: IndexState) -> dict[str, np.ndarray]:
         "row_off": offsets,
         "text_vec": text,
         "clip_vec": clip,
+        "embedder": np.array([r.embedder for r in state.rows], dtype=np.str_),
     }
+
+
+def publish_blockers(state: IndexState) -> list[str]:
+    """Reasons this state must not feed a publishable build (empty list = fine).
+
+    Fail closed: a row embedded by the fake embedder, or a row with no marker that is not a seed row
+    (the served-seed content hash identifies those even in files from before the marker), can never
+    reach the served index.
+    """
+    fake = sum(1 for r in state.rows if r.embedder == "fake")
+    unmarked = sum(
+        1
+        for r in state.rows
+        if r.embedder not in EMBEDDER_KINDS[:3] and r.content_hash != SEED_CONTENT_HASH
+    )
+    out = []
+    if fake:
+        out.append(f"{fake} row(s) were embedded by the fake embedder")
+    if unmarked:
+        out.append(f"{unmarked} row(s) have no embedder marker on a non-seed state")
+    return out
 
 
 def write_state(state: IndexState, path: Path) -> str:
@@ -117,6 +148,7 @@ def write_state(state: IndexState, path: Path) -> str:
         "dims": {"text": TEXT_DIM, "clip": CLIP_DIM},
         "store_status": state.store_status,
         "store_meta": state.store_meta,
+        "embedder_model": state.embedder_model,
         "checksum": checksum,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -140,6 +172,8 @@ def read_state(path: Path) -> IndexState:
                     f"this reader handles {READABLE_VERSIONS}"
                 )
             arrays = {name: z[name] for name in (_ARRAYS_V3 if version == 3 else _ARRAYS_V2)}
+            if "embedder" in z.files:  # absent in files written before the marker existed
+                arrays["embedder"] = z["embedder"]
     except (OSError, ValueError, KeyError) as exc:
         raise StateError(f"cannot read state file {path}: {exc}") from exc
     if version == 3:
@@ -165,6 +199,7 @@ def read_state(path: Path) -> IndexState:
             row=json.loads(row_json(i)),
             text_vec=arrays["text_vec"][i].copy(),
             clip_vec=arrays["clip_vec"][i].copy(),
+            embedder=str(arrays["embedder"][i]) if "embedder" in arrays else "unknown",
         )
         for i in range(len(arrays["article_id"]))
     ]
@@ -173,6 +208,7 @@ def read_state(path: Path) -> IndexState:
         store_status=dict(header.get("store_status") or {}),
         built_at=str(header.get("built_at", "")),
         store_meta=dict(header.get("store_meta") or {}),
+        embedder_model=str(header.get("embedder_model", "")),
     )
 
 

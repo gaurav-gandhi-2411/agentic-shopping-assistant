@@ -272,6 +272,19 @@ def test_large_drop_alert_is_rendered_in_build_and_opened_only_by_the_alert_job(
     assert "--issue-json state_dl/issue.json" in run and "R_BUILD" in run
 
 
-def test_no_workflow_secret_is_read_besides_the_github_token() -> None:
+def test_no_workflow_secret_is_read_besides_the_token_and_the_two_deploy_secrets() -> None:
     text = WF.read_text(encoding="utf-8")
-    assert "secrets." not in text.replace("secrets.GITHUB_TOKEN", "").replace("secrets: inherit", "")
+    for allowed in ("secrets.GITHUB_TOKEN", "secrets.GCP_DEPLOY_WIF_PROVIDER", "secrets.GCP_DEPLOY_SERVICE_ACCOUNT"):
+        text = text.replace(allowed, "")
+    assert "secrets." not in text and "inherit" not in text
+
+
+def test_publish_runs_refuse_fake_state_and_unverified_prev_runs(wf: dict[str, Any]) -> None:
+    steps = {s.get("name"): s for s in wf["jobs"]["build"]["steps"]}
+    build = steps["Incremental build"]["run"]
+    assert '[ "$PUBLISH" = "true" ]' in build and "--require-publishable" in build
+    assert "$PUB_ARG" in build.split("incremental_build.py", 1)[1]
+    export = steps["Export the state to the served build layout (no manifest yet)"]["run"]
+    assert "--require-publishable" in export and "$PUB_ARG" in export
+    prev = steps["Previous state"]["run"]
+    assert 'master|Catalogue refresh' in prev and prev.index("master|Catalogue refresh") < prev.index("gh run download")

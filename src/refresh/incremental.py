@@ -505,9 +505,11 @@ def build_incremental(
             old = prev_rows.get(aid)
             if aid in text_vecs:
                 tv, cv = text_vecs[aid], clip_vecs[aid]
+                kind = getattr(embedder, "kind", "unknown")  # fresh vectors: this run's embedder
             else:  # search_text unchanged: ``old`` exists by construction of _same_text
                 assert old is not None  # noqa: S101 - narrows Optional for mypy
                 tv, cv = old.text_vec, old.clip_vec
+                kind = old.embedder  # reused vectors keep the marker of the row they came from
             store_rows[aid] = StateRow(
                 store=slug,
                 article_id=aid,
@@ -515,6 +517,7 @@ def build_incremental(
                 row=prepared[aid],
                 text_vec=np.asarray(tv, dtype=np.float32),
                 clip_vec=np.asarray(cv, dtype=np.float32),
+                embedder=kind,
             )
         out_rows.extend(store_rows[k] for k in sorted(store_rows))
 
@@ -554,7 +557,10 @@ def build_incremental(
     for f in feeds:
         if f.meta is not None and f.status in (OK, PARTIAL) and f.slug not in carried:
             store_meta[f.slug] = f.meta
-    return BuildResult(IndexState(out_rows, status, built_at, store_meta), report)
+    model = str(getattr(embedder, "model", "")) or prev.embedder_model
+    return BuildResult(
+        IndexState(out_rows, status, built_at, store_meta, embedder_model=model), report
+    )
 
 
 def to_markdown(report: dict[str, Any]) -> str:

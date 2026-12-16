@@ -81,9 +81,17 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--state", required=True, type=Path)
     ap.add_argument("--out-dir", required=True, type=Path)
+    ap.add_argument(
+        "--require-publishable",
+        action="store_true",
+        help="refuse (exit 2) when any row came from the fake embedder or has no marker (non-seed)",
+    )
     a = ap.parse_args(argv)
     try:
-        counts = export_build_dir(st.read_state(a.state), a.out_dir)
+        state = st.read_state(a.state)
+        if a.require_publishable and (blockers := st.publish_blockers(state)):
+            raise ExportError("not publishable: " + "; ".join(blockers))
+        counts = export_build_dir(state, a.out_dir)
     except (ExportError, st.StateError, OSError, ValueError) as exc:
         print(f"refusing to export: {exc}", file=sys.stderr)
         return 2

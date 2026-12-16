@@ -225,6 +225,15 @@ jobs:
         run: |
           mkdir -p prev raw
           if [ -n "$PREV_RUN" ]; then
+            if [ "$PUBLISH" = "true" ]; then
+              # A publish may only continue a run of THIS workflow that ran on master. (The embedder
+              # of that run is not queryable here; the state's own per-row marker is, and
+              # --require-publishable below refuses fake or unmarked rows.)
+              info=$(gh run view "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --json headBranch,workflowName --jq '.headBranch + "|" + .workflowName') \
+                || { echo "::error::cannot read run $PREV_RUN"; exit 1; }
+              [ "$info" = "master|Catalogue refresh" ] \
+                || { echo "::error::publish=true: prev_run_id $PREV_RUN is '$info', not a Catalogue refresh run on master"; exit 1; }
+            fi
             # Final artifact: index-state.npz when that build finished. Fetch artifact: cursors and
             # raw pages, uploaded before the build, so it exists even if the build died.
             gh run download "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-state --dir prev_dl || echo "no state artifact in run $PREV_RUN"
@@ -296,13 +305,16 @@ jobs:
           mkdir -p out
           PREV_ARG=""
           if [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
+          # publish=true: refuse a fake or unmarked previous state and any fake row in the result
+          PUB_ARG=""
+          if [ "$PUBLISH" = "true" ]; then PUB_ARG="--require-publishable"; fi
           free -m
           rc=0
           # peak RSS and wall time land in out/time.txt (uploaded with the artifact)
           /usr/bin/time -v -o out/time.txt python scripts/ops/incremental_build.py \
             --fetch-summary fetch.json --raw-dir raw \
             $PREV_ARG --state-out out/index-state.npz --report-json out/report.json \
-            --report-md out/report.md --embedder "$EMBEDDER" || rc=$?
+            --report-md out/report.md --embedder "$EMBEDDER" $PUB_ARG || rc=$?
           free -m
           grep -E "Maximum resident|Elapsed" out/time.txt || true
           { echo "## Build memory"; grep -E "Maximum resident|Elapsed" out/time.txt || true; } >> "$GITHUB_STEP_SUMMARY"
@@ -314,7 +326,10 @@ jobs:
           cat out/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Export the state to the served build layout (no manifest yet)
-        run: python -X utf8 -I scripts/ops/state_to_build_dir.py --state out/index-state.npz --out-dir build
+        run: |
+          PUB_ARG=""
+          if [ "$PUBLISH" = "true" ]; then PUB_ARG="--require-publishable"; fi
+          python -X utf8 -I scripts/ops/state_to_build_dir.py --state out/index-state.npz --out-dir build $PUB_ARG
 
       # Large-drop alert (rules section 8): refused sitemap drops become ONE prod-alert issue, opened
       # by the alert job on publish runs; here it is only rendered (and shown in the step summary).
@@ -536,7 +551,9 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       index_build_id: ${{ needs.publish.outputs.build_id }}
-    secrets: inherit
+    secrets:
+      GCP_DEPLOY_WIF_PROVIDER: ${{ secrets.GCP_DEPLOY_WIF_PROVIDER }}
+      GCP_DEPLOY_SERVICE_ACCOUNT: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
   # Retention runs ONLY after a successful rollout (new build serving 100 %, post-shift check
   # passed). It sets customTime; the bucket lifecycle rule deletes 2 days later. Never deletes.

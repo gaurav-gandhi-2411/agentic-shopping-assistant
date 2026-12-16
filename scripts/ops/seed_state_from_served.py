@@ -98,6 +98,7 @@ def build_seed(
             row=_clean_row(records[i]),
             text_vec=text[i],
             clip_vec=clip[i],
+            embedder="seed",
         )
         for i in range(n)
     ]
