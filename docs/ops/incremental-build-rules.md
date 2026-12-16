@@ -161,7 +161,7 @@ version stays 2 and older files read as `{}`).
 
 - Crawl progress is independent of the build: `delta_fetch` writes `fetch-state.json.gz` (cursors and
   handle maps for every store, untouched stores included) right after the fetch, and the workflow
-  uploads `incremental-build-dry-run-fetch` (fetch.json, fetch-state, raw pages) BEFORE the build. The
+  uploads `catalogue-refresh-fetch` (fetch.json, fetch-state, raw pages) BEFORE the build. The
   final artifact is uploaded with `if: always()`. `prev_run_id` restores the cursors, the previous
   `index-state.npz` when that build finished, and that run raw pages when it did not (they are built
   now). A store that stops on 429/network with no new progress keeps its cursor and is `partial`.
@@ -262,9 +262,12 @@ Any change to them needs a dated amendment here, before the run it would affect.
   failing) is carried whole and still raises an alert when its child evidence shows a failure.
 - **Alert.** `src/refresh/sitemap_alert.py` renders the prod-alert issue (stable title, one row per
   store with the numbers above) from `sitemap_alerts`; `python -X utf8 -I -m src.refresh.sitemap_alert
-  --report out/report.json --out issue.json`. The workflow step that opens or updates the issue is
-  NOT on this branch (V3c #115): TODO(owner: the integration PR "catalogue refresh") wire `issue.json`
-  to `gh issue list/edit/create` on the stable title.
+  --report out/report.json --out issue.json` (without `-I`: isolated mode drops the working
+  directory, so `-m src....` would not import). In `catalogue-refresh.yml` the build job renders it;
+  on `publish=true` runs the alert job opens or updates exactly ONE open issue with that stable title
+  through `scripts/ops/refresh_alert.py --issue-json` (the V3c prod-alert lifecycle: create, comment
+  while open, close on the first publish run with no refused drop). A `publish=false` run only shows
+  the table in the step summary, since a rehearsal is not a production event.
 - **Replaces** the earlier 0.6 `large_drop` path (apply a drop above 60% of the base when the sitemap
   was complete). Unchanged fail-closed conditions: no sitemap, empty sitemap, no handle overlap.
 - **Offline dry run when this was written (2026-12-16; run F sitemaps, 38 stores, vs the served

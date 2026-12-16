@@ -21,7 +21,7 @@ name: Deploy
 # pin service-level min-instances 0 and assert nothing serving has minScale > 0. ANY failure after the traffic shift rolls 100% back to
 # the revision that was serving before this run, then fails the job.
 #
-# INDEX ROLLOUT MODE (Wave 1b V3(c)): with `index_build_id` set (by refresh-index.yml through
+# INDEX ROLLOUT MODE (Wave 1b V3(c)): with `index_build_id` set (by catalogue-refresh.yml through
 # workflow_call, or by hand through workflow_dispatch) the SAME image the serving revision runs is
 # redeployed as a no-traffic revision with `--update-env-vars INDEX_BUILD_ID=<id>` and goes through
 # the identical gates: tag smoke (+ /readyz index.source == build, loaded_build_id == <id>, age < 36 h),
@@ -29,7 +29,7 @@ name: Deploy
 # build). No image is built and CI-for-the-commit is not re-checked (no new code ships). Ordinary
 # code deploys NEVER pass INDEX_BUILD_ID: they inherit it from the template, and check_parity.py
 # asserts it is unchanged. The bucket-side preflight (previous build still present) runs in
-# refresh-index.yml before this workflow is called (the deployer has no bucket access).
+# catalogue-refresh.yml before this workflow is called (the deployer has no bucket access).
 on:
   workflow_run:
     workflows: ["CI"]

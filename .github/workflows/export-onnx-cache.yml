@@ -1,6 +1,6 @@
 name: Export ONNX cache
 
-# R3 6e: EXPORT-ONLY. Produces the ONNX encoders that incremental-build-dry-run.yml restores from
+# R3 6e: EXPORT-ONLY. Produces the ONNX encoders that catalogue-refresh.yml restores from
 # the Actions cache under key `onnx-models-<hash of scripts/export_onnx.py + requirements-export.txt>`
 # (path `onnx_models`). torch lives ONLY here; the build/dry-run job never installs it.
 # workflow_dispatch only: no schedule, no push trigger, no cloud auth, no secrets (the model files
@@ -43,7 +43,7 @@ jobs:
           cd ..
           { echo "## ONNX files"; echo '```'; cat onnx-sha256.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      # Same key expression as the restore step in incremental-build-dry-run.yml. Saved explicitly
+      # Same key expression as the restore step in catalogue-refresh.yml. Saved explicitly
       # (not a post-step) so a failure above never saves a partial export.
       - name: Save ONNX cache
         uses: actions/cache/save@v6

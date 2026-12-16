@@ -1054,8 +1054,12 @@ that only the first real run can confirm. The architect's decisions are implemen
 pinned builds, create-only publish, rollout through the existing deploy machinery, hot reload off.
 
 ```
-refresh-index.yml (schedule 20:07 UTC = 01:37 IST, or manual)
-  refresh    fetch feeds -> build -> validate -> publish builds/<id>/ (create-only)     publisher SA
+catalogue-refresh.yml (workflow_dispatch only; the daily schedule is a later PR)
+  seed       master only: previous state from the newest published build (read-only)     publisher SA (read)
+  build      fetch (delta_fetch, paced) -> build (incremental_build) -> export the        NO cloud identity
+             served layout (state_to_build_dir); refused sitemap drops rendered to issue.json
+  publish    orchestrator gates (fetch gate, manifest, +-30 % total, per-store drop) ->   publisher SA
+             create-only upload of builds/<id>/ ONLY when publish=true (master)
   preflight  previous revision's pinned build still in the bucket (else refuse + alert)  deployer SA (Cloud Run read)
                                                                                          + publisher SA (bucket read)
   rollout    deploy.yml, index_build_id=<id>: same image, new revision pinned to <id>,   deployer SA (unchanged rights)
@@ -1065,42 +1069,48 @@ refresh-index.yml (schedule 20:07 UTC = 01:37 IST, or manual)
   retain     only after a successful rollout: customTime=now on builds beyond the 3      deployer (read) + publisher (update)
              newest that no revision references; the bucket lifecycle rule deletes
              them 2 days later (the publisher cannot delete)
-  alert      any failed job -> ONE issue "StyleMaitri index refresh is failing" (label prod-alert)
+  alert      publish=true runs only: any failed job -> ONE issue "StyleMaitri index      issues: write only
+             refresh is failing"; refused sitemap drops -> ONE issue "prod-alert:
+             catalogue refresh refused the sitemap drop" (label prod-alert)
 ```
+
+How the two lines of work were merged (what was kept, what was dropped, why):
+`docs/ops/catalogue-refresh-integration.md`. Rules of the fetch/build half:
+`docs/ops/incremental-build-rules.md`.
 
 | Piece | File | Tests |
 |---|---|---|
-| polite feed fetcher | `scripts/ops/refresh_feed.py` | `tests/test_refresh_feed.py` |
+| polite feed fetcher (library under `delta_fetch`) | `scripts/ops/refresh_feed.py` | `tests/test_refresh_feed.py` |
+| paced delta fetch, sitemap-drop evidence | `scripts/ops/delta_fetch.py` | `tests/test_delta_fetch*.py`, `tests/test_sitemap_child_evidence.py` |
+| incremental builder, large-drop rule | `scripts/ops/incremental_build.py`, `src/refresh/` | `tests/test_incremental_*.py` |
+| state -> served layout; seed from the newest build | `scripts/ops/state_to_build_dir.py`, `seed_from_bucket.py` | `tests/test_state_to_build_dir.py`, `tests/test_seed_from_bucket.py` |
 | create-only build store | `scripts/ops/refresh_store.py` | `tests/test_refresh_store.py` |
-| orchestrator (stages, gates, exit codes, summary) | `scripts/ops/refresh_index.py` | `tests/test_refresh_index.py` |
+| orchestrator (gates, create-only publish, exit codes, summary) | `scripts/ops/refresh_index.py` | `tests/test_refresh_index.py` |
 | alert lifecycle (reuses `canary.py`'s prod-alert machinery) | `scripts/ops/refresh_alert.py` | `tests/test_refresh_alert_and_workflow.py` |
 | retention | `scripts/ops/expire_builds.py` | `tests/test_expire_builds.py` (incl. the 10-day simulation) |
-| parity, smoke index assertions | `scripts/ops/check_parity.py`, `deploy_smoke.py` | `tests/test_check_parity.py`, `tests/test_deploy_smoke.py` |
+| parity (pin + docs flag), smoke index assertions | `scripts/ops/check_parity.py`, `deploy_smoke.py` | `tests/test_check_parity.py`, `tests/test_deploy_smoke.py` |
 | preflight, keep-last-5 revisions | `scripts/ops/rollout_checks.py` | `tests/test_rollout_checks.py` |
-| workflow structure | `.github/workflows/{refresh-index,deploy}.yml` | `tests/test_rollout_workflows.py` (static + executed resolve step) |
+| workflow structure | `.github/workflows/{catalogue-refresh,deploy}.yml` | `tests/test_rollout_workflows.py`, `tests/test_refresh_alert_and_workflow.py` |
 
-**One-time setup (GG).** Repo variables only (no new secrets, no new IAM): `REFRESH_BUILD_CMD` (the
-build command, see "Not built" below) and, when you want the schedule on, `REFRESH_ENABLED=true`.
-Merge the stacked PRs in order; the workflow files reference each other (`refresh-index.yml` calls
-`deploy.yml` with an input that only exists after the rollout PR).
+**One-time setup (GG).** The publisher identity does NOT exist yet: create
+`stylemaitri-index-publisher` (custom role `indexPublisher`: objects create/get/list/update on
+`asa-demo-indices-stylemaitri-prod`, no delete) and bind it to the `github-deploy-pool` provider for
+this repo's `refs/heads/master`. Until then every job that needs it fails with an explicit message and
+nothing falls back to another identity. No repo variables are needed (the old `REFRESH_BUILD_CMD` and
+`REFRESH_ENABLED` are gone with the schedule).
 
-**Pause the refresh.** `gh variable set REFRESH_ENABLED --body false` (or delete the variable): the
-scheduled run is skipped, no PR needed. Manual runs ignore the switch. Hard stop: disable the
-workflow in the Actions UI. A pause changes nothing in prod; the serving build just ages, and
-`/canary/status` starts failing `index_stale` at 36 h.
-
-**Run it by hand.** `gh workflow run refresh-index.yml` is a DRY RUN (default): fetch, build,
-validate, nothing uploaded, no rollout, no alert. `-f dry_run=false` publishes and rolls out.
-Staged first live use: (1) dry run with `REFRESH_BUILD_CMD` unset to see `build_not_configured`
-and the feed stage on real feeds; (2) dry run with the build command; (3) one `dry_run=false`;
-(4) set `REFRESH_ENABLED=true`.
+**Run it by hand.** `gh workflow run catalogue-refresh.yml` is a DRY RUN (`publish=false`, the
+default): fetch, build, export, validate, artifacts only; no cloud write, no rollout, no alert. On a
+branch it also has no cloud read (the publisher's WIF provider allows only master), so the gates run
+against an empty store (count gates skipped: plumbing only). On master it reads the bucket (seed and
+previous manifest). `-f publish=true` (master only, embedder=real, every store) publishes and rolls out.
+Resume a partial crawl with `-f prev_run_id=<run id>`.
 
 **What a failed refresh looks like.** A red run; the step summary shows the JSON summary
 (`ok`, `stage`, `exit_code`, `failure.code`, per-store statuses); one open issue titled
 `StyleMaitri index refresh is failing` (label `prod-alert`) is opened or commented on, and closed by
 the next green run. Prod is untouched by a failed refresh, validation or publish. Exit codes: 0 ok,
-2 usage/config, 3 fetch gate (fewer than half the stores fresh), 4 build (incl.
-`build_not_configured`), 5 validation (per-store drop > 50 % for stores with >= 20 items, the
+2 usage/config, 3 fetch gate (fewer than half the stores fresh), 4 build (build id not newer, missing build dir), 5 validation (per-store drop > 50 % for stores with >= 20 items, the
 existing +-30 % total gate, an unreadable previous manifest), 6 publish (create-only refusal).
 A failed rollout alerts too; `deploy.yml` has already rolled traffic back and restored the template
 pin (below).
@@ -1145,16 +1155,17 @@ image before that loses its tag; only `live` and the immediate rollback revision
 waiting out the 2-day delay, plus any revision-referenced build); price per GB-month NOT looked up.
 LLM: one rollout adds the 4 calls from answer (b) above (about 2.7 % of the 200,000 TPD at 1 a day,
 TPD UNVERIFIED). One extra Cloud Run revision per day (no instances while it has no traffic). GitHub
-Actions minutes are free on a public repo; the refresh job has a 240 minute timeout.
+Actions minutes are free on a public repo; the build job has a 360 minute timeout, the publish job 60.
 
-**Not built, said plainly.** (1) There is no in-CI incremental builder: the per-brand
-`data/processed/<brand>` dirs and the CLIP image vectors do not exist on a fresh runner, and
-re-embedding 89k product images daily is not viable on a runner. `refresh_index.py --build-cmd`
-defines the contract (fresh CSVs for fetched stores, carry-over of the others from the previous
-build, index files into `{out_dir}`); without it the build stage fails `build_not_configured` and
-nothing is published. Designing that builder (CLIP carry-over by `article_id`, new items without an
-image vector, the catalogue cleaning/enrichment patches) is the next piece of work and needs a decision.
-(2) The Buy-link sample check in the manifest is still a placeholder.
+**Built since this section was first written.** The "no in-CI incremental builder" gap is closed:
+the builder merged here (`delta_fetch` -> `incremental_build` -> `state_to_build_dir`) keeps the CLIP
+vectors by carrying them over from the previous state (new items get CLIP TEXT vectors only; no image
+is downloaded or embedded), and the previous state is the served build itself (`seed_from_bucket.py`).
+Still not built: (1) the daily schedule and pause switch (a later PR); (2) the Buy-link sample check in
+the manifest is still a placeholder; (3) UNVERIFIED: whether every offline enrichment step of the served
+index (`patch_catalogue_f1`, `rebuild_index_from_enriched`) is reproduced by the builder's `prepare` step
+(it replays normalize, adapt, religious-decor/no-description/dedupe and `_clean_brand_catalogue`); the
+run-F comparison against the served catalogue (`compare_served_vs_state.py`) is the check.
 
 **UNVERIFIED (first real run decides):** real feed behaviour; google-cloud-storage create-only
 semantics (`if_generation_match=0` is the documented precondition; tested against a fake only);
