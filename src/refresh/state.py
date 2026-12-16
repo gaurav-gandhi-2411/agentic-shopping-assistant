@@ -78,7 +78,7 @@ def _checksum(arrays: dict[str, np.ndarray]) -> str:
     for name in sorted(arrays):
         a = np.ascontiguousarray(arrays[name])
         h.update(f"{name}|{a.dtype.str}|{a.shape}|".encode())
-        h.update(a.reshape(-1).view(np.uint8))  # same bytes as tobytes(), without the copy
+        h.update(a.reshape(-1).view(np.uint8).data)  # memoryview: same bytes as tobytes(), no copy
     return h.hexdigest()
 
 

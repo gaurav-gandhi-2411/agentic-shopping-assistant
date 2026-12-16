@@ -48,11 +48,9 @@ def _read_flat(path: Path, dim: int, label: str) -> np.ndarray:
     index = faiss.read_index(str(path))
     if index.d != dim:
         raise SeedError(f"{label} index dim {index.d} != state dim {dim}")
-    return (
-        np.asarray(faiss.rev_swig_ptr(index.get_xb(), index.ntotal * dim))
-        .reshape(index.ntotal, dim)
-        .astype(np.float32, copy=True)
-    )
+    # reconstruct_n is the typed public API; for the flat indices seeded here it returns the stored
+    # vectors verbatim (get_xb needed an untyped SWIG pointer round trip).
+    return np.asarray(index.reconstruct_n(0, index.ntotal), dtype=np.float32).reshape(index.ntotal, dim).copy()
 
 
 def build_seed(
