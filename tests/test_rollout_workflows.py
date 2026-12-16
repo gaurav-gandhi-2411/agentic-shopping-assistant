@@ -252,3 +252,59 @@ def test_alert_covers_every_stage_and_only_alert_holds_issues_write(refresh: dic
     holders = [n for n, j in refresh["jobs"].items() if "issues" in (j.get("permissions") or {})]
     assert holders == ["alert"]
     assert refresh["permissions"] == {}
+
+
+# --- review fixes: opt-in pruning, explicit secrets ------------------------------------------
+
+PRUNE_STEP = "Keep the last 5 revisions (best effort)"
+
+
+def test_revision_pruning_is_opt_in_dispatch_only_and_never_in_rollout_mode(
+    deploy: dict[str, Any], steps: dict[str, dict[str, Any]]
+) -> None:
+    inp = deploy["on"]["workflow_dispatch"]["inputs"]["prune_revisions"]
+    assert inp["type"] == "boolean" and inp["default"] is False and inp["required"] is False
+    # a called (rollout) workflow cannot even receive the input
+    assert "prune_revisions" not in deploy["on"]["workflow_call"]["inputs"]
+    parts = [p.strip() for p in " ".join(steps[PRUNE_STEP]["if"].split()).split("&&")]
+    assert "github.event_name == 'workflow_dispatch'" in parts
+    assert "inputs.prune_revisions == true" in parts
+    assert "steps.target.outputs.mode == 'code'" in parts
+
+
+def _reachable_on(cond: str, *, event: str, prune: bool, mode: str) -> bool:
+    """Evaluate the conjunction of simple ``a == b`` terms the prune step's condition is made of."""
+    facts = {
+        "github.event_name": f"'{event}'",
+        "inputs.prune_revisions": "true" if prune else "false",
+        "steps.target.outputs.mode": f"'{mode}'",
+    }
+    for term in (t.strip() for t in " ".join(cond.split()).split("&&")):
+        left, _, right = term.partition(" == ")
+        if left in facts and facts[left] != right.strip():
+            return False
+    return True
+
+
+def test_a_push_triggered_deploy_cannot_reach_a_revision_delete(deploy: dict[str, Any]) -> None:
+    (job,) = deploy["jobs"].values()
+    deleters = [s for s in job["steps"] if "revisions delete" in s.get("run", "")]
+    assert [s["name"] for s in deleters] == [PRUNE_STEP]  # the only delete in the workflow
+    cond = deleters[0]["if"]
+    # a push-triggered code deploy arrives as a workflow_run; the opt-in input is unset there
+    assert not _reachable_on(cond, event="workflow_run", prune=False, mode="code")
+    assert not _reachable_on(cond, event="workflow_run", prune=True, mode="code")
+    # a rollout (called from catalogue-refresh.yml, event workflow_dispatch) never prunes
+    assert not _reachable_on(cond, event="workflow_dispatch", prune=True, mode="rollout")
+    assert not _reachable_on(cond, event="workflow_dispatch", prune=False, mode="code")
+    assert _reachable_on(cond, event="workflow_dispatch", prune=True, mode="code")
+
+
+def test_rollout_passes_only_the_two_deploy_secrets_explicitly(
+    deploy: dict[str, Any], refresh: dict[str, Any]
+) -> None:
+    names = ("GCP_DEPLOY_WIF_PROVIDER", "GCP_DEPLOY_SERVICE_ACCOUNT")
+    assert refresh["jobs"]["rollout"]["secrets"] == {n: "${{ secrets.%s }}" % n for n in names}
+    declared = deploy["on"]["workflow_call"]["secrets"]
+    assert set(declared) == set(names) and all(v["required"] is False for v in declared.values())
+    assert "inherit" not in REFRESH.read_text(encoding="utf-8")

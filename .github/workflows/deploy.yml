@@ -42,6 +42,11 @@ on:
         required: false
         type: string
         default: ""
+      prune_revisions:
+        description: "After a successful CODE deploy, delete Cloud Run revisions beyond the newest 5 (never serving/tagged/new/rollback). OFF by default: deleting rollback revisions is a policy decision for GG"
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       index_build_id:
@@ -49,6 +54,13 @@ on:
         required: false
         type: string
         default: ""
+    # Declared so the caller passes exactly these two (no `secrets: inherit`); not required so the
+    # workflow_run / dispatch triggers, which read repo secrets directly, are unaffected.
+    secrets:
+      GCP_DEPLOY_WIF_PROVIDER:
+        required: false
+      GCP_DEPLOY_SERVICE_ACCOUNT:
+        required: false
 
 # Serialise prod deploys; never cancel one halfway (a cancelled run could strand traffic).
 concurrency:
@@ -436,13 +448,18 @@ jobs:
               --no-traffic --region "$REGION" --project "$GCP_PROJECT" --quiet
           fi
 
-      # Keep the newest 5 revisions (plus anything serving, tagged, the new one and the rollback
-      # target). Best effort: only after a fully successful deploy, and a failure here (for example
-      # a missing run.revisions.delete right, UNVERIFIED for the deployer) never fails the deploy.
+      # OPT-IN ONLY (workflow_dispatch input prune_revisions, default false; never on a push-triggered
+      # deploy, never in rollout mode): keep the newest 5 revisions (plus anything serving, tagged, the
+      # new one and the rollback target). Master never deleted revisions; this is GG's call (see
+      # docs/ops/catalogue-refresh-integration.md). Best effort: only after a fully successful
+      # deploy, and a failure here (for example a missing run.revisions.delete right, UNVERIFIED for the deployer) never fails the deploy.
       # Selection logic is tested (tests/test_rollout_checks.py); an empty or unreadable revision
       # list exits 2 and deletes nothing. Artifact Registry interplay: see DEPLOY.md.
       - name: Keep the last 5 revisions (best effort)
-        if: success() && steps.fresh.outputs.stale == 'false' && steps.pin_images.outcome == 'success'
+        if: >-
+          success() && github.event_name == 'workflow_dispatch' && inputs.prune_revisions == true &&
+          steps.target.outputs.mode == 'code' && steps.fresh.outputs.stale == 'false' &&
+          steps.pin_images.outcome == 'success'
         continue-on-error: true
         env:
           NEW: ${{ steps.deploy.outputs.revision }}
