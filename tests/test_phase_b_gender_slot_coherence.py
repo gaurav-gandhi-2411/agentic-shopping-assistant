@@ -38,6 +38,7 @@ from src.agents.outfit.coherence import (
 )
 from src.agents.outfit.composer import (
     _find_best_candidate,
+    bridal_jewellery_family,
     compose_outfit,
     compose_outfit_variants,
 )
@@ -55,7 +56,6 @@ from src.agents.outfit.slots import (
     split_accessory_query_by_family,
 )
 from src.catalogue.cleaning import is_kids_item
-from src.catalogue.hygiene import is_non_fashion_item
 
 UNIFIED_DIR = Path("data/processed/unified")
 
@@ -1744,29 +1744,90 @@ class TestBridalAccessorySlotHermetic:
         assert accessory is not None and accessory["article_id"] == "DUP1", accessory
 
     @pytest.mark.parametrize(
-        ("slot", "anchor_class", "occasion", "product_type", "name", "expected"),
+        ("slot", "anchor_class", "occasion", "gender", "product_type", "name", "expected"),
         [
-            ("accessory", "ethnic_one_piece", "wedding_guest", "Necklace Sets",
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Necklace Sets",
              "Kundan Polki Necklace Set", True),
-            ("accessory", "ethnic_one_piece", "sangeet", "earrings", "Gold Jhumka", True),
+            ("accessory", "ethnic_one_piece", "sangeet", "women", "earrings", "Gold Jhumka", True),
+            ("accessory", "ethnic_one_piece", "reception", "women", "Jewellery",
+             "Gold Plated Maang Tikka", True),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Bangles",
+             "Traditional Bridal Chooda", True),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Nose Ring",
+             "Pearl Nath", True),
+            # MED-1: hair ornaments, belts, brooches, cufflinks, rings, anklets are not bridal
+            # jewellery (6/30 'after' picks were a 'Jada Billa / Hair Accessory').
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Antique Ruby Green Jada Billa/ Hair Accessory", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Hair Accessories",
+             "Gold Hair Band", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Kundan Waist Belt Kamarbandh", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Pearl Brooch", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Silver Key Ring", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Gold Anklet Payal", False),
+            # MED-2: never for a men's look, and never a men's cufflink/brooch.
+            ("accessory", "ethnic_one_piece", "wedding_guest", "men", "Necklace",
+             "Gold Chain Necklace", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "men", "Cufflinks",
+             "Gold Cufflink Brooch Set", False),
+            # MED-3: hampers, gift sets, boxes and kits that merely mention jewellery.
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Hampers",
+             "Bridal Gift Box with Necklace and Earrings", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Hampers",
+             "Wedding Hamper with Earrings", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Necklace Gift Set", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Earrings Combo Pack of 3", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "DIY Jewellery Making Kit Necklace", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Necklace Organiser Box", False),
             # Veto: a "Bangle Box" is a non-garment typed jewellery, never a pick.
-            ("accessory", "ethnic_one_piece", "wedding_guest", "bangle",
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "bangle",
              "Red Velvet Embroidered Bangle Box", False),
-            ("accessory", "ethnic_one_piece", "wedding_guest", "dupatta", "Red Dupatta", False),
-            ("accessory", "ethnic_one_piece", "wedding_guest", "bag", "Gold Clutch", False),
-            ("accessory", "ethnic_one_piece", "office", "necklace", "Pendant Necklace", False),
-            ("accessory", "western_top", "wedding_guest", "necklace", "Gold Necklace", False),
-            ("footwear", "ethnic_one_piece", "wedding_guest", "necklace", "Gold Necklace", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "dupatta",
+             "Red Dupatta", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "bag",
+             "Gold Clutch", False),
+            ("accessory", "ethnic_one_piece", "office", "women", "necklace",
+             "Pendant Necklace", False),
+            ("accessory", "western_top", "wedding_guest", "women", "necklace",
+             "Gold Necklace", False),
+            ("footwear", "ethnic_one_piece", "wedding_guest", "women", "necklace",
+             "Gold Necklace", False),
         ],
     )
     def test_bridal_jewellery_pick_predicate(
-        self, slot: str, anchor_class: str, occasion: str, product_type: str, name: str,
-        expected: bool,
+        self, slot: str, anchor_class: str, occasion: str, gender: str, product_type: str,
+        name: str, expected: bool,
     ) -> None:
         from src.agents.outfit.composer import _is_bridal_jewellery_pick
 
         item = {"product_type": product_type, "prod_name": name}
-        assert _is_bridal_jewellery_pick(slot, anchor_class, occasion, item) is expected
+        assert _is_bridal_jewellery_pick(slot, anchor_class, occasion, gender, item) is expected
+
+    def test_kids_item_never_gets_the_bonus(self) -> None:
+        from src.agents.outfit.composer import _is_bridal_jewellery_pick
+
+        item = {"product_type": "Necklace Sets", "prod_name": "Girls Kids Necklace Set"}
+        assert _is_bridal_jewellery_pick(
+            "accessory", "ethnic_one_piece", "wedding_guest", "women", item
+        ) is False
+
+    def test_mens_pathani_anchor_never_gets_a_jewellery_bonus(self) -> None:
+        """MED-2 end to end: a men's one-piece ethnic anchor on wedding_guest keeps the
+        pre-fix accessory choice (the jewellery pick is not boosted over a better-scored one)."""
+        from src.agents.outfit import composer
+
+        item = {"product_type": "Necklace", "prod_name": "Kundan Necklace Set", "gender": "men"}
+        assert composer._is_bridal_jewellery_pick(
+            "accessory", "ethnic_one_piece", "wedding_guest", "men", item
+        ) is False
 
 
 # ---------------------------------------------------------------------------
@@ -2082,15 +2143,12 @@ class TestOfflineRealIndexCompositionEvidence:
             if accessory is None:
                 continue
             accessory_fill_count += 1
-            text = (
-                (accessory.get("product_type") or "") + " " + (accessory.get("prod_name") or "")
-            ).lower()
             # A "Bangle Box" / "Jewellery Box" is not jewellery (2026-11-30, PR #153): the 2 wins
             # this test used to count on the public index were both ishhaara "Red Orange Velvet
             # Embroidered Bangle Box" rows, which the non-garment filter now removes.
-            is_box = is_non_fashion_item(accessory.get("product_type"), accessory.get("prod_name"))
-            words = ("jewel", "necklace", "earring", "bangle", "jhumka")
-            if not is_box and any(w in text for w in words):
+            # MED-1 (2026-12-17): count only the composer's narrow bridal definition (a hair
+            # ornament or belt typed "jewellery" is not a win).
+            if bridal_jewellery_family(accessory) is not None:
                 jewellery_wins += 1
 
         print(f"\n=== bridal wedding_guest accessory slot: {n_trials} trials ===")

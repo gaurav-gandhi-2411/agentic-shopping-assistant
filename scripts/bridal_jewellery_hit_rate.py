@@ -1,13 +1,16 @@
-"""Bridal jewellery hit rate: how often real jewellery wins the accessory slot (n = 30 seeds).
+"""Bridal jewellery hit rate: how often real jewellery wins the accessory slot (n = 30 seeds each).
 
-Composes a ``wedding_guest`` look (no LLM) around each of the same 30 public women's
+Composes a look (no LLM) for each formal-ethnic occasion around the same 30 public women's
 lehenga/saree/anarkali anchors the ``eval_statistical`` test uses (``sample(30, random_state=42)``)
-and counts the looks whose accessory slot holds real jewellery (a jewellery word in the product
-type or title, and not a non-garment such as a "Bangle Box"). Two arms in one process: BEFORE sets
-``composer.BRIDAL_JEWELLERY_BONUS`` to 0 (the pre-fix scoring), AFTER uses the shipped value.
+and counts the looks whose accessory slot holds real bridal jewellery. "Real" is the composer's own
+narrow definition, ``composer.bridal_jewellery_family`` (necklace, earrings, maang tikka, bangles,
+nath; no hair ornaments, belts, brooches, cufflinks, rings, anklets, hampers, gift sets, boxes).
+Two arms in one process: BEFORE sets ``composer.BRIDAL_JEWELLERY_BONUS`` to 0 (the pre-fix
+scoring), AFTER uses the shipped value. Per arm and occasion it reports the per-family breakdown,
+the distinct-piece count and the top store's share of the 30 looks.
 
     python scripts/bridal_jewellery_hit_rate.py --index-dir <unified index dir> \\
-        [--json reports/bridal-jewellery/hit_rate.json]
+        [--occasions wedding_guest,sangeet,reception] [--json reports/bridal-jewellery/hit_rate.json]
 
 The index is the PUBLIC view (INCLUDE_NON_PUBLIC_STORES must be unset). No .env is loaded, no LLM
 or network call is made (set ENCODER_BACKEND=torch and HF_HUB_OFFLINE=1 where no ONNX export exists).
@@ -20,6 +23,7 @@ import json
 import os
 import subprocess  # noqa: S404 - read-only `git rev-parse` for provenance
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -28,18 +32,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 N_SEEDS: int = 30
 SAMPLE_SEED: int = 42  # matches tests/test_phase_b_gender_slot_coherence.py
-JEWELLERY_WORDS: tuple[str, ...] = ("jewel", "necklace", "earring", "bangle", "jhumka")
-
-
-def is_real_jewellery(item: dict | None) -> bool:
-    """Jewellery word in type+title and not a non-garment (box/organiser)."""
-    from src.catalogue.hygiene import is_non_fashion_item
-
-    if not item:
-        return False
-    product_type, name = item.get("product_type"), item.get("prod_name")
-    text = f"{product_type or ''} {name or ''}".lower()
-    return not is_non_fashion_item(product_type, name) and any(w in text for w in JEWELLERY_WORDS)
+DEFAULT_OCCASIONS: str = "wedding_guest,sangeet,reception"
 
 
 def pick_seeds(df: Any) -> list[str]:
@@ -57,9 +50,9 @@ def pick_seeds(df: Any) -> list[str]:
     return anchors.sample(N_SEEDS, random_state=SAMPLE_SEED)["article_id"].astype(str).tolist()
 
 
-def run_arm(df: Any, retriever: Any, seeds: list[str]) -> list[dict]:
+def run_arm(df: Any, retriever: Any, seeds: list[str], occasion: str) -> list[dict]:
     """Compose one look per seed; return the accessory slot's pick per look."""
-    from src.agents.outfit.composer import compose_outfit
+    from src.agents.outfit.composer import bridal_jewellery_family, compose_outfit
 
     rows = []
     for seed_id in seeds:
@@ -67,11 +60,12 @@ def run_arm(df: Any, retriever: Any, seeds: list[str]) -> list[dict]:
             df,
             retriever,
             seed_article_id=seed_id,
-            occasion_slug="wedding_guest",
+            occasion_slug=occasion,
             gender="women",
             brand_gender_default="women",
         )
         acc = next((c for c in look.get("complements", []) if c.get("_slot") == "accessory"), None)
+        family = bridal_jewellery_family(acc) if acc else None
         rows.append(
             {
                 "seed": seed_id,
@@ -84,15 +78,34 @@ def run_arm(df: Any, retriever: Any, seeds: list[str]) -> list[dict]:
                     "title": acc.get("prod_name"),
                     "price_inr": acc.get("price_inr"),
                 },
-                "jewellery": is_real_jewellery(acc),
+                "family": family,
+                "jewellery": family is not None,
             }
         )
     return rows
 
 
+def summarise(rows: list[dict]) -> dict[str, Any]:
+    """Counts for one arm: filled, real jewellery, per-family, distinct pieces, top store share."""
+    picked = [r["accessory"] for r in rows if r["accessory"]]
+    pieces = Counter((a["store"], a["title"]) for a in picked)
+    stores = Counter(a["store"] for a in picked)
+    top_store, top_n = stores.most_common(1)[0] if stores else (None, 0)
+    return {
+        "n": len(rows),
+        "filled": len(picked),
+        "jewellery": sum(1 for r in rows if r["jewellery"]),
+        "families": dict(Counter(r["family"] or "not bridal jewellery" for r in rows)),
+        "distinct_pieces": len(pieces),
+        "top_store": top_store,
+        "top_store_share": f"{top_n}/{len(picked)}",
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--index-dir", required=True, type=Path)
+    ap.add_argument("--occasions", default=DEFAULT_OCCASIONS)
     ap.add_argument("--json", type=Path)
     args = ap.parse_args()
     if os.environ.get("INCLUDE_NON_PUBLIC_STORES"):
@@ -112,20 +125,27 @@ def main() -> None:
             check=False,
         ).stdout.strip(),
         "n_seeds": len(seeds),
-        "occasion": "wedding_guest",
         "bonus_shipped": shipped,
+        "occasions": {},
     }
-    for arm, bonus in (("before", 0.0), ("after", shipped)):
-        composer.BRIDAL_JEWELLERY_BONUS = bonus
-        rows = run_arm(df, retriever, seeds)
-        filled = sum(1 for r in rows if r["accessory"])
-        wins = sum(1 for r in rows if r["jewellery"])
-        out[arm] = {"filled": filled, "jewellery": wins, "n": len(rows), "rows": rows}
-        print(f"{arm}: accessory filled {filled}/{len(rows)}, real jewellery {wins}/{len(rows)}")
+    for occasion in args.occasions.split(","):
+        out["occasions"][occasion] = {}
+        for arm, bonus in (("before", 0.0), ("after", shipped)):
+            composer.BRIDAL_JEWELLERY_BONUS = bonus
+            rows = run_arm(df, retriever, seeds, occasion)
+            summary = summarise(rows)
+            out["occasions"][occasion][arm] = {**summary, "rows": rows}
+            print(
+                f"{occasion} {arm}: filled {summary['filled']}/{summary['n']}, "
+                f"bridal jewellery {summary['jewellery']}/{summary['n']}, "
+                f"families {summary['families']}, distinct {summary['distinct_pieces']}, "
+                f"top store {summary['top_store']} {summary['top_store_share']}"
+            )
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
-    for r in [r for r in out["after"]["rows"] if r["jewellery"]][:3]:
+    first = args.occasions.split(",")[0]
+    for r in [r for r in out["occasions"][first]["after"]["rows"] if r["jewellery"]][:3]:
         print("example:", r["seed_title"], "->", r["accessory"])
 
 

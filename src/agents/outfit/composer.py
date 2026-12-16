@@ -29,14 +29,12 @@ from src.agents.outfit.joint import (
 )
 from src.agents.outfit.occasions import get_occasion
 from src.agents.outfit.slots import (
-    _ACCESSORY_JEWELLERY_FAMILY,
     _FORMAL_ETHNIC_OCCASIONS,
     ETHNIC_BOTTOM_KEYWORDS,
     FOOTWEAR_KEYWORDS,
     NON_OUTFIT_ITEM_CLASSES,
     SLOT_ALLOWED_CLASSES,
     WESTERN_BOTTOM_KEYWORDS,
-    _contains_word,
     accessory_query_matches,
     classify_anchor,
     classify_item,
@@ -84,9 +82,9 @@ STORE_DIVERSITY_PENALTY: float = 0.85
 
 # Bridal jewellery preference (2026-12-17). A one-piece ethnic anchor (lehenga/saree/anarkali)
 # for a formal-ethnic occasion has ONE accessory slot shared by dupatta, clutch and jewellery.
-# The pool does hold jewellery (390 of 2,610 pooled candidates over 30 public seeds, 350 of them
-# surviving every gate), but the slot's score is ~0.2 + 0.3*colour_score, so a colour-matched
-# dupatta or clutch won the slot in 30/30 looks (margin 0.003-0.04 in the 6 inspected): real jewellery 0/30.
+# The pool does hold jewellery (350 of 2,610 pooled candidates passed every gate over 30 public seeds),
+# but the slot's score is ~0.2 + 0.3*colour_score, so a colour-matched dupatta or clutch won the slot
+# in 30/30 looks: bridal jewellery 0/30. Only a narrow bridal list counts (bridal_jewellery_family).
 # The bonus is additive and exceeds the largest colour swing (0.3 * 0.5 = 0.15), so jewellery
 # wins when any real piece survives the gates; dupatta/clutch still fill the slot when none does.
 # A lehenga/saree set usually ships its own dupatta, so the dupatta adds the least to the look.
@@ -1729,27 +1727,68 @@ class _BiasedRetriever:
 _WESTERN_BOTTOM_FALLBACK_PRODUCT_TYPE: str = "trousers"
 
 
-def _is_bridal_jewellery_pick(
-    slot_name: str, anchor_class: str, occasion_slug: str, item: dict
-) -> bool:
-    """True when ``item`` is real jewellery in the accessory slot of a one-piece ethnic look
-    for a formal-ethnic occasion (the case ``BRIDAL_JEWELLERY_BONUS`` applies to).
+# The bridal bonus has its OWN narrow list (not slots._ACCESSORY_JEWELLERY_FAMILY, which also holds
+# hair accessories, belts, brooches, cufflinks, rings and anklets: 6/30 first-draft picks were a
+# "Jada Billa / Hair Accessory"). Family -> regex over lower-cased product type + title.
+BRIDAL_JEWELLERY_FAMILIES: dict[str, re.Pattern[str]] = {
+    "necklace": re.compile(
+        r"\b(?:necklaces?|chokers?|haar|haram|rani haar|kundan set|polki set|temple set"
+        r"|jewell?ery sets?)\b"
+    ),
+    "earrings": re.compile(r"\b(?:earrings?|jhumkas?|jhumkis?|chandbalis?|chandbali)\b"),
+    "maang tikka": re.compile(r"\b(?:maang ?tikka|matha ?patti|tikka|passa)\b"),
+    "bangles": re.compile(r"\b(?:bangles?|kadas?|chooda|chura)\b"),
+    "nath": re.compile(r"\b(?:nath|nose ring|haathphool|hathphool)\b"),
+}
+# Anything here vetoes the bonus: hair ornaments, belts, brooches, cufflinks, anklets, key rings,
+# and hamper / gift / kit / box / organiser / trunk listings that merely mention a jewellery word.
+_BRIDAL_JEWELLERY_VETO: re.Pattern[str] = re.compile(
+    r"\b(?:hair|hairband|jada|juda|judo|belt|kamarbandh|kamarband|brooch(?:es)?|cufflinks?"
+    r"|anklets?|payal|key ?rings?|hampers?|gift|combo pack|kits?|box(?:es)?|organi[sz]ers?"
+    r"|trunks?)\b"
+)
 
-    "Real" means a jewellery-family word in the product type or title AND not a non-garment
-    (a "Bangle Box" or "Jewellery Organizer" is typed jewellery by some merchants).
+
+def bridal_jewellery_family(item: dict) -> str | None:
+    """Bridal-jewellery family name of ``item`` (``BRIDAL_JEWELLERY_FAMILIES`` key), else None.
+
+    Also None for non-garments (``is_non_fashion_item``) and for anything the veto pattern
+    matches. Used by the scorer and by ``scripts/bridal_jewellery_hit_rate.py``.
+    """
+    product_type = item.get("product_type") or ""
+    name = item.get("prod_name") or item.get("display_name") or ""
+    if is_non_fashion_item(product_type, name):
+        return None
+    text = f"{product_type} {name}".lower()
+    if _BRIDAL_JEWELLERY_VETO.search(text):
+        return None
+    for family, pattern in BRIDAL_JEWELLERY_FAMILIES.items():
+        if pattern.search(text):
+            return family
+    return None
+
+
+def _is_bridal_jewellery_pick(
+    slot_name: str, anchor_class: str, occasion_slug: str, gender: str, item: dict
+) -> bool:
+    """True when ``item`` is real bridal jewellery in the accessory slot of a WOMEN's one-piece
+    ethnic look for a formal-ethnic occasion (the case ``BRIDAL_JEWELLERY_BONUS`` applies to).
+
+    Women's looks only, and never a kids' item or an item whose own gender is not women's/unisex.
     """
     if (
         slot_name != "accessory"
         or anchor_class != "ethnic_one_piece"
+        or gender != "women"
         or occasion_slug not in _FORMAL_ETHNIC_OCCASIONS
     ):
         return False
-    product_type = item.get("product_type") or ""
-    name = item.get("prod_name") or item.get("display_name") or ""
-    if is_non_fashion_item(product_type, name):
+    if (item.get("gender") or "women").lower() in ("men", "boys", "kids"):
         return False
-    text = f"{product_type} {name}".lower()
-    return any(_contains_word(text, kw) for kw in _ACCESSORY_JEWELLERY_FAMILY)
+    name = item.get("prod_name") or item.get("display_name") or ""
+    if is_kids_item(name, item.get("detail_desc")):
+        return False
+    return bridal_jewellery_family(item) is not None
 
 
 def _score_candidates(
@@ -1930,7 +1969,7 @@ def _score_candidates(
             (base_score * 0.5 + c_score * 0.3 + 0.2) * (1.0 + fw_boost) + fab_delta + bt_delta
         )
 
-        if _is_bridal_jewellery_pick(slot_name, anchor_class, occasion_slug, item):
+        if _is_bridal_jewellery_pick(slot_name, anchor_class, occasion_slug, gender, item):
             final_score += BRIDAL_JEWELLERY_BONUS
 
         # Soft store-diversity preference: penalise (not exclude) candidates whose store is
