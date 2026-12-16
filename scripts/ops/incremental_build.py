@@ -19,6 +19,7 @@ scripts/build_clip_index.py, ``CLIPEncoder.encode_texts``); no image is download
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import io
 import json
@@ -34,6 +35,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from delta_fetch import SITEMAP_FILE  # noqa: E402
 from feed_delta_funnel import load_pages  # noqa: E402
 
 from src.refresh import incremental as inc  # noqa: E402
@@ -59,21 +61,34 @@ class FakeEmbedder:
 
 
 class RealEmbedder:
-    """MiniLM and CLIP text embedding of ``search_text``, loaded lazily. Local models only."""
+    """MiniLM and CLIP text embedding of ``search_text``, loaded lazily. Local models only.
+
+    Uses the PRODUCTION encoders (``ENCODER_BACKEND``, default ONNX, files under ``ONNX_MODEL_DIR``
+    from ``scripts/export_onnx.py``): ``dense_search.load_text_encoder`` and ``get_clip_encoder`` are
+    the same loaders the query path and the index builders call, so index and query vectors cannot
+    drift apart. ``ENCODER_BACKEND=torch`` loads sentence-transformers instead (same vectors).
+    """
 
     def __init__(self) -> None:
         import yaml  # noqa: PLC0415 - heavy deps only when this embedder is chosen
-        from sentence_transformers import SentenceTransformer  # noqa: PLC0415
 
         from src.retrieval.clip_encoder import get_clip_encoder  # noqa: PLC0415
+        from src.retrieval.dense_search import load_text_encoder  # noqa: PLC0415
 
         cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
-        self._text = SentenceTransformer(cfg["retrieval"]["dense_model"], device="cpu")
+        self._text = load_text_encoder(cfg["retrieval"]["dense_model"])
+        self._text_batch = int(cfg["retrieval"]["dense_batch_size"])
         self._clip = get_clip_encoder(cfg["clip"]["model"])
 
     def embed_text(self, texts: list[str]) -> np.ndarray:
+        """Same call as ``DenseRetriever.build_index``: batch 128, L2-normalised, float32."""
         return np.asarray(
-            self._text.encode(texts, normalize_embeddings=True, show_progress_bar=False),
+            self._text.encode(
+                texts,
+                batch_size=self._text_batch,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            ),
             dtype=np.float32,
         )
 
@@ -138,19 +153,81 @@ def load_brands(slugs: list[str]) -> dict[str, object]:
 
 
 def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
-    """FeedStores from a fetch_pass summary and its raw pages.
+    """FeedStores from a fetch summary and its raw pages.
 
-    An ``ok`` store with no saved pages is reported as ``no_pages`` (carried over): failing closed
-    beats rebuilding a store from nothing.
+    A legacy ``fetch_pass`` ``ok`` store with no saved pages is reported as ``no_pages`` (carried
+    over): failing closed beats rebuilding a store from nothing. A ``delta_fetch`` store (summary
+    row has ``meta``) is incremental: its pages hold only new/changed products, an empty page set is
+    legitimate, and ``known_ids`` (the ids of every handle in the meta) is authoritative once the
+    first crawl of the store is complete.
     """
     feeds: list[inc.FeedStore] = []
     for s in summary["stores"]:
-        if s["status"] != inc.OK:
-            feeds.append(inc.FeedStore(s["slug"], s["status"]))
+        meta = s.get("meta")
+        if meta is not None and s["status"] in (inc.OK, inc.PARTIAL):
+            known = {v[0] for v in meta["handles"].values() if v[0]}
+            handles = (
+                load_sitemap_handles(raw_dir, s["slug"]) if s.get("sitemap_complete") else None
+            )
+            feeds.append(
+                inc.FeedStore(
+                    s["slug"],
+                    s["status"],
+                    incremental=True,
+                    known_ids=known if meta.get("crawl") == "complete" else None,
+                    meta=meta,
+                    loader=lambda slug=s["slug"]: load_pages_latest(raw_dir, slug),
+                    sitemap_handles=handles,
+                    sitemap_complete=handles is not None,
+                    known_authoritative=s.get("page_mode") == "complete",
+                    sitemap_children=s.get("sitemap_children"),
+                )
+            )
             continue
-        products = load_pages(raw_dir, s["slug"])
-        feeds.append(inc.FeedStore(s["slug"], inc.OK if products else "no_pages", products))
+        if s["status"] != inc.OK:
+            feeds.append(
+                inc.FeedStore(s["slug"], s["status"], sitemap_children=s.get("sitemap_children"))
+            )
+            continue
+        has_pages = any(raw_dir.glob(f"{s['slug']}__p*.json.gz"))
+        feeds.append(
+            inc.FeedStore(
+                s["slug"],
+                inc.OK if has_pages else "no_pages",
+                loader=(lambda slug=s["slug"]: load_pages(raw_dir, slug)) if has_pages else None,
+            )
+        )
     return feeds
+
+
+def load_sitemap_handles(raw_dir: Path, slug: str) -> frozenset[str] | None:
+    """This run's full sitemap handle set for ``slug``, or None when absent/unreadable/empty.
+
+    None means "could not verify": the builder then drops nothing for the store (fail closed).
+    """
+    f = raw_dir / SITEMAP_FILE.format(slug=slug)
+    try:
+        handles = json.loads(gzip.decompress(f.read_bytes()))["handles"]
+        out = frozenset(str(h) for h in handles)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return out or None
+
+
+def load_pages_latest(raw_dir: Path, slug: str) -> list[dict]:
+    """Distinct products of ``<slug>__pNNNN.json.gz`` files, the NEWEST file winning per id.
+
+    ``delta_fetch`` numbers its page files after any already in the directory, so a re-fetched
+    product (changed since an earlier run whose build never finished) supersedes the older copy.
+    """
+    seen: set[object] = set()
+    out: list[dict] = []
+    for f in sorted(raw_dir.glob(f"{slug}__p*.json.gz"), reverse=True):
+        for p in json.loads(gzip.decompress(f.read_bytes()))["products"]:
+            if p.get("id") not in seen:
+                seen.add(p.get("id"))
+                out.append(p)
+    return out
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -172,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     summary = json.loads(args.fetch_summary.read_text(encoding="utf-8"))
     feeds = load_feeds(summary, args.raw_dir)
-    brands = load_brands([f.slug for f in feeds if f.status == inc.OK])
+    brands = load_brands([f.slug for f in feeds if f.status in (inc.OK, inc.PARTIAL)])
     embedder = RealEmbedder() if args.embedder == "real" else FakeEmbedder()
     res = inc.build_incremental(feeds, prev, make_prepare(brands), embedder)
     st.write_state(res.state, args.state_out)

@@ -1,0 +1,213 @@
+"""Dead-link sample of the SERVED catalogue (R3 6e dry run).
+
+Two steps, so the runner needs no catalogue file:
+
+    # offline, once (writes the committed sample; seed 42, <= 40 URLs, one per store first)
+    python scripts/ops/dead_link_sample.py make --catalogue <catalogue.parquet> --out sample.json
+
+    # on the GitHub runner (the only place that touches the stores)
+    python scripts/ops/dead_link_sample.py check --sample sample.json --out dead_links.json
+
+    # rollout dry run: sample the WOULD-BE index (the built index-state.npz, carried-over rows
+    # included), not the served catalogue; --prev-state marks rows carried over unchanged
+    python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
+        [--prev-state prev/index-state.npz] --out sample.json
+
+``check`` GETs each sampled product page (the stdlib client has no HEAD), https only, with the same
+identified User-Agent, robots.txt check and <= 1 request/s per domain as the feed fetcher. A 429 stops
+that domain for the run (no retry, no probing). Output: status counts per store. A redirect is
+followed by the client and shows as the final status, so a product that redirects to a live page counts
+as 200; only 404/410 (and network errors) are reported as dead.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import urllib.robotparser
+from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import refresh_feed as rf  # noqa: E402
+
+from src.config.store_registry import (  # noqa: E402
+    STORE_REGISTRY,
+    public_stores,
+    refreshable_stores,
+)
+
+MAX_URLS = 40
+SEED = 42  # project-wide determinism rule
+
+
+def make_sample(catalogue: Path, n: int = MAX_URLS) -> list[dict[str, str]]:
+    """Seeded sample: one served product per refreshable store first, then random fill up to ``n``."""
+    import pandas as pd  # noqa: PLC0415
+
+    df = pd.read_parquet(catalogue, columns=["article_id", "pdp_handle", "store"])
+    df["store"] = df["store"].fillna("").astype(str).str.lower()
+    df = df[df["store"].isin(public_stores() & refreshable_stores()) & df["pdp_handle"].notna()]
+    return _stratified(df.drop_duplicates("article_id"), n)
+
+
+def _stratified(df: Any, n: int) -> list[dict[str, str]]:
+    """Seeded sample of a frame (article_id, pdp_handle, store[, carried_over]): one row per store
+    first (stores in name order), then random fill up to ``n``. Deterministic for a given frame."""
+    first = df.groupby("store", group_keys=False).sample(n=1, random_state=SEED)
+    first = first.sort_values("store").head(n)
+    rest = df.drop(first.index)
+    fill = rest.sample(n=min(max(n - len(first), 0), len(rest)), random_state=SEED)
+    out = []
+    for r in [*first.itertuples(index=False), *fill.itertuples(index=False)]:
+        dom = STORE_REGISTRY[r.store].domain
+        item = {"store": r.store, "article_id": str(r.article_id),
+                "url": f"https://{dom}/products/{r.pdp_handle}"}
+        if hasattr(r, "carried_over"):
+            item["carried_over"] = bool(r.carried_over)  # type: ignore[assignment]
+        out.append(item)
+    return out
+
+
+def make_sample_from_state(
+    state: Path, prev_state: Path | None = None, n: int = MAX_URLS
+) -> list[dict[str, str]]:
+    """Seeded sample of the would-be rollout index (a built ``index-state.npz``).
+
+    Every row of the state is a candidate, whether newly fetched or carried over. With
+    ``prev_state``, a row whose (store, article_id, content_hash) is also in the previous state is
+    flagged ``carried_over``: it was not fetched or changed this run, so nothing this run has
+    verified it. Only public refreshable stores are sampled; rows without a handle are skipped.
+    """
+    import pandas as pd  # noqa: PLC0415
+
+    from src.refresh import state as st  # noqa: PLC0415
+
+    rows = st.read_rows_light(state)
+    prev_keys = {(a, b, c) for a, b, c, _ in st.read_rows_light(prev_state)} if prev_state else set()
+    recs = [
+        {
+            "article_id": aid,
+            "pdp_handle": row.get("pdp_handle"),
+            "store": store.lower(),
+            "carried_over": (store, aid, h) in prev_keys,
+        }
+        for store, aid, h, row in rows
+    ]
+    df = pd.DataFrame(recs, columns=["article_id", "pdp_handle", "store", "carried_over"])
+    ok = public_stores() & refreshable_stores()
+    df = df[df["store"].isin(ok) & df["pdp_handle"].notna() & (df["pdp_handle"] != "")]
+    return _stratified(df.drop_duplicates("article_id"), n)
+
+
+def check(
+    sample: list[dict[str, str]],
+    http_get: rf.HttpGet = rf.urllib_get,
+    throttle: rf.DomainThrottle | None = None,
+) -> dict[str, Any]:
+    """GET every sampled URL politely; return per-store status counts and the dead ones."""
+    th = throttle or rf.DomainThrottle()
+    headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
+    robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+    stopped: set[str] = set()
+    rows: list[dict[str, Any]] = []
+
+    def get(url: str, domain: str) -> rf.HttpResponse | None:
+        th.wait(domain)
+        try:
+            return http_get(url, headers, 20.0)
+        except rf.NetworkError:
+            return None
+
+    for item in sample[:MAX_URLS]:
+        domain = item["url"].split("/")[2]
+        status: str
+        if domain in stopped:
+            status = "skipped_after_429"
+        else:
+            if domain not in robots:
+                r = get(f"https://{domain}/robots.txt", domain)
+                if r is not None and r.status == 429:
+                    stopped.add(domain)
+                    robots[domain] = None
+                elif r is not None and r.status == 200:
+                    p = urllib.robotparser.RobotFileParser()
+                    p.parse(r.body.splitlines())
+                    robots[domain] = p
+                else:
+                    robots[domain] = None  # no robots.txt: nothing disallowed
+            parser = robots[domain]
+            if domain in stopped:
+                status = "skipped_after_429"
+            elif parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, item["url"]):
+                status = "robots_disallow"
+            else:
+                resp = get(item["url"], domain)
+                if resp is None:
+                    status = "network_error"
+                else:
+                    status = str(resp.status)
+                    if resp.status == 429:
+                        stopped.add(domain)  # stop this domain politely, never re-probe
+        rows.append({**item, "status": status})
+    per_store: dict[str, dict[str, int]] = {}
+    for row in rows:
+        per_store.setdefault(row["store"], Counter())[row["status"]] += 1  # type: ignore[arg-type]
+    carried = [r for r in rows if r.get("carried_over")]
+    return {
+        "n": len(rows),
+        "carried_over_sampled": len(carried),
+        "status_counts_carried_over": dict(Counter(r["status"] for r in carried)),
+        "status_counts": dict(Counter(r["status"] for r in rows)),
+        "per_store": {k: dict(v) for k, v in sorted(per_store.items())},
+        "dead": [r for r in rows if r["status"] in ("404", "410")],
+        "rows": rows,
+    }
+
+
+def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None) -> int:
+    """CLI entry (``make`` offline, ``check`` on the runner)."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    m = sub.add_parser("make")
+    m.add_argument("--catalogue", required=True, type=Path)
+    m.add_argument("--out", required=True, type=Path)
+    ms = sub.add_parser("make-from-state")
+    ms.add_argument("--state", required=True, type=Path)
+    ms.add_argument("--prev-state", type=Path, default=None)
+    ms.add_argument("--out", required=True, type=Path)
+    c = sub.add_parser("check")
+    c.add_argument("--sample", required=True, type=Path)
+    c.add_argument("--out", required=True, type=Path)
+    args = ap.parse_args(argv)
+    if args.cmd == "make":
+        args.out.write_text(json.dumps(make_sample(args.catalogue), indent=1), encoding="utf-8")
+        return 0
+    if args.cmd == "make-from-state":
+        sample = make_sample_from_state(args.state, args.prev_state)
+        args.out.write_text(json.dumps(sample, indent=1), encoding="utf-8")
+        carried = sum(bool(x.get("carried_over")) for x in sample)
+        print(f"sample from state: n={len(sample)} carried_over={carried}")
+        return 0
+    sample = json.loads(args.sample.read_text(encoding="utf-8"))
+    report = check(sample, **({"http_get": get} if get else {}))
+    args.out.write_text(json.dumps(report, indent=1), encoding="utf-8")
+    lines = ["| store | status counts |", "|---|---|"]
+    lines += [f"| {s} | {c} |" for s, c in report["per_store"].items()]
+    print(f"dead-link sample: n={report['n']} {report['status_counts']}")
+    print(
+        f"carried-over rows sampled: {report['carried_over_sampled']} "
+        f"{report['status_counts_carried_over']}"
+    )
+    print("\n".join(lines))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

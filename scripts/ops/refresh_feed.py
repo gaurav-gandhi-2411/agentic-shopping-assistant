@@ -136,10 +136,16 @@ class DomainThrottle:
 
     def set_min_interval(self, domain: str, seconds: float) -> None:
         """Raise (never lower) the interval for ``domain`` (robots Crawl-delay)."""
+        domain = domain.removeprefix("www.")
         self._interval[domain] = max(self._interval.get(domain, 0.0), seconds)
 
     def wait(self, domain: str) -> None:
-        """Block until the next request to ``domain`` is allowed, then record it."""
+        """Block until the next request to ``domain`` is allowed, then record it.
+
+        ``www.x`` and ``x`` share one budget: they are the same site (a sitemap may live on the
+        alias), so the 1 request/s ceiling must hold across both.
+        """
+        domain = domain.removeprefix("www.")
         with self._lock:
             interval = max(self.min_interval, self._interval.get(domain, 0.0))
             last = self._last.get(domain)
