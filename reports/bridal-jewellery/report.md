@@ -67,6 +67,15 @@ images; not a consensus label. The remaining follow-up is a colour/metal coheren
 title names a colour.
 
 
+## Cost of the extra pool (measured at 05af913, local index, warm, 29 timed wedding_guest looks per arm after 1 discarded)
+
+| round | bonus 0 (pool off) | bonus on |
+|---|---|---|
+| 1 (off then on) | p50 1023, p95 1126, max 1141 ms | p50 2052, p95 2266, max 3410 ms |
+| 2 (on then off) | p50 1313, p95 1705, max 1719 ms | p50 2070, p95 3529, max 3717 ms |
+
+The 4 extra sequential searches roughly double compose time for these looks (p50 +0.75 to +1.0 s), far above 150 ms. Budgeted looks use joint selection, which has a wall budget: over the 36-cell budget grid it fell back to greedy in 4 and 7 cells (two runs) with the pool on, 0 and 0 with it off. Grid result is unchanged (30/36 cells with >=3 cards, 0/36 over budget). Candidates for batching: run the 4 searches in a thread pool, memoise them per (query, filters) across anchors (the joint path already memoises), or cut to 2 queries (necklace set, earrings plus tikka).
+
 ## Scope of the bonus
 
 Women's looks only (`gender == "women"`), `ethnic_one_piece` anchors, occasions in `_FORMAL_ETHNIC_OCCASIONS`;
