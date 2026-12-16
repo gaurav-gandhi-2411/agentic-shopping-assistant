@@ -43,6 +43,15 @@ output paths (`docs/ops/incremental-build-rules.md` line 199, the usage line of
 6. Rollout (`deploy.yml`, index mode): tag smoke incl. `/readyz` build assertions, parity, docs routes, shift, post-shift check, automatic rollback.
 7. Retention only after a successful rollout.
 
+## Review fixes (verifier findings on 2607d1c)
+
+- H1: the two CI mypy ratchet errors are fixed in code (no ignores); `mypy-baseline.txt` is untouched because `scripts/mypy_ratchet.py --update` rewrites it from the local mypy run, which is environment dependent (local run: 84 "no longer occur" against CI's 52).
+- M1: every state row carries `real|fake|seed` (reused vectors keep the marker of their source row; the header carries the model ids). With `publish=true` the builder and the exporter run `--require-publishable`: a fake embedder, a fake row, or an unmarked row on a non-seed state (seed rows are recognised by the `served-seed` hash) is refused with the reason named. The publish run also refuses a `prev_run_id` that is not a "Catalogue refresh" run on master. Offline limit: the embedder of that earlier run cannot be queried, so the marker inside the downloaded state is the check that carries the weight. States written before the marker read as `unknown` and are therefore refused for publishing unless they are seeds.
+- M2: **needs GG's decision.** Master never deletes Cloud Run revisions; the merged deploy.yml deleted all but 5 on every code deploy. It is now opt-in (`workflow_dispatch` input `prune_revisions`, default false, code mode only, never on a push-triggered deploy or in rollout mode). Keep it opt-in, or remove the step, is GG's call.
+- L3: the rollout job passes `GCP_DEPLOY_WIF_PROVIDER` and `GCP_DEPLOY_SERVICE_ACCOUNT` only; `secrets: inherit` is gone.
+- Decision (a), article_id uniqueness: the serving loaders key on `article_id` alone (`src/retrieval/hybrid_search.py:407` `catalogue_df.set_index("article_id")`, `src/retrieval/sparse_search.py:164` and `:181` `_id_to_pos = {aid: i ...}`), not on (store, article_id). `state_to_build_dir.py` therefore refuses an `article_id` shared by two stores (test `test_the_same_article_id_in_two_stores_is_refused`). Whether the real feeds can collide is NOT MEASURED here (no feed was fetched); the refusal makes a collision loud instead of a silent shadow.
+- Decision (b): the large-drop and refresh alerts stay on publish runs only (the alert job); no change.
+
 ## Not resolved here (needs a human)
 
 - The publisher identity `stylemaitri-index-publisher` and its WIF binding do not exist (GG creates them); the workflow fails clearly without it and uses no other identity.
