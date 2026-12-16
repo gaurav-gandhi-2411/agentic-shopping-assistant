@@ -260,33 +260,58 @@ def load_sitemap(
         "head": _snippet(resp.body),
         **delta.count_entries(resp.body),
     }
+    # Every child is listed up front, fetched or not: a child that was never requested (budget,
+    # MAX_SITEMAPS) or never answered 200 stays ``status None`` / ``parsed False`` and the large-drop
+    # rule (src/refresh/incremental.py) reads that as an incomplete sitemap.
+    kids = delta.index_children(resp.body, domain)
     diag["children"] = []
-    sitemap: dict[str, str] = {}
-    followed = 0
-    for url, verdict in delta.index_children(resp.body, domain):
+    for url, verdict in kids:
         parts = urlsplit(url)
-        entry: dict[str, Any] = {"path": parts.path, "verdict": verdict}
+        entry: dict[str, Any] = {
+            "path": parts.path,
+            "verdict": verdict,
+            "status": None,
+            "parsed": False,
+            "handles": 0,
+        }
         if verdict == "foreign_host":
             entry["host"] = parts.hostname or ""
+        diag["children"].append(entry)
+    sitemap: dict[str, str] = {}
+    followed = 0
+    for (url, verdict), entry in zip(kids, diag["children"], strict=True):
         if verdict == "ok" and followed < delta.MAX_SITEMAPS:
             if budget.left < 1:
                 diag["exhausted"] = True
                 return None, diag
             followed += 1
             sub = _get(fx, url, res)
-            if sub is None or not _usable(sub, res, "product sitemap"):
+            if sub is None:
+                return None, diag
+            entry["status"] = sub.status  # recorded even when the answer is not usable
+            if not _usable(sub, res, "product sitemap"):
                 return None, diag
             entry.update(
-                status=sub.status,
                 content_type=sub.headers.get("content-type", ""),
                 chars=len(sub.body),
                 **delta.count_entries(sub.body),
             )
-            sitemap.update(delta.parse_product_sitemap(sub.body))
-        diag["children"].append(entry)
+            got = delta.parse_product_sitemap(sub.body)
+            entry.update(parsed=True, handles=len(got))
+            sitemap.update(got)
     if not diag["children"] and diag["index"].get("product_url"):
         # sitemap.xml is itself the product list (a <urlset>, no index; virgio, run D)
-        sitemap.update(delta.parse_product_sitemap(resp.body))
+        got = delta.parse_product_sitemap(resp.body)
+        sitemap.update(got)
+        diag["children"].append(
+            {
+                "path": "/sitemap.xml",
+                "verdict": "ok",
+                "status": resp.status,
+                "parsed": True,
+                "handles": len(got),
+            }
+        )
     return sitemap, diag
 
 
@@ -326,7 +351,7 @@ def diag_summary(diag: dict[str, Any]) -> str:
     followed = [
         f"{c['path']} HTTP {c['status']} urls={c['url']} products={c['product_url']}"
         for c in kids
-        if "status" in c
+        if c.get("status") is not None
     ]
     robots = diag.get("robots", {})
     return (
@@ -502,7 +527,14 @@ def delta_store(
         sitemap, diag = load_sitemap(fx, record, res, budget)
     except delta.SitemapError as exc:
         res.status, res.detail = SITEMAP_INVALID, str(exc)
+        info["sitemap_error"] = str(exc)
         return meta
+    # Per-child evidence (path, verdict, http status, parsed, handle count) for the builder's
+    # large-drop rule, kept on every path: a stopped or empty sitemap needs it for the alert too.
+    info["sitemap_children"] = [
+        {k: c.get(k) for k in ("path", "verdict", "status", "parsed", "handles")}
+        for c in diag.get("children", [])
+    ]
     if sitemap is None:  # a request stopped the store (res holds the reason) or the budget ran out
         if diag.get("exhausted"):
             res.status = PARTIAL
