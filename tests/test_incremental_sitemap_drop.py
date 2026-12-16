@@ -63,8 +63,28 @@ def _build(feed: inc.FeedStore, prev: st.IndexState):
     return inc.build_incremental([feed], prev, _prepare, FakeEmbedder())
 
 
+def _kids(*statuses: int | None) -> list[dict]:
+    """Fetch evidence of product child sitemaps: HTTP status per child (None = never requested)."""
+    return [
+        {
+            "path": f"/sitemap_products_{i}.xml",
+            "verdict": "ok",
+            "status": st_,
+            "parsed": st_ == 200,
+            "handles": 0,
+        }
+        for i, st_ in enumerate(statuses, 1)
+    ]
+
+
+CH_OK = _kids(200, 200)  # every child 200 and parsed
+
+
 def _partial(
-    handles: set[str] | None, complete: bool = True, products: list[dict] | None = None
+    handles: set[str] | None,
+    complete: bool = True,
+    products: list[dict] | None = None,
+    children: list[dict] | None = CH_OK,
 ) -> inc.FeedStore:
     products = products or []
     return inc.FeedStore(
@@ -74,6 +94,7 @@ def _partial(
         incremental=True,
         sitemap_handles=None if handles is None else frozenset(handles),
         sitemap_complete=complete,
+        sitemap_children=children,
     )
 
 
@@ -93,15 +114,97 @@ def test_partial_store_drops_absent_handles_keeps_the_rest_and_logs_per_store() 
     assert res.report["warnings"] == []
 
 
-def test_mohanlalsons_like_store_drops_most_rows_without_tripping_the_shrink_guard() -> None:
-    """1,733 served, 114 still in the sitemap (the architect's figure): the verified drop of
-    ~93% must not be undone by the shrink guard (which would carry all 1,733 rows over)."""
+def test_mohanlalsons_like_complete_plausible_sitemap_drops_the_absent_rows() -> None:
+    """Served 1,733, sitemap 2,257 handles (349 of the served ones among them), every child 200:
+    listed/previous = 1.30 >= 0.8, so the 1,384 absent rows drop. The verified drop of 80% of the
+    base must not be undone by the shrink guard (which would carry all 1,733 rows over)."""
     prev = _prev("s", range(1, 1734))
-    res = _build(_partial(_handles(*range(1, 115))), prev)
+    listed = _handles(*range(1, 350)) | {f"new{i}" for i in range(2257 - 349)}
+    res = _build(_partial(listed), prev)
     r = store_rep(res, "s")
-    assert (r["state_rows"], r["sitemap_dropped"], r["kept"]) == (1733, 1619, 114)
-    assert r["carry_reason"] == "" and r["sitemap_note"] == "large_drop"
-    assert len(res.report["warnings"]) == 1 and "LARGE" in res.report["warnings"][0]
+    assert len(listed) == 2257
+    assert (r["state_rows"], r["base_matched"], r["base_absent"]) == (1733, 349, 1384)
+    assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (1384, 349, "applied")
+    assert r["carry_reason"] == "" and r["sitemap_listed"] == 2257 and r["previous_known"] == 1733
+    assert res.report["warnings"] == [] and res.report["sitemap_alerts"] == []
+
+
+def test_count_collapse_below_80_percent_of_previous_known_keeps_rows_and_alerts() -> None:
+    """300 handles listed against 1,733 previous known (ratio 0.173): refuse, keep every row."""
+    prev = _prev("s", range(1, 1734))
+    res = _build(_partial(_handles(*range(1, 301))), prev)
+    r = store_rep(res, "s")
+    assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (0, 1733, "listed_below_floor")
+    (alert,) = res.report["sitemap_alerts"]
+    assert (alert["slug"], alert["reason"], alert["listed"], alert["previous_known"]) == (
+        "s",
+        "listed_below_floor",
+        300,
+        1733,
+    )
+    assert alert["ratio"] == round(300 / 1733, 4) and alert["floor_percent"] == 80
+    assert alert["children"] == CH_OK and "REFUSED" in res.report["warnings"][0]
+
+
+@pytest.mark.parametrize(("listed", "applies"), [(80, True), (79, False), (81, True)])
+def test_the_floor_is_exactly_0_8_of_previous_known(listed: int, applies: bool) -> None:
+    """previous 100: 80 listed is exactly 0.8 and applies; 79 refuses. Integer arithmetic."""
+    res = _build(_partial(_handles(*range(1, listed + 1))), _prev("s", range(1, 101)))
+    r = store_rep(res, "s")
+    assert (r["sitemap_note"] == "applied") is applies
+    assert r["kept"] == (listed if applies else 100)
+    assert bool(res.report["sitemap_alerts"]) is not applies
+
+
+@pytest.mark.parametrize(
+    "children",
+    [_kids(200, 503), _kids(200, None), _kids(200, 404), None, []],
+    ids=["child_5xx", "child_not_requested", "child_404", "no_evidence", "empty_evidence"],
+)
+def test_truncated_child_sitemap_means_no_drop_rows_kept_alert_numbers_present(children) -> None:
+    """A plausible count (2,257 vs 1,733) is not enough: one child not 200, not requested, or no
+    evidence at all is an incomplete read, and an incomplete read drops nothing."""
+    prev = _prev("s", range(1, 1734))
+    listed = _handles(*range(1, 350)) | {f"new{i}" for i in range(2257 - 349)}
+    res = _build(_partial(listed, children=children), prev)
+    r = store_rep(res, "s")
+    assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (0, 1733, "sitemap_child_failed")
+    (alert,) = res.report["sitemap_alerts"]
+    assert (alert["listed"], alert["previous_known"], alert["ratio"]) == (2257, 1733, 1.3024)
+    assert alert["children"] == (children or [])
+
+
+def test_a_stopped_store_with_a_failing_child_is_carried_and_alerted() -> None:
+    feed = inc.FeedStore("s", "http_error", sitemap_children=_kids(200, 503))
+    res = _build(feed, _prev("s", range(1, 51)))
+    r = store_rep(res, "s")
+    assert (r["carried_over"], r["sitemap_note"]) == (50, "sitemap_child_failed")
+    (alert,) = res.report["sitemap_alerts"]
+    assert (alert["previous_known"], alert["children"][1]["status"]) == (50, 503)
+
+
+def test_first_run_previous_known_is_the_seeded_served_count() -> None:
+    """Rows carrying the served-seed hash: previous known = the seeded served count, labelled."""
+    rows = [_row("s", n) for n in range(1, 101)]
+    for r_ in rows:
+        r_.content_hash = st.SEED_CONTENT_HASH
+    res = _build(
+        _partial(_handles(*range(1, 51))), st.IndexState(rows, {"s": "ok"}, "served-seed", {})
+    )
+    r = store_rep(res, "s")
+    assert (r["previous_known"], r["previous_known_source"], r["sitemap_note"]) == (
+        100,
+        "seeded_served",
+        "listed_below_floor",
+    )
+    assert res.report["sitemap_alerts"][0]["previous_known_source"] == "seeded_served"
+    plain = _build(_partial(_handles(*range(1, 51))), _prev("s", range(1, 101)))
+    assert store_rep(plain, "s")["previous_known_source"] == "state"
+
+
+def test_large_drop_ratio_constant_and_note_are_gone() -> None:
+    assert not hasattr(inc, "SITEMAP_DROP_LARGE_RATIO")
+    assert inc.SITEMAP_LISTED_FLOOR_PERCENT == 80
 
 
 def test_fetched_this_run_are_added_and_never_dropped() -> None:
@@ -119,7 +222,8 @@ def test_fetched_this_run_are_added_and_never_dropped() -> None:
         (None, True, "no_sitemap"),  # sitemap never read this run
         (_handles(*range(1, 41)), False, "sitemap_not_complete"),  # read not affirmed complete
         (set(), True, "sitemap_empty"),  # e.g. virgio sitemap_empty
-        ({"zzz1", "zzz2"}, True, "no_handle_overlap"),  # handle key mismatch: never wipe a store
+        # 45 listed >= 0.8 x 50 but none is a stored handle: a key mismatch never wipes a store
+        ({f"zzz{i}" for i in range(45)}, True, "no_handle_overlap"),
     ],
 )
 def test_fail_closed_keeps_every_served_row(handles, complete, note) -> None:
@@ -137,7 +241,7 @@ def test_rows_without_a_handle_cannot_be_checked_and_are_kept() -> None:
         "t",
         {},
     )
-    res = _build(_partial(_handles(*range(1, 11))), state)
+    res = _build(_partial(_handles(*range(1, 11)) | {f"x{i}" for i in range(22)}), state)
     r = store_rep(res, "s")
     assert (r["sitemap_dropped"], r["kept"]) == (
         20,
@@ -153,6 +257,7 @@ def _ok(handles: set[str] | None, products: list[dict] | None = None, **kw) -> i
         incremental=True,
         sitemap_handles=None if handles is None else frozenset(handles),
         sitemap_complete=handles is not None,
+        sitemap_children=CH_OK,
         **kw,
     )
 

@@ -180,11 +180,14 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
                     sitemap_handles=handles,
                     sitemap_complete=handles is not None,
                     known_authoritative=s.get("page_mode") == "complete",
+                    sitemap_children=s.get("sitemap_children"),
                 )
             )
             continue
         if s["status"] != inc.OK:
-            feeds.append(inc.FeedStore(s["slug"], s["status"]))
+            feeds.append(
+                inc.FeedStore(s["slug"], s["status"], sitemap_children=s.get("sitemap_children"))
+            )
             continue
         has_pages = any(raw_dir.glob(f"{s['slug']}__p*.json.gz"))
         feeds.append(

@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT))
 from src.refresh import state as st  # noqa: E402
 from src.refresh.incremental import _clean_row  # noqa: E402
 
-SEED_HASH = "served-seed"
+SEED_HASH = st.SEED_CONTENT_HASH
 
 
 class SeedError(Exception):

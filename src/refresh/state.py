@@ -25,6 +25,10 @@ import numpy as np
 # ~1.2 GB for 105K rows, twice over with the checksum copy). v2 files are still readable.
 SCHEMA_VERSION = 3
 READABLE_VERSIONS = (2, 3)
+# content_hash of every row of a state seeded from the SERVED catalogue (scripts/ops/
+# seed_state_from_served.py): the served index has no Shopify hash. The builder reads it to label the
+# large-drop rule's "previous known" count as the seeded served count on the first rollout run.
+SEED_CONTENT_HASH = "served-seed"
 TEXT_DIM = 384  # MiniLM, same as src/retrieval/build_manifest.DENSE_DIM
 CLIP_DIM = 512  # CLIP ViT-B/32 text space, same as build_manifest.CLIP_DIM
 
