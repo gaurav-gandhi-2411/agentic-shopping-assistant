@@ -35,6 +35,12 @@ name: Catalogue refresh
 # later successful run closes it. A failed refresh changes nothing in prod.
 
 on:
+  # THROWAWAY BRANCH ONLY (never merged): a workflow not on master cannot be dispatched, so the
+  # publish=false dry run is started by a push to this branch. On push every `inputs.*` is empty,
+  # so publish is false and the defaults below are spelled out with `||`.
+  push:
+    branches: [chore/catalogue-refresh-dryrun]
+    paths: [.github/workflows/catalogue-refresh.yml]
   workflow_dispatch:
     inputs:
       publish:
@@ -160,12 +166,12 @@ jobs:
     env:
       PUBLISH: ${{ inputs.publish }}
       STORES: ${{ inputs.stores }}
-      EMBEDDER: ${{ inputs.embedder }}
-      REQUESTS: ${{ inputs.requests_per_store }}
-      MIN_GAP: ${{ inputs.min_gap_s }}
-      PRODUCT_REQUESTS: ${{ inputs.product_requests_per_store }}
-      LASTMOD_RATIO: ${{ inputs.lastmod_unusable_ratio }}
-      OVERRIDES: ${{ inputs.store_overrides }}
+      EMBEDDER: ${{ inputs.embedder || 'real' }}
+      REQUESTS: ${{ inputs.requests_per_store || '60' }}
+      MIN_GAP: ${{ inputs.min_gap_s || '2.0' }}
+      PRODUCT_REQUESTS: ${{ inputs.product_requests_per_store || '40' }}
+      LASTMOD_RATIO: ${{ inputs.lastmod_unusable_ratio || '0.5' }}
+      OVERRIDES: ${{ inputs.store_overrides || 'mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40' }}
       PREV_RUN: ${{ inputs.prev_run_id }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -198,7 +204,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Restore ONNX encoders (real embedder only)
-        if: inputs.embedder == 'real'
+        if: (inputs.embedder || 'real') == 'real'
         id: onnx
         uses: actions/cache/restore@v6
         with:
@@ -206,7 +212,7 @@ jobs:
           key: onnx-models-${{ hashFiles('scripts/export_onnx.py', 'requirements-export.txt') }}
 
       - name: Require the ONNX encoders
-        if: inputs.embedder == 'real' && steps.onnx.outputs.cache-hit != 'true'
+        if: (inputs.embedder || 'real') == 'real' && steps.onnx.outputs.cache-hit != 'true'
         run: |
           echo "No cached ONNX export for this export script + requirements-export.txt hash."
           echo "Run the 'Export ONNX cache' workflow first (docs/ops/incremental-build-rules.md, section 7) or use embedder=fake."
@@ -215,7 +221,7 @@ jobs:
       # Builder vectors vs the prod encoder (cosine >= 0.9999 on 100 texts). REQUIRE_ONNX_MODELS=1
       # makes a missing export a failure instead of a skip.
       - name: Embedder parity test (real embedder only)
-        if: inputs.embedder == 'real'
+        if: (inputs.embedder || 'real') == 'real'
         env:
           REQUIRE_ONNX_MODELS: "1"
           ONNX_MODEL_DIR: ${{ github.workspace }}/onnx_models
