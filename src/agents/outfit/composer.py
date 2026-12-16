@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
 import math
 import re
@@ -89,6 +90,40 @@ STORE_DIVERSITY_PENALTY: float = 0.85
 # wins when any real piece survives the gates; dupatta/clutch still fill the slot when none does.
 # A lehenga/saree set usually ships its own dupatta, so the dupatta adds the least to the look.
 BRIDAL_JEWELLERY_BONUS: float = 0.2
+
+# Variety (2026-12-17). Diagnosis over the 30 wedding_guest looks: only 8-11 bridal-jewellery candidates
+# (median 10, 4 stores) passed the gates per look, the SAME ~10 for every anchor, because one jewellery
+# sub-query feeds the slot; 206 of 296 candidates have no colour, and the few coloured voylla pieces
+# out-score them on colour_score alone, so one necklace won ~every look. Two changes: (1) the pool also
+# gets one sub-query per bridal family, so it holds pieces from many stores; (2) among bridal-jewellery
+# candidates a stable per-(anchor, piece) hash adds up to BRIDAL_SPREAD, so near-tied pieces are chosen
+# differently per anchor but identically for the same anchor. 0.08 stays below the colour-clash penalty
+# (0.3 * 0.4 = 0.12) so a clearly clashing piece does not win on the hash alone.
+BRIDAL_SPREAD: float = 0.08
+BRIDAL_JEWELLERY_POOL_QUERIES: tuple[str, ...] = (
+    "necklace set ethnic festive",
+    "earrings jhumka ethnic festive",
+    "maang tikka ethnic festive",
+    "bangles kada chooda ethnic festive",
+)
+
+
+def _bridal_spread(anchor_id: str, item_id: str) -> float:
+    """Stable value in [0, 1) for an (anchor, piece) pair; no RNG, same inputs give the same value."""
+    digest = hashlib.sha256(f"{anchor_id}|{item_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
+def _is_bridal_pool_context(
+    slot_name: str, anchor_class: str, occasion_slug: str, gender: str
+) -> bool:
+    """True when the accessory pool should also be fed one sub-query per bridal jewellery family."""
+    return (
+        slot_name == "accessory"
+        and anchor_class == "ethnic_one_piece"
+        and gender == "women"
+        and occasion_slug in _FORMAL_ETHNIC_OCCASIONS
+    )
 
 # Absurd price-outlier guard (2026-07-23): an UNBUDGETED look must never
 # include a slot item priced far above the look's own hero (anchor) price.
@@ -624,6 +659,7 @@ def compose_outfit(
             budget_remaining=slot_budget,
             pairing_stats=pairing_stats,
             anchor_class=anchor_class,
+            anchor_id=str(seed_article_id),
             seen_stores=seen_stores,
             body_type=body_type,
             body_modifiers=body_modifiers,
@@ -985,6 +1021,7 @@ def _ranked_slot_options(
         fetch_price_max=fetch_cap,
         fetch_k=_JOINT_FETCH_K,
         gate_cache=gate_cache,
+        anchor_id=str(anchor["article_id"]),
     )
     ranked = _ranked_candidates(query=spec.search_query, **common)
     if not ranked and spec.slot_name == "bottom" and gender == "men":
@@ -1810,6 +1847,7 @@ def _score_candidates(
     body_modifiers: list[str] | None = None,
     formality_override: str | None = None,
     price_outlier_cap: float | None = None,
+    anchor_id: str = "",
 ) -> list[tuple[float, dict]]:
     """Run every hard gate + score every surviving candidate.
 
@@ -1969,8 +2007,12 @@ def _score_candidates(
             (base_score * 0.5 + c_score * 0.3 + 0.2) * (1.0 + fw_boost) + fab_delta + bt_delta
         )
 
-        if _is_bridal_jewellery_pick(slot_name, anchor_class, occasion_slug, gender, item):
-            final_score += BRIDAL_JEWELLERY_BONUS
+        if BRIDAL_JEWELLERY_BONUS and _is_bridal_jewellery_pick(
+            slot_name, anchor_class, occasion_slug, gender, item
+        ):
+            final_score += BRIDAL_JEWELLERY_BONUS + BRIDAL_SPREAD * _bridal_spread(
+                anchor_id, str(item["article_id"])
+            )
 
         # Soft store-diversity preference: penalise (not exclude) candidates whose store is
         # already represented in the current look, so a near-tied item from a new store wins.
@@ -2009,6 +2051,7 @@ def _ranked_candidates(
     fetch_price_max: float | None = None,
     fetch_k: int = 40,
     gate_cache: dict | None = None,
+    anchor_id: str = "",
 ) -> list[tuple[float, dict]]:
     """Every gate-passing candidate for one slot as (score, item), best first.
 
@@ -2052,6 +2095,12 @@ def _ranked_candidates(
     family_queries = (
         split_accessory_query_by_family(query) if slot_name == "accessory" else []
     )
+    if (
+        family_queries
+        and BRIDAL_JEWELLERY_BONUS
+        and _is_bridal_pool_context(slot_name, anchor_class, occasion_slug, gender)
+    ):
+        family_queries = [*family_queries, *BRIDAL_JEWELLERY_POOL_QUERIES]
 
     def _fetch(top_k: int, text: str | None = None) -> list[dict]:
         if not family_queries:
@@ -2110,6 +2159,7 @@ def _ranked_candidates(
                     budget_remaining=None,
                     pairing_stats=None,
                     anchor_class=anchor_class,
+                    anchor_id=anchor_id,
                     seen_stores=None,
                     neutral_fallback_ids=set(),
                 )
@@ -2129,6 +2179,7 @@ def _ranked_candidates(
         budget_remaining=budget_remaining,
         pairing_stats=pairing_stats,
         anchor_class=anchor_class,
+        anchor_id=anchor_id,
         seen_stores=seen_stores,
         neutral_fallback_ids=neutral_fallback_ids,
         body_type=body_type,
@@ -2183,6 +2234,7 @@ def _ranked_candidates(
                 budget_remaining=budget_remaining,
                 pairing_stats=pairing_stats,
                 anchor_class=anchor_class,
+                anchor_id=anchor_id,
                 seen_stores=seen_stores,
                 neutral_fallback_ids=set(),
                 body_type=body_type,
@@ -2219,6 +2271,7 @@ def _ranked_candidates(
                 budget_remaining=budget_remaining,
                 pairing_stats=pairing_stats,
                 anchor_class=anchor_class,
+                anchor_id=anchor_id,
                 seen_stores=seen_stores,
                 neutral_fallback_ids=set(),
                 body_type=body_type,
@@ -2347,6 +2400,7 @@ def swap_slot_in_look(
         budget_remaining=budget_remaining,
         pairing_stats=pairing_stats,
         anchor_class=anchor_class,
+        anchor_id=str(seed_item["article_id"]),
         seen_stores=seen_stores,
         price_outlier_cap=price_outlier_cap,
         body_type=body_type,

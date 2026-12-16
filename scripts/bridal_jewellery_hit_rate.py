@@ -134,7 +134,18 @@ def main() -> None:
             composer.BRIDAL_JEWELLERY_BONUS = bonus
             rows = run_arm(df, retriever, seeds, occasion)
             summary = summarise(rows)
-            out["occasions"][occasion][arm] = {**summary, "rows": rows}
+            picks = [
+                [
+                    r["seed_title"],
+                    (r["accessory"] or {}).get("store"),
+                    (r["accessory"] or {}).get("title"),
+                ]
+                for r in rows
+            ]
+            out["occasions"][occasion][arm] = {
+                **summary,
+                **({"picks": picks} if arm == "after" else {}),
+            }
             print(
                 f"{occasion} {arm}: filled {summary['filled']}/{summary['n']}, "
                 f"bridal jewellery {summary['jewellery']}/{summary['n']}, "
@@ -145,8 +156,8 @@ def main() -> None:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
     first = args.occasions.split(",")[0]
-    for r in [r for r in out["occasions"][first]["after"]["rows"] if r["jewellery"]][:3]:
-        print("example:", r["seed_title"], "->", r["accessory"])
+    for p in out["occasions"][first]["after"]["picks"][:10]:
+        print("pick:", p)
 
 
 if __name__ == "__main__":

@@ -1811,6 +1811,53 @@ class TestBridalAccessorySlotHermetic:
         item = {"product_type": product_type, "prod_name": name}
         assert _is_bridal_jewellery_pick(slot, anchor_class, occasion, gender, item) is expected
 
+    @staticmethod
+    def _near_tied_jewellery_pool() -> object:
+        """Eight colourless bridal pieces from 4 stores with near-identical retrieval scores,
+        plus a dupatta and a hair ornament that must never be picked for variety."""
+
+        class _Pool:
+            def __init__(self) -> None:
+                self.queries: list[str] = []
+
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                self.queries.append(query)
+                words = set(query.lower().split())
+                if "heels" in words:
+                    return []
+                items = [
+                    {**_accessory_item(f"J{i}", f"Kundan Necklace Set {i}", "Necklace Sets",
+                                       0.01 + i * 1e-4),
+                     "colour": None, "store": f"store{i % 4}"}
+                    for i in range(8)
+                ]
+                items.append({**_accessory_item("H1", "Gold Jada Billa Hair Accessory", "jewellery",
+                                                0.05), "colour": None})
+                items.append(_accessory_item("DUP1", "Red Bridal Dupatta", "dupatta", 0.05))
+                return items
+
+        return _Pool()
+
+    def _picked_ids(self, anchor_ids: list[str]) -> list[str]:
+        out = []
+        for aid in anchor_ids:
+            look = compose_outfit(
+                _bridal_seed_row(aid), self._near_tied_jewellery_pool(),
+                seed_article_id=aid, occasion_slug="wedding_guest", gender="women",
+            )
+            acc = self._accessory(look)
+            assert acc is not None
+            out.append(acc["article_id"])
+        return out
+
+    def test_different_anchors_spread_across_near_tied_jewellery(self) -> None:
+        picks = self._picked_ids([f"BRIDE_{i}" for i in range(12)])
+        assert all(p.startswith("J") for p in picks), picks  # never a non-family item
+        assert len(set(picks)) >= 4, picks
+
+    def test_same_anchor_always_gets_the_same_piece(self) -> None:
+        assert self._picked_ids(["BRIDE_X"] * 3) == self._picked_ids(["BRIDE_X"]) * 3
+
     def test_kids_item_never_gets_the_bonus(self) -> None:
         from src.agents.outfit.composer import _is_bridal_jewellery_pick
 

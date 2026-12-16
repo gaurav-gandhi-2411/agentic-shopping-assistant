@@ -1,5 +1,5 @@
 {
-  "commit": "dc944108686cffe6e83d6a80323fe74dbd0afa01",
+  "commit": "c011783bb0d1d8e0e72566aa360f1ca3d7e2db47",
   "n_seeds": 30,
   "bonus_shipped": 0.2,
   "occasions": {
@@ -13,742 +13,171 @@
         },
         "distinct_pieces": 8,
         "top_store": "tjori",
-        "top_store_share": "24/30",
-        "rows": [
-          {
-            "seed": "8576430407830",
-            "seed_title": "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8644004937878",
-            "seed_title": "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Mustard allover embriodred phoolkari dupatta",
-              "price_inr": 1319.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8498446499990",
-            "seed_title": "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "ishhaara",
-              "product_type": "bag",
-              "title": "Antique Gold Engraved Bridal Clutch Bag with Peacock Motif",
-              "price_inr": 7999.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8569692520598",
-            "seed_title": "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8581113544854",
-            "seed_title": "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "5-elements",
-              "product_type": "bag",
-              "title": "Geometric Embroidered Clutch Clutches",
-              "price_inr": 7400.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8664480022678",
-            "seed_title": "Bottle Green Floral Embroidered Silk Blend Saree",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8641050935446",
-            "seed_title": "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "5-elements",
-              "product_type": "bag",
-              "title": "Pink Beaded Embroidered Potli Clutch Potli Clutches",
-              "price_inr": 5300.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8583018905750",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8562380243094",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605205069974",
-            "seed_title": "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Maroon allover embriodred phoolkari dupatta",
-              "price_inr": 1319.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8583013367958",
-            "seed_title": "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Mustard allover embriodred phoolkari dupatta",
-              "price_inr": 1319.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8602971603094",
-            "seed_title": "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8544263241878",
-            "seed_title": "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8562381717654",
-            "seed_title": "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8581107941526",
-            "seed_title": "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8522332504214",
-            "seed_title": "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8509156262038",
-            "seed_title": "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8510112661654",
-            "seed_title": "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8649833873558",
-            "seed_title": "Black Embellished Tissue Saree With Unstiched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8661211316374",
-            "seed_title": "Orange Ethnic Motif Self Design Silk Blend Saree",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8609235239062",
-            "seed_title": "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Mustard allover embriodred phoolkari dupatta",
-              "price_inr": 1319.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8635952136342",
-            "seed_title": "Green Embellished Tissue Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8585281306774",
-            "seed_title": "Purple Printed Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8560319922326",
-            "seed_title": "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605202972822",
-            "seed_title": "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "5-elements",
-              "product_type": "bag",
-              "title": "Geometric Embroidered Clutch Clutches",
-              "price_inr": 7400.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8585282748566",
-            "seed_title": "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "5-elements",
-              "product_type": "bag",
-              "title": "Pink Beaded Embroidered Potli Clutch Potli Clutches",
-              "price_inr": 5300.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8544199573654",
-            "seed_title": "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605203923094",
-            "seed_title": "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8609235370134",
-            "seed_title": "Multi Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "ishhaara",
-              "product_type": "bag",
-              "title": "Cotton Fabric Printed Embroidery Box Clutch",
-              "price_inr": 3400.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8479882805398",
-            "seed_title": "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          }
-        ]
+        "top_store_share": "24/30"
       },
       "after": {
         "n": 30,
         "filled": 30,
         "jewellery": 30,
         "families": {
-          "necklace": 29,
-          "earrings": 1
+          "earrings": 6,
+          "maang tikka": 11,
+          "necklace": 13
         },
-        "distinct_pieces": 4,
+        "distinct_pieces": 17,
         "top_store": "voylla",
-        "top_store_share": "28/30",
-        "rows": [
-          {
-            "seed": "8576430407830",
-            "seed_title": "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8644004937878",
-            "seed_title": "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8498446499990",
-            "seed_title": "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "ishhaara",
-              "product_type": "Necklace",
-              "title": "Victorian Necklace With Danglings",
-              "price_inr": 12620.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8569692520598",
-            "seed_title": "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8581113544854",
-            "seed_title": "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8664480022678",
-            "seed_title": "Bottle Green Floral Embroidered Silk Blend Saree",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8641050935446",
-            "seed_title": "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8583018905750",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8562380243094",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605205069974",
-            "seed_title": "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8583013367958",
-            "seed_title": "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8602971603094",
-            "seed_title": "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8544263241878",
-            "seed_title": "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8562381717654",
-            "seed_title": "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8581107941526",
-            "seed_title": "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8522332504214",
-            "seed_title": "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8509156262038",
-            "seed_title": "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8510112661654",
-            "seed_title": "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8649833873558",
-            "seed_title": "Black Embellished Tissue Saree With Unstiched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8661211316374",
-            "seed_title": "Orange Ethnic Motif Self Design Silk Blend Saree",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8609235239062",
-            "seed_title": "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8635952136342",
-            "seed_title": "Green Embellished Tissue Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8585281306774",
-            "seed_title": "Purple Printed Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8560319922326",
-            "seed_title": "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605202972822",
-            "seed_title": "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8585282748566",
-            "seed_title": "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8544199573654",
-            "seed_title": "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605203923094",
-            "seed_title": "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8609235370134",
-            "seed_title": "Multi Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "southtemplejewellery",
-              "product_type": "earrings",
-              "title": "Small Antique Gold-Plated Bali R-2169",
-              "price_inr": 599.0
-            },
-            "family": "earrings",
-            "jewellery": true
-          },
-          {
-            "seed": "8479882805398",
-            "seed_title": "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads",
-              "price_inr": 1299.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          }
+        "top_store_share": "15/30",
+        "picks": [
+          [
+            "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Layered Scallop Dual Tone Jhumka Earrings - Antique Elegance"
+          ],
+          [
+            "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Divine Grace Antique Maang Tikka T-13"
+          ],
+          [
+            "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Bagh E Fiza Pastel Jhumka Layered Earrings"
+          ],
+          [
+            "Bottle Green Floral Embroidered Silk Blend Saree",
+            "5-elements",
+            "Emerald Flare"
+          ],
+          [
+            "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Victorian Necklace with Kundan - VC-N21"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "thejewelbox",
+            "Rose Gold Five Star Green Stone Pendant Necklace"
+          ],
+          [
+            "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Manora Maang Tikka"
+          ],
+          [
+            "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Layered Scallop Dual Tone Jhumka Earrings - Antique Elegance"
+          ],
+          [
+            "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Bagh E Fiza Pastel Jhumka Layered Earrings"
+          ],
+          [
+            "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Green Color Victorian Necklace Set with Kundan - VC-S8GR"
+          ],
+          [
+            "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Bagh E Fiza Pastel Jhumka Layered Earrings"
+          ],
+          [
+            "Black Embellished Tissue Saree With Unstiched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Orange Ethnic Motif Self Design Silk Blend Saree",
+            "voylla",
+            "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads"
+          ],
+          [
+            "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Green Embellished Tissue Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Purple Printed Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Purple Enamel and Stones Gold Plated Brass Jewellery Set"
+          ],
+          [
+            "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
+            "sukkhi",
+            "Sukkhi Modern Rose Gold Plated AD Stones & Beads Choker Necklace Set With Earring And Maangtika | Jewellery Set For Women|NS107533"
+          ],
+          [
+            "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Purple Enamel and Stones Gold Plated Brass Jewellery Set"
+          ],
+          [
+            "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Multi Printed Cotton Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Stunning Antique Finish Gold-Plated Maang Tikka T-11"
+          ],
+          [
+            "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ]
         ]
       }
     },
@@ -762,742 +191,172 @@
         },
         "distinct_pieces": 8,
         "top_store": "tjori",
-        "top_store_share": "24/30",
-        "rows": [
-          {
-            "seed": "8576430407830",
-            "seed_title": "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8644004937878",
-            "seed_title": "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Mustard allover embriodred phoolkari dupatta",
-              "price_inr": 1319.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8498446499990",
-            "seed_title": "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "ishhaara",
-              "product_type": "bag",
-              "title": "Antique Gold Engraved Bridal Clutch Bag with Peacock Motif",
-              "price_inr": 7999.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8569692520598",
-            "seed_title": "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8581113544854",
-            "seed_title": "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "5-elements",
-              "product_type": "bag",
-              "title": "Geometric Embroidered Clutch Clutches",
-              "price_inr": 7400.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8664480022678",
-            "seed_title": "Bottle Green Floral Embroidered Silk Blend Saree",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8641050935446",
-            "seed_title": "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "5-elements",
-              "product_type": "bag",
-              "title": "Pink Beaded Embroidered Potli Clutch Potli Clutches",
-              "price_inr": 5300.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8583018905750",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8562380243094",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605205069974",
-            "seed_title": "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Maroon allover embriodred phoolkari dupatta",
-              "price_inr": 1319.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8583013367958",
-            "seed_title": "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Mustard allover embriodred phoolkari dupatta",
-              "price_inr": 1319.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8602971603094",
-            "seed_title": "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8544263241878",
-            "seed_title": "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8562381717654",
-            "seed_title": "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8581107941526",
-            "seed_title": "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8522332504214",
-            "seed_title": "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8509156262038",
-            "seed_title": "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8510112661654",
-            "seed_title": "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8649833873558",
-            "seed_title": "Black Embellished Tissue Saree With Unstiched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8661211316374",
-            "seed_title": "Orange Ethnic Motif Self Design Silk Blend Saree",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8609235239062",
-            "seed_title": "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Mustard allover embriodred phoolkari dupatta",
-              "price_inr": 1319.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8635952136342",
-            "seed_title": "Green Embellished Tissue Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8585281306774",
-            "seed_title": "Purple Printed Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8560319922326",
-            "seed_title": "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605202972822",
-            "seed_title": "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "5-elements",
-              "product_type": "bag",
-              "title": "Geometric Embroidered Clutch Clutches",
-              "price_inr": 7400.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8585282748566",
-            "seed_title": "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "5-elements",
-              "product_type": "bag",
-              "title": "Pink Beaded Embroidered Potli Clutch Potli Clutches",
-              "price_inr": 5300.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8544199573654",
-            "seed_title": "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605203923094",
-            "seed_title": "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Green Color Silk Organza Embroidered Dupatta",
-              "price_inr": 479.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8609235370134",
-            "seed_title": "Multi Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "ishhaara",
-              "product_type": "bag",
-              "title": "Cotton Fabric Printed Embroidery Box Clutch",
-              "price_inr": 3400.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8479882805398",
-            "seed_title": "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "tjori",
-              "product_type": "dupatta",
-              "title": "Light Purple Color Silk Organza Embroidered Dupatta",
-              "price_inr": 1039.0
-            },
-            "family": null,
-            "jewellery": false
-          }
-        ]
+        "top_store_share": "24/30"
       },
       "after": {
         "n": 30,
         "filled": 30,
         "jewellery": 30,
         "families": {
-          "necklace": 29,
-          "earrings": 1
+          "necklace": 13,
+          "maang tikka": 11,
+          "earrings": 5,
+          "bangles": 1
         },
-        "distinct_pieces": 3,
+        "distinct_pieces": 16,
         "top_store": "voylla",
-        "top_store_share": "28/30",
-        "rows": [
-          {
-            "seed": "8576430407830",
-            "seed_title": "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8644004937878",
-            "seed_title": "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8498446499990",
-            "seed_title": "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "ishhaara",
-              "product_type": "Necklace",
-              "title": "Victorian Necklace With Danglings",
-              "price_inr": 12620.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8569692520598",
-            "seed_title": "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8581113544854",
-            "seed_title": "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8664480022678",
-            "seed_title": "Bottle Green Floral Embroidered Silk Blend Saree",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8641050935446",
-            "seed_title": "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8583018905750",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8562380243094",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605205069974",
-            "seed_title": "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8583013367958",
-            "seed_title": "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8602971603094",
-            "seed_title": "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8544263241878",
-            "seed_title": "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8562381717654",
-            "seed_title": "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8581107941526",
-            "seed_title": "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8522332504214",
-            "seed_title": "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8509156262038",
-            "seed_title": "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8510112661654",
-            "seed_title": "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8649833873558",
-            "seed_title": "Black Embellished Tissue Saree With Unstiched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8661211316374",
-            "seed_title": "Orange Ethnic Motif Self Design Silk Blend Saree",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8609235239062",
-            "seed_title": "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8635952136342",
-            "seed_title": "Green Embellished Tissue Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8585281306774",
-            "seed_title": "Purple Printed Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8560319922326",
-            "seed_title": "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605202972822",
-            "seed_title": "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8585282748566",
-            "seed_title": "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8544199573654",
-            "seed_title": "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605203923094",
-            "seed_title": "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8609235370134",
-            "seed_title": "Multi Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "southtemplejewellery",
-              "product_type": "jhumka",
-              "title": "Elegant Laxmi Antique Gold-Plated Jhumka R-1172",
-              "price_inr": 1099.0
-            },
-            "family": "earrings",
-            "jewellery": true
-          },
-          {
-            "seed": "8479882805398",
-            "seed_title": "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Brass Embellished Long Fusion Necklace Set",
-              "price_inr": 1669.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          }
+        "top_store_share": "8/30",
+        "picks": [
+          [
+            "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
+            "vastramay",
+            "Women's Gold & Green Rhodium Plated Necklace"
+          ],
+          [
+            "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
+            "ishhaara",
+            "Long Haram With Jhumka Earrings"
+          ],
+          [
+            "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Bottle Green Floral Embroidered Silk Blend Saree",
+            "5-elements",
+            "Emerald Flare"
+          ],
+          [
+            "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Victorian Necklace with Kundan - VC-N21"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Manora Maang Tikka"
+          ],
+          [
+            "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Brass Embellished Long Fusion Necklace Set"
+          ],
+          [
+            "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Green Color Victorian Necklace Set with Kundan - VC-S8GR"
+          ],
+          [
+            "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
+            "daivik",
+            "Openable Peacock Kada with Interchangeable Colour Bangles (10 Shades)"
+          ],
+          [
+            "Black Embellished Tissue Saree With Unstiched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Orange Ethnic Motif Self Design Silk Blend Saree",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Green Embellished Tissue Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Purple Printed Georgette Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
+            "sukkhi",
+            "Studio Sukkhi Pretty Pink Meenakari Work With Kundan And Gold Plated Jhumka/Jhumki Earrings For Women And Gilrs E105774"
+          ],
+          [
+            "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Multi Printed Cotton Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Stunning Antique Finish Gold-Plated Maang Tikka T-11"
+          ],
+          [
+            "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ]
         ]
       }
     },
@@ -1511,741 +370,171 @@
         },
         "distinct_pieces": 1,
         "top_store": "voylla",
-        "top_store_share": "30/30",
-        "rows": [
-          {
-            "seed": "8576430407830",
-            "seed_title": "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8644004937878",
-            "seed_title": "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8498446499990",
-            "seed_title": "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8569692520598",
-            "seed_title": "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8581113544854",
-            "seed_title": "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8664480022678",
-            "seed_title": "Bottle Green Floral Embroidered Silk Blend Saree",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8641050935446",
-            "seed_title": "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8583018905750",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8562380243094",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605205069974",
-            "seed_title": "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8583013367958",
-            "seed_title": "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8602971603094",
-            "seed_title": "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8544263241878",
-            "seed_title": "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8562381717654",
-            "seed_title": "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8581107941526",
-            "seed_title": "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8522332504214",
-            "seed_title": "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8509156262038",
-            "seed_title": "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8510112661654",
-            "seed_title": "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8649833873558",
-            "seed_title": "Black Embellished Tissue Saree With Unstiched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8661211316374",
-            "seed_title": "Orange Ethnic Motif Self Design Silk Blend Saree",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8609235239062",
-            "seed_title": "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8635952136342",
-            "seed_title": "Green Embellished Tissue Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8585281306774",
-            "seed_title": "Purple Printed Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8560319922326",
-            "seed_title": "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605202972822",
-            "seed_title": "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8585282748566",
-            "seed_title": "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8544199573654",
-            "seed_title": "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8605203923094",
-            "seed_title": "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8609235370134",
-            "seed_title": "Multi Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          },
-          {
-            "seed": "8479882805398",
-            "seed_title": "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "bag",
-              "title": "Midnight Luxe Beaded Clutch Bag",
-              "price_inr": 1739.0
-            },
-            "family": null,
-            "jewellery": false
-          }
-        ]
+        "top_store_share": "30/30"
       },
       "after": {
         "n": 30,
         "filled": 30,
         "jewellery": 30,
         "families": {
-          "necklace": 30
+          "necklace": 9,
+          "maang tikka": 15,
+          "earrings": 6
         },
-        "distinct_pieces": 1,
+        "distinct_pieces": 13,
         "top_store": "voylla",
-        "top_store_share": "30/30",
-        "rows": [
-          {
-            "seed": "8576430407830",
-            "seed_title": "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8644004937878",
-            "seed_title": "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8498446499990",
-            "seed_title": "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8569692520598",
-            "seed_title": "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8581113544854",
-            "seed_title": "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8664480022678",
-            "seed_title": "Bottle Green Floral Embroidered Silk Blend Saree",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8641050935446",
-            "seed_title": "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8583018905750",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8562380243094",
-            "seed_title": "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605205069974",
-            "seed_title": "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8583013367958",
-            "seed_title": "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8602971603094",
-            "seed_title": "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8544263241878",
-            "seed_title": "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8562381717654",
-            "seed_title": "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8581107941526",
-            "seed_title": "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8522332504214",
-            "seed_title": "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8509156262038",
-            "seed_title": "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8510112661654",
-            "seed_title": "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8649833873558",
-            "seed_title": "Black Embellished Tissue Saree With Unstiched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8661211316374",
-            "seed_title": "Orange Ethnic Motif Self Design Silk Blend Saree",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8609235239062",
-            "seed_title": "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8635952136342",
-            "seed_title": "Green Embellished Tissue Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8585281306774",
-            "seed_title": "Purple Printed Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8560319922326",
-            "seed_title": "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605202972822",
-            "seed_title": "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8585282748566",
-            "seed_title": "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8544199573654",
-            "seed_title": "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8605203923094",
-            "seed_title": "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8609235370134",
-            "seed_title": "Multi Printed Cotton Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          },
-          {
-            "seed": "8479882805398",
-            "seed_title": "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
-            "accessory": {
-              "store": "voylla",
-              "product_type": "Necklace Sets",
-              "title": "Festive Hues Pearls Adorned Gold Plated Jewellery Set",
-              "price_inr": 1199.0
-            },
-            "family": "necklace",
-            "jewellery": true
-          }
+        "top_store_share": "15/30",
+        "picks": [
+          [
+            "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
+            "vastramay",
+            "Women's Gold & Green Rhodium Plated Necklace"
+          ],
+          [
+            "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Victorian Layered Traditional Necklace"
+          ],
+          [
+            "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
+            "ishhaara",
+            "Victorian Layered Traditional Necklace"
+          ],
+          [
+            "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Antique Peacock Temple Maang Tikka T-2"
+          ],
+          [
+            "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Bottle Green Floral Embroidered Silk Blend Saree",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Manora Maang Tikka"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Lunar Cascade"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Manora Maang Tikka"
+          ],
+          [
+            "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Victorian Earrings with Kundan - VC-EAR9"
+          ],
+          [
+            "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Victorian Earrings with Kundan - VC-EAR11"
+          ],
+          [
+            "Black Embellished Tissue Saree With Unstiched Blouse Piece",
+            "voylla",
+            "Festive Hues Yellow Gold Plated Faux Pearls Adorned Brass Jewellery Set"
+          ],
+          [
+            "Orange Ethnic Motif Self Design Silk Blend Saree",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Antique Peacock Temple Maang Tikka T-2"
+          ],
+          [
+            "Green Embellished Tissue Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Panchhi Kashni Detachable Sheesh Patti Maang Tikka"
+          ],
+          [
+            "Purple Printed Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Yellow Gold Plated Faux Pearls Adorned Brass Jewellery Set"
+          ],
+          [
+            "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "vastramay",
+            "Women's Gold & Green Rhodium Plated Necklace"
+          ],
+          [
+            "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Panchhi Kashni Detachable Sheesh Patti Maang Tikka"
+          ],
+          [
+            "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Yellow Gold Plated Faux Pearls Adorned Brass Jewellery Set"
+          ],
+          [
+            "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Yellow Gold Plated Faux Pearls Adorned Brass Jewellery Set"
+          ],
+          [
+            "Multi Printed Cotton Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Victorian Layered Traditional Necklace"
+          ],
+          [
+            "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ]
         ]
       }
     }
