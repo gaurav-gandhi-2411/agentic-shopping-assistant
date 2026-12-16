@@ -227,7 +227,7 @@ def test_retention_only_after_a_successful_rollout_and_never_deletes(
     refresh: dict[str, Any],
 ) -> None:
     job = refresh["jobs"]["retain"]
-    assert job["if"] == "needs.rollout.result == 'success'"
+    assert job["if"] == "${{ !cancelled() && needs.rollout.result == 'success' }}"
     runs = " ".join(s.get("run", "") for s in job["steps"])
     assert "expire_builds.py" in runs and "--apply" in runs and "--keep 3" in runs
     assert "delete" not in runs.replace("deletes", "")  # no delete verb anywhere in the job

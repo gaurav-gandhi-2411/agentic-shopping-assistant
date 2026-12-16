@@ -391,7 +391,7 @@ jobs:
 
   publish:
     needs: build
-    if: needs.build.result == 'success'
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -493,8 +493,8 @@ jobs:
   preflight:
     needs: publish
     if: >-
-      inputs.publish == true && github.ref == 'refs/heads/master' &&
-      needs.publish.result == 'success' && needs.publish.outputs.published == 'true'
+      ${{ !cancelled() && inputs.publish == true && github.ref == 'refs/heads/master' &&
+      needs.publish.result == 'success' && needs.publish.outputs.published == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -542,8 +542,9 @@ jobs:
   rollout:
     needs: [publish, preflight]
     if: >-
-      inputs.publish == true && needs.preflight.result == 'success' &&
-      needs.publish.outputs.published == 'true' && needs.publish.outputs.build_id != ''
+      ${{ !cancelled() && inputs.publish == true && needs.publish.result == 'success' &&
+      needs.preflight.result == 'success' && needs.publish.outputs.published == 'true' &&
+      needs.publish.outputs.build_id != '' }}
     permissions:
       contents: read
       actions: read
@@ -559,7 +560,7 @@ jobs:
   # passed). It sets customTime; the bucket lifecycle rule deletes 2 days later. Never deletes.
   retain:
     needs: [publish, rollout]
-    if: needs.rollout.result == 'success'
+    if: ${{ !cancelled() && needs.rollout.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -659,6 +660,13 @@ jobs:
           for PAIR in "seed:$R_SEED" "build:$R_BUILD" "publish:$R_PUBLISH" "preflight:$R_PREFLIGHT" "rollout:$R_ROLLOUT" "retain:$R_RETAIN"; do
             case "${PAIR#*:}" in failure|cancelled) FAILED="${FAILED:+$FAILED,}${PAIR%%:*}" ;; esac
           done
+          # A good build whose validate+publish job did not run (skipped or never started) must never
+          # end green: that is the silent-skip a missing status function caused (dry run 49912305830).
+          publish_did_not_run=false
+          if [ "$R_BUILD" = "success" ] && [ "$R_PUBLISH" != "success" ]; then
+            publish_did_not_run=true
+            case ",$FAILED," in *,publish,*) ;; *) FAILED="${FAILED:+$FAILED,}publish" ;; esac
+          fi
           OUTCOME=success
           if [ -n "$FAILED" ]; then OUTCOME=failure; fi
           # An empty/garbled summary is fine: refresh_alert.py then alerts with "no summary produced".
@@ -670,3 +678,4 @@ jobs:
             python3 scripts/ops/refresh_alert.py --repo "$REPO" --run-url "$RUN_URL" \
               --issue-json state_dl/issue.json --outcome "$DROP"
           fi
+          if [ "$publish_did_not_run" = true ]; then echo "::error::build succeeded but the publish job result was '$R_PUBLISH'"; exit 1; fi
