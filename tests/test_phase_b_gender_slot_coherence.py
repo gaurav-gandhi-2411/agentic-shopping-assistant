@@ -1703,6 +1703,71 @@ class TestBridalAccessorySlotHermetic:
         accessory = self._accessory(look)
         assert accessory is not None and accessory["article_id"].startswith("JEW")
 
+    @staticmethod
+    def _colour_matched_dupatta_pool() -> _FamilyPoolRetriever:
+        """Jewellery retrieved with a LOW score; a colour-matched dupatta with a high one."""
+
+        class _Pool(_FamilyPoolRetriever):
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                out = super().search(query, top_k, filters)
+                for c in out:
+                    if c["article_id"] == "DUP1":
+                        c.update(colour="red", score=0.03)
+                    elif c["article_id"] == "CLU1":
+                        c.update(score=0.03)
+                    elif c["article_id"].startswith("JEW"):
+                        c.update(colour="gold", score=0.01)
+                return out
+
+        return _Pool()
+
+    def test_real_jewellery_beats_a_colour_matched_dupatta(self) -> None:
+        """Root cause of 0/30 on the real index: the slot score is ~0.2 + 0.3 * colour, so a
+        colour-matched dupatta out-scored every jewellery piece. Fails with the bonus off."""
+        look = compose_outfit(
+            _bridal_seed_row("BRIDE4"), self._colour_matched_dupatta_pool(),
+            seed_article_id="BRIDE4", occasion_slug="wedding_guest", gender="women",
+        )
+        accessory = self._accessory(look)
+        assert accessory is not None and accessory["article_id"].startswith("JEW"), accessory
+
+    def test_without_the_bonus_the_colour_matched_dupatta_wins(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Control for the test above: proves the fixture really reproduces the old loss."""
+        monkeypatch.setattr("src.agents.outfit.composer.BRIDAL_JEWELLERY_BONUS", 0.0)
+        look = compose_outfit(
+            _bridal_seed_row("BRIDE5"), self._colour_matched_dupatta_pool(),
+            seed_article_id="BRIDE5", occasion_slug="wedding_guest", gender="women",
+        )
+        accessory = self._accessory(look)
+        assert accessory is not None and accessory["article_id"] == "DUP1", accessory
+
+    @pytest.mark.parametrize(
+        ("slot", "anchor_class", "occasion", "product_type", "name", "expected"),
+        [
+            ("accessory", "ethnic_one_piece", "wedding_guest", "Necklace Sets",
+             "Kundan Polki Necklace Set", True),
+            ("accessory", "ethnic_one_piece", "sangeet", "earrings", "Gold Jhumka", True),
+            # Veto: a "Bangle Box" is a non-garment typed jewellery, never a pick.
+            ("accessory", "ethnic_one_piece", "wedding_guest", "bangle",
+             "Red Velvet Embroidered Bangle Box", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "dupatta", "Red Dupatta", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "bag", "Gold Clutch", False),
+            ("accessory", "ethnic_one_piece", "office", "necklace", "Pendant Necklace", False),
+            ("accessory", "western_top", "wedding_guest", "necklace", "Gold Necklace", False),
+            ("footwear", "ethnic_one_piece", "wedding_guest", "necklace", "Gold Necklace", False),
+        ],
+    )
+    def test_bridal_jewellery_pick_predicate(
+        self, slot: str, anchor_class: str, occasion: str, product_type: str, name: str,
+        expected: bool,
+    ) -> None:
+        from src.agents.outfit.composer import _is_bridal_jewellery_pick
+
+        item = {"product_type": product_type, "prod_name": name}
+        assert _is_bridal_jewellery_pick(slot, anchor_class, occasion, item) is expected
+
 
 # ---------------------------------------------------------------------------
 # 9. Offline real-index composition checks (requires_index)
@@ -1949,15 +2014,6 @@ class TestOfflineRealIndexCompositionEvidence:
             )
             assert accessory is not None, f"accessory slot empty for {ptype} anchor {seed_id}"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "Known gap, surfaced by PR #153 (non-garment filter): over these 30 public seeds real "
-            "jewellery wins the bridal accessory slot 0 times. On master the test passed only "
-            "because 2 trials were won by a 'Bangle Box' (a non-garment). strict=True so the "
-            "test fails loudly the day the composer really fixes it; then remove this marker."
-        ),
-    )
     @pytest.mark.eval_statistical
     def test_bridal_wedding_look_has_a_real_shot_at_jewellery(
         self, _unified_index: tuple, monkeypatch: pytest.MonkeyPatch
@@ -1992,6 +2048,10 @@ class TestOfflineRealIndexCompositionEvidence:
         So each trial now uses its own explicit PUBLIC women's ethnic anchor
         (deterministic sample, random_state=42) and the public-only serving
         mode is pinned, which is what users get. The assertion is unchanged.
+
+        2026-12-17: the composer gap is fixed (composer.BRIDAL_JEWELLERY_BONUS); the xfail(strict)
+        from PR #153 is removed. Measured on these 30 seeds: real jewellery 0/30 before, 30/30
+        after (scripts/bridal_jewellery_hit_rate.py, reports/bridal-jewellery/).
         """
         from src.config.store_registry import public_stores
 

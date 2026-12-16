@@ -29,12 +29,14 @@ from src.agents.outfit.joint import (
 )
 from src.agents.outfit.occasions import get_occasion
 from src.agents.outfit.slots import (
+    _ACCESSORY_JEWELLERY_FAMILY,
     _FORMAL_ETHNIC_OCCASIONS,
     ETHNIC_BOTTOM_KEYWORDS,
     FOOTWEAR_KEYWORDS,
     NON_OUTFIT_ITEM_CLASSES,
     SLOT_ALLOWED_CLASSES,
     WESTERN_BOTTOM_KEYWORDS,
+    _contains_word,
     accessory_query_matches,
     classify_anchor,
     classify_item,
@@ -59,6 +61,7 @@ from src.catalogue.cleaning import (
     is_occasion_merchandise_name,
     is_occasion_merchandise_type,
 )
+from src.catalogue.hygiene import is_non_fashion_item
 from src.config.stores import build_pdp_url
 from src.retrieval.hybrid_search import HybridRetriever, normalize_prod_name
 
@@ -78,6 +81,16 @@ FLYWHEEL_MIN_SIGNALS: int = 10
 # a same-store candidate needs to score >~18% higher than the best other-store candidate to
 # still be picked; near-tied candidates from a new store win instead.
 STORE_DIVERSITY_PENALTY: float = 0.85
+
+# Bridal jewellery preference (2026-12-17). A one-piece ethnic anchor (lehenga/saree/anarkali)
+# for a formal-ethnic occasion has ONE accessory slot shared by dupatta, clutch and jewellery.
+# The pool does hold jewellery (390 of 2,610 pooled candidates over 30 public seeds, 350 of them
+# surviving every gate), but the slot's score is ~0.2 + 0.3*colour_score, so a colour-matched
+# dupatta or clutch beat the best jewellery by 0.003-0.04 in 30/30 looks: real jewellery won 0/30.
+# The bonus is additive and exceeds the largest colour swing (0.3 * 0.5 = 0.15), so jewellery
+# wins when any real piece survives the gates; dupatta/clutch still fill the slot when none does.
+# A lehenga/saree set usually ships its own dupatta, so the dupatta adds the least to the look.
+BRIDAL_JEWELLERY_BONUS: float = 0.2
 
 # Absurd price-outlier guard (2026-07-23): an UNBUDGETED look must never
 # include a slot item priced far above the look's own hero (anchor) price.
@@ -1716,6 +1729,29 @@ class _BiasedRetriever:
 _WESTERN_BOTTOM_FALLBACK_PRODUCT_TYPE: str = "trousers"
 
 
+def _is_bridal_jewellery_pick(
+    slot_name: str, anchor_class: str, occasion_slug: str, item: dict
+) -> bool:
+    """True when ``item`` is real jewellery in the accessory slot of a one-piece ethnic look
+    for a formal-ethnic occasion (the case ``BRIDAL_JEWELLERY_BONUS`` applies to).
+
+    "Real" means a jewellery-family word in the product type or title AND not a non-garment
+    (a "Bangle Box" or "Jewellery Organizer" is typed jewellery by some merchants).
+    """
+    if (
+        slot_name != "accessory"
+        or anchor_class != "ethnic_one_piece"
+        or occasion_slug not in _FORMAL_ETHNIC_OCCASIONS
+    ):
+        return False
+    product_type = item.get("product_type") or ""
+    name = item.get("prod_name") or item.get("display_name") or ""
+    if is_non_fashion_item(product_type, name):
+        return False
+    text = f"{product_type} {name}".lower()
+    return any(_contains_word(text, kw) for kw in _ACCESSORY_JEWELLERY_FAMILY)
+
+
 def _score_candidates(
     candidates: list[dict],
     *,
@@ -1893,6 +1929,9 @@ def _score_candidates(
         final_score = (
             (base_score * 0.5 + c_score * 0.3 + 0.2) * (1.0 + fw_boost) + fab_delta + bt_delta
         )
+
+        if _is_bridal_jewellery_pick(slot_name, anchor_class, occasion_slug, item):
+            final_score += BRIDAL_JEWELLERY_BONUS
 
         # Soft store-diversity preference: penalise (not exclude) candidates whose store is
         # already represented in the current look, so a near-tied item from a new store wins.
