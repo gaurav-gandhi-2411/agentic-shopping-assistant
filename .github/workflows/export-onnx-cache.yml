@@ -10,6 +10,11 @@ name: Export ONNX cache
 
 on:
   workflow_dispatch:
+  # THROWAWAY BRANCH ONLY (never merged): Actions caches are branch-scoped and a workflow that is
+  # not on master cannot be dispatched, so the dry-run branch exports its own ONNX cache on push.
+  push:
+    branches: [chore/catalogue-refresh-dryrun]
+    paths: [.github/workflows/export-onnx-cache.yml]
 
 concurrency:
   group: export-onnx-cache
