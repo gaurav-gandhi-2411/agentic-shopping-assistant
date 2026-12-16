@@ -5,7 +5,7 @@ the previous state file (optional on the first run), and writes the new state fi
 a markdown report. Rules: docs/ops/incremental-build-rules.md. Core logic: src/refresh/incremental.py.
 NOT wired into prod: it writes no index, no bucket and calls no cloud API.
 
-Dry-run command (6e, run by the orchestrator via the incremental-build-dry-run workflow):
+Dry-run command (6e, run by the orchestrator via the catalogue-refresh workflow (publish=false)):
     python scripts/ops/fetch_pass.py --out fetch.json --raw-dir raw --only voylla,libas
     python scripts/ops/incremental_build.py --fetch-summary fetch.json --raw-dir raw \\
         --state-out out/index-state.npz --report-json out/report.json --report-md out/report.md

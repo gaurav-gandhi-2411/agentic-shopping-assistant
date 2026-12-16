@@ -1,4 +1,4 @@
-"""scripts/ops/refresh_alert.py lifecycle + static guards on .github/workflows/refresh-index.yml.
+"""scripts/ops/refresh_alert.py lifecycle + static guards on .github/workflows/catalogue-refresh.yml.
 
 Hermetic: a fake ``gh`` runner; the workflow is only parsed (actionlint is run separately, see
 DEPLOY.md "Verifying the workflows without running them").
@@ -17,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 import refresh_alert as ra  # noqa: E402
 
 RUN = "https://github.com/o/r/actions/runs/1"
-WF = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "refresh-index.yml"
+WF = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "catalogue-refresh.yml"
 FAIL = {
     "stage": "fetch",
     "exit_code": 3,
@@ -107,6 +107,73 @@ def test_the_secret_like_text_in_the_detail_is_redacted() -> None:
     assert "x" * 20 not in body and "[redacted]" in body
 
 
+# --- the refused-sitemap-drop issue (own fixed title, same lifecycle) ----------------------
+
+ISSUE_BODY = "1 store(s) kept their rows because the sitemap drop was refused."
+
+
+def test_refused_drop_creates_one_issue_with_its_own_title_and_label() -> None:
+    gh = FakeGh()
+    action = ra.apply(
+        "o/r", "failure", {}, RUN, runner=gh, title=ra.SITEMAP_TITLE, body=ISSUE_BODY
+    )
+    assert action.kind == "create"
+    create = next(c for c in gh.calls if c[0][:2] == ["issue", "create"])
+    assert ra.SITEMAP_TITLE in create[0] and "prod-alert" in create[0]
+    assert create[1] == ISSUE_BODY
+
+
+def test_refused_drop_comments_on_the_open_issue_and_ignores_the_refresh_failure_issue() -> None:
+    gh = FakeGh(open_issues=f"4\t{ra.ALERT_TITLE}\n7\t{ra.SITEMAP_TITLE}\n")
+    action = ra.apply(
+        "o/r", "failure", {}, RUN, runner=gh, title=ra.SITEMAP_TITLE, body=ISSUE_BODY
+    )
+    assert (action.kind, action.numbers) == ("comment", (7,))
+    assert "issue create" not in gh.verbs()
+
+
+def test_a_clean_run_closes_only_the_refused_drop_issue() -> None:
+    gh = FakeGh(open_issues=f"4\t{ra.ALERT_TITLE}\n7\t{ra.SITEMAP_TITLE}\n")
+    action = ra.apply("o/r", "success", {}, RUN, runner=gh, title=ra.SITEMAP_TITLE)
+    assert (action.kind, action.numbers) == ("close", (7,))
+    close = next(c for c in gh.calls if c[0][:2] == ["issue", "close"])
+    assert close[0][2] == "7"
+
+
+def test_cli_issue_json_rejects_a_forged_title_or_empty_body(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[Any] = []
+    monkeypatch.setattr(ra, "apply", lambda *a, **k: calls.append((a, k)))
+    bad = tmp_path / "issue.json"
+    for payload in ('{"title": "something else", "body": "x"}', '{"title": "%s", "body": " "}' % ra.SITEMAP_TITLE, "{oops"):
+        bad.write_text(payload, encoding="utf-8")
+        argv = ["--repo", "o/r", "--run-url", RUN, "--issue-json", str(bad), "--outcome", "failure"]
+        assert ra.main(argv) == 1
+    assert calls == []  # nothing reached GitHub
+
+
+def test_cli_issue_json_passes_the_rendered_title_and_body(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake_apply(*args: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return ra.canary.IssueAction("create")
+
+    monkeypatch.setattr(ra, "apply", fake_apply)
+    f = tmp_path / "issue.json"
+    f.write_text('{"title": "%s", "body": "rows token=%s"}' % (ra.SITEMAP_TITLE, "x" * 20), encoding="utf-8")
+    argv = ["--repo", "o/r", "--run-url", RUN, "--issue-json", str(f), "--outcome", "failure"]
+    assert ra.main(argv) == 0
+    assert seen["title"] == ra.SITEMAP_TITLE and "x" * 20 not in seen["body"]  # redacted
+    # success does not need the file at all
+    seen.clear()
+    argv = ["--repo", "o/r", "--run-url", RUN, "--issue-json", str(tmp_path / "gone.json"), "--outcome", "success"]
+    assert ra.main(argv) == 0 and seen["title"] == ra.SITEMAP_TITLE and "body" not in seen
+
+
 # --- static guards on the workflow ---------------------------------------------------------
 
 
@@ -117,35 +184,94 @@ def wf() -> dict[str, Any]:
     return data
 
 
+def _as_list(x: Any) -> list[str]:
+    return [x] if isinstance(x, str) else list(x)
+
+
+def _runs(job: dict[str, Any]) -> str:
+    return "\n".join(s.get("run", "") for s in job["steps"])
+
+
 def test_workflow_has_no_default_permissions_and_least_privilege_per_job(wf: dict[str, Any]) -> None:
     assert wf["permissions"] == {}
-    refresh, alert = wf["jobs"]["refresh"], wf["jobs"]["alert"]
-    assert refresh["permissions"] == {"contents": "read", "id-token": "write"}
-    assert alert["permissions"] == {"contents": "read", "issues": "write"}
-    assert "id-token" not in alert["permissions"]
+    jobs = wf["jobs"]
+    assert jobs["build"]["permissions"] == {"contents": "read", "actions": "read"}  # no cloud identity
+    assert jobs["publish"]["permissions"] == {"contents": "read", "id-token": "write"}
+    assert jobs["seed"]["permissions"] == {"contents": "read", "id-token": "write"}
+    assert jobs["alert"]["permissions"] == {"contents": "read", "issues": "write"}
+    holders = [n for n, j in jobs.items() if "issues" in (j.get("permissions") or {})]
+    assert holders == ["alert"]
 
 
-def test_workflow_never_cancels_a_running_refresh(wf: dict[str, Any]) -> None:
-    assert wf["concurrency"] == {"group": "refresh-index", "cancel-in-progress": False}
+def test_workflow_never_cancels_a_running_refresh_and_has_no_schedule(wf: dict[str, Any]) -> None:
+    assert wf["concurrency"] == {"group": "catalogue-refresh", "cancel-in-progress": False}
+    assert list(wf["on"]) == ["workflow_dispatch"]  # daily schedule is a later PR
 
 
-def test_dry_run_is_the_manual_default_and_schedule_needs_the_pause_switch(
+def test_publish_input_defaults_to_false_and_embedder_to_real(wf: dict[str, Any]) -> None:
+    inputs = wf["on"]["workflow_dispatch"]["inputs"]
+    assert inputs["publish"]["default"] is False and inputs["publish"]["type"] == "boolean"
+    assert inputs["embedder"]["default"] == "real"
+    assert inputs["requests_per_store"]["default"] == "60"
+    assert inputs["min_gap_s"]["default"] == "2.0"
+
+
+def test_build_job_holds_no_cloud_identity_and_never_publishes(wf: dict[str, Any]) -> None:
+    build = wf["jobs"]["build"]
+    assert not any("auth@" in s.get("uses", "") for s in build["steps"])
+    runs = _runs(build)
+    assert "--publish" not in runs and "refresh_index.py" not in runs
+    assert "gcloud" not in runs and "gsutil" not in runs
+    # the publish=true guards run before anything is fetched
+    validate = next(s for s in build["steps"] if s.get("name") == "Validate inputs")["run"]
+    assert "refs/heads/master" in validate and "embedder=real" in validate and "stores must be empty" in validate
+
+
+def test_publish_flag_only_when_publish_input_is_true_and_bucket_only_on_master(
     wf: dict[str, Any],
 ) -> None:
-    dispatch = wf["on"]["workflow_dispatch"]["inputs"]["dry_run"]
-    assert dispatch["default"] is True and dispatch["type"] == "boolean"
-    cond = " ".join(wf["jobs"]["refresh"]["if"].split())
-    assert "github.ref == 'refs/heads/master'" in cond
-    assert "vars.REFRESH_ENABLED == 'true'" in cond
-    assert "github.repository ==" in cond
-    assert wf["on"]["schedule"][0]["cron"].split()[1] in {"20", "21", "22", "23", "0", "1"}
+    job = wf["jobs"]["publish"]
+    run = next(s for s in job["steps"] if s.get("id") == "run")["run"]
+    assert '"$DO_PUBLISH" = "true"' in run and "FLAGS+=(--publish)" in run
+    assert run.index("FLAGS+=(--publish)") < run.index("refresh_index.py")
+    assert '"$GITHUB_REF" = "refs/heads/master"' in run and "--local-store" in run  # branch: no cloud
+    auth = next(s for s in job["steps"] if s.get("id") == "auth")
+    assert auth["if"] == "github.ref == 'refs/heads/master'"
 
 
-def test_no_workflow_secret_is_read_and_publish_is_flagged_only_when_not_dry(
+def test_missing_publisher_identity_fails_clearly_and_never_falls_back(wf: dict[str, Any]) -> None:
+    for name in ("seed", "publish"):
+        steps = wf["jobs"][name]["steps"]
+        auth = next(s for s in steps if s.get("id") == "auth")
+        assert auth["with"]["service_account"] == "${{ env.PUBLISHER_SA }}"
+        fail = next(s for s in steps if "never falls back" in s.get("run", ""))
+        assert "steps.auth.outcome != 'success'" in fail["if"] and "exit 1" in fail["run"]
+        assert "DEPLOYER_SA" not in str(steps)  # no second identity anywhere in these jobs
+    assert "stylemaitri-index-publisher@" in wf["env"]["PUBLISHER_SA"]
+
+
+def test_rollout_is_unreachable_without_publish_and_a_published_build(wf: dict[str, Any]) -> None:
+    jobs = wf["jobs"]
+    chain = {"preflight": {"publish"}, "rollout": {"publish", "preflight"}, "retain": {"publish", "rollout"}}
+    for name, needs in chain.items():
+        assert set(_as_list(jobs[name]["needs"])) == needs
+    for name in ("preflight", "rollout"):
+        cond = " ".join(jobs[name]["if"].split())
+        assert "inputs.publish == true" in cond and "needs.publish.outputs.published == 'true'" in cond
+    assert "refs/heads/master" in jobs["preflight"]["if"]
+
+
+def test_large_drop_alert_is_rendered_in_build_and_opened_only_by_the_alert_job(
     wf: dict[str, Any],
 ) -> None:
+    render = next(s for s in wf["jobs"]["build"]["steps"] if s.get("id") == "alert")["run"]
+    assert "-m src.refresh.sitemap_alert --report out/report.json --out issue.json" in render
+    alert = wf["jobs"]["alert"]
+    assert "inputs.publish == true" in alert["if"]  # a rehearsal is not a production event
+    run = next(s for s in alert["steps"] if s.get("name") == "Update prod-alert issues")["run"]
+    assert "--issue-json state_dl/issue.json" in run and "R_BUILD" in run
+
+
+def test_no_workflow_secret_is_read_besides_the_github_token() -> None:
     text = WF.read_text(encoding="utf-8")
-    assert "secrets." not in text.replace("secrets.GITHUB_TOKEN", "")
-    run = next(s for s in wf["jobs"]["refresh"]["steps"] if s.get("id") == "run")["run"]
-    assert '"$DRY_RUN" != "true"' in run and "--publish" in run
-    assert run.index("--publish") < run.index("refresh_index.py")  # flags are built beforehand
+    assert "secrets." not in text.replace("secrets.GITHUB_TOKEN", "").replace("secrets: inherit", "")

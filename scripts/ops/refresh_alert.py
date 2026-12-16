@@ -24,8 +24,12 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import canary  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from src.refresh import sitemap_alert  # noqa: E402
+
 ALERT_TITLE = "StyleMaitri index refresh is failing"
 ALERT_LABEL = canary.ALERT_LABEL
+SITEMAP_TITLE = sitemap_alert.TITLE  # stable: the refused-drop alert is one issue, updated not duplicated
 
 
 def load_summary(path: Path | None) -> dict[str, Any]:
@@ -72,7 +76,7 @@ def build_body(
         "Production is untouched: the serving revision still runs its pinned build.",
         f"[Workflow run]({run_url})",
         "",
-        "*Managed by the refresh-index workflow; the title is used to deduplicate alerts.*",
+        "*Managed by the catalogue-refresh workflow; the title is used to deduplicate alerts.*",
     ]
     return "\n".join(lines)
 
@@ -84,8 +88,16 @@ def apply(
     run_url: str,
     runner: canary.GhRunner = canary.gh,
     failed_jobs: str = "",
+    title: str = ALERT_TITLE,
+    body: str | None = None,
+    recovered: str = "the index refresh succeeded",
 ) -> canary.IssueAction:
-    """Run the lifecycle against GitHub. ``outcome`` is ``failure`` or ``success``."""
+    """Run the lifecycle against GitHub. ``outcome`` is ``failure`` or ``success``.
+
+    ``title``/``body`` let a caller with its own fixed-title alert (the catalogue refresh's
+    large-drop refusal, ``src/refresh/sitemap_alert.py``) reuse the same lifecycle: ``body`` replaces
+    the generated failure text, and only open issues with exactly ``title`` are considered.
+    """
     listed = runner(
         [
             "issue", "list", "--repo", repo, "--label", ALERT_LABEL, "--state", "open",
@@ -96,8 +108,8 @@ def apply(
     )  # fmt: skip
     open_issues = []
     for line in listed.splitlines():
-        num, _, title = line.partition("\t")
-        if title.strip() == ALERT_TITLE and num.isdigit():
+        num, _, line_title = line.partition("\t")
+        if line_title.strip() == title and num.isdigit():
             open_issues.append(int(num))
     action = canary.decide_issue_action("fail" if outcome == "failure" else "pass", open_issues)
     if action.kind == "create":
@@ -115,21 +127,21 @@ def apply(
             )  # fmt: skip
         runner(
             [
-                "issue", "create", "--repo", repo, "--title", ALERT_TITLE,
+                "issue", "create", "--repo", repo, "--title", title,
                 "--label", ALERT_LABEL, "--body-file", "-",
             ],
-            build_body(summary, run_url, "## Index refresh failed\n\nDetected", failed_jobs),
+            body or build_body(summary, run_url, "## Index refresh failed\n\nDetected", failed_jobs),
         )  # fmt: skip
     elif action.kind == "comment":
         runner(
             ["issue", "comment", str(action.numbers[0]), "--repo", repo, "--body-file", "-"],
-            build_body(summary, run_url, "Still failing", failed_jobs),
+            body or build_body(summary, run_url, "Still failing", failed_jobs),
         )
     elif action.kind == "close":
         for n in action.numbers:
             runner(
                 ["issue", "comment", str(n), "--repo", repo, "--body-file", "-"],
-                f"**Recovered**: the index refresh succeeded. [Workflow run]({run_url})",
+                f"**Recovered**: {recovered}. [Workflow run]({run_url})",
             )
             runner(["issue", "close", str(n), "--repo", repo, "--reason", "completed"], None)
     return action
@@ -143,7 +155,27 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--summary", type=Path, default=None)
     ap.add_argument("--outcome", choices=("failure", "success"), required=True)
     ap.add_argument("--failed-jobs", default="", help="comma-separated job names, e.g. rollout")
+    ap.add_argument(
+        "--issue-json",
+        type=Path,
+        default=None,
+        help="issue.json from src.refresh.sitemap_alert (own title/body): failure opens/updates it, "
+        "success closes it. Missing file with --outcome failure is an error.",
+    )
     args = ap.parse_args(argv)
+    extra: dict[str, Any] = {}
+    if args.issue_json is not None:
+        extra["title"] = SITEMAP_TITLE
+        extra["recovered"] = "the catalogue refresh refused no sitemap drop"
+        if args.outcome == "failure":
+            try:
+                issue = json.loads(args.issue_json.read_text(encoding="utf-8"))
+                if issue.get("title") != SITEMAP_TITLE or not str(issue.get("body", "")).strip():
+                    raise ValueError("issue.json title/body not as rendered by sitemap_alert")
+                extra["body"] = canary.redact(str(issue["body"]))
+            except (OSError, ValueError) as exc:
+                print(f"::error::unusable --issue-json: {exc}", file=sys.stderr)
+                return 1
     try:
         action = apply(
             args.repo,
@@ -151,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
             load_summary(args.summary),
             args.run_url,
             failed_jobs=args.failed_jobs,
+            **extra,
         )
     except canary.CanaryError as exc:
         print(f"::error::could not update the alert issue: {exc}", file=sys.stderr)

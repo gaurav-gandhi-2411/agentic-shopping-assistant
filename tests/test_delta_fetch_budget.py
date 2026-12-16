@@ -216,7 +216,7 @@ def test_workflow_input_requests_per_store_defaults_to_60_and_slow_stores_are_pa
         Path(__file__).resolve().parents[1]
         / ".github"
         / "workflows"
-        / "incremental-build-dry-run.yml"
+        / "catalogue-refresh.yml"
     )
     body = text.read_text(encoding="utf-8")
     assert "requests_per_store:" in body and 'default: "60"' in body

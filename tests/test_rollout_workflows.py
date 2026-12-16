@@ -1,4 +1,4 @@
-"""Static + executed checks for the index-rollout wiring in deploy.yml and refresh-index.yml.
+"""Static + executed checks for the index-rollout wiring in deploy.yml and catalogue-refresh.yml.
 
 Workflows cannot be run locally, so this does what can be done: parse them, assert the structural
 properties the design depends on, and EXECUTE the pure-shell "Resolve commit to deploy" step with
@@ -18,7 +18,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 DEPLOY = ROOT / ".github" / "workflows" / "deploy.yml"
-REFRESH = ROOT / ".github" / "workflows" / "refresh-index.yml"
+REFRESH = ROOT / ".github" / "workflows" / "catalogue-refresh.yml"
 SHA = "a" * 40
 
 
@@ -200,7 +200,7 @@ def test_resolve_step_executed_rejects_hostile_ids(
     assert rc != 0 and "mode" not in out
 
 
-# --- refresh-index.yml ---------------------------------------------------------------------
+# --- catalogue-refresh.yml ---------------------------------------------------------------------
 
 
 @pytest.fixture(scope="module")
@@ -213,10 +213,14 @@ def test_rollout_job_is_deploy_yml_called_with_the_build_id_and_least_privilege(
 ) -> None:
     job = refresh["jobs"]["rollout"]
     assert job["uses"] == "./.github/workflows/deploy.yml"
-    assert job["with"] == {"index_build_id": "${{ needs.refresh.outputs.build_id }}"}
+    assert job["with"] == {"index_build_id": "${{ needs.publish.outputs.build_id }}"}
     assert job["permissions"] == {"contents": "read", "actions": "read", "id-token": "write"}
-    assert set(job["needs"]) == {"refresh", "preflight"}
-    assert "preflight.result == 'success'" in job["if"]
+    assert set(job["needs"]) == {"publish", "preflight"}
+    cond = " ".join(job["if"].split())
+    # unreachable unless publish=true AND the publish job reported a published build AND preflight passed
+    assert "inputs.publish == true" in cond
+    assert "needs.publish.outputs.published == 'true'" in cond
+    assert "needs.preflight.result == 'success'" in cond
 
 
 def test_retention_only_after_a_successful_rollout_and_never_deletes(
@@ -242,7 +246,9 @@ def test_preflight_gates_the_rollout_on_the_previous_builds_existence(
 
 
 def test_alert_covers_every_stage_and_only_alert_holds_issues_write(refresh: dict[str, Any]) -> None:
-    assert set(refresh["jobs"]["alert"]["needs"]) == {"refresh", "preflight", "rollout", "retain"}
+    assert set(refresh["jobs"]["alert"]["needs"]) == {
+        "seed", "build", "publish", "preflight", "rollout", "retain",
+    }  # fmt: skip
     holders = [n for n, j in refresh["jobs"].items() if "issues" in (j.get("permissions") or {})]
     assert holders == ["alert"]
     assert refresh["permissions"] == {}

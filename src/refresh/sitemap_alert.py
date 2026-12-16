@@ -3,14 +3,15 @@
 Input: the build report's ``sitemap_alerts`` (src/refresh/incremental.py ``alert_entry``). Pure
 text: no network and no ``gh`` call, so it is testable offline.
 
-    python -X utf8 -I -m src.refresh.sitemap_alert --report out/report.json --out issue.json
+    python -X utf8 -m src.refresh.sitemap_alert --report out/report.json --out issue.json
 
-writes ``{"title": ..., "body": ...}`` (nothing when there are no alerts, exit 0).
+writes ``{"title": ..., "body": ...}`` (nothing when there are no alerts, exit 0). Run it without
+``-I``: isolated mode drops the working directory, so ``-m src....`` cannot import.
 
-TODO(owner: the integration PR "catalogue refresh", V3c #115): the workflow step that opens or
-updates the issue is NOT on this branch. It should read ``issue.json`` and run ``gh issue list
---label prod-alert --search "<title>"`` then ``gh issue edit`` / ``gh issue create`` with the body.
-Keep the title stable so the same issue is updated, never duplicated.
+The issue itself is opened by ``.github/workflows/catalogue-refresh.yml`` (alert job, publish runs
+only) through ``scripts/ops/refresh_alert.py --issue-json issue.json``, which reuses the V3c prod-alert
+lifecycle and refuses any title other than ``TITLE``: one stable title, so one open issue is updated,
+never duplicated.
 """
 
 from __future__ import annotations
