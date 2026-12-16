@@ -2766,3 +2766,20 @@ labels:
   - {article_id: "7293327638571", relevant: false, reason: type-confusion, note: "'Special Laminated Traditional Bridal Chooda' (ishhaara): bridal bangles, not a hamper"}
   - {article_id: "8945003397342", relevant: false, reason: type-confusion, note: "'Victorian Bridal Combo' (daivik, necklace set, Rs29999): bridal jewellery set, not a hamper"}
   - {article_id: "8508470165670", relevant: false, reason: type-confusion, note: "'Vintage Filigree Designer Brass Rakhi For Brother' (voylla): a rakhi, neither bridal nor a hamper"}
+
+# --- occ_bridal_002 retired, occ_bridal_003 added (2026-12-17) ---
+# The occ_bridal_002 label blocks above are kept as a record but are no longer scored: the query
+# was removed from strict_gold_queries.yaml (hampers are excluded from search, so the negative
+# control could not return a relevant item; 0/5 on the public index). Its replacement asserts the
+# opposite product question: a bridal-jewellery ask returns real bridal jewellery.
+# labeled_by: Claude Code (Sonnet 5.5), SINGLE RATER, hand-labelled on the rubric from each item's
+# title/type/price; NOT an LLM consensus label, pending a consensus relabel; GG may overturn any
+# label. retrieval_snapshot: branch feat/bridal-jewellery, eval_strict.py --mode pipeline on the
+# local copy of data/processed/unified (the CI index may differ by an item).
+- query_id: occ_bridal_003
+  items:
+  - {article_id: "8455163707588", relevant: true, note: "'Bridal Temple Jewellery Pendant Set - Laxmi Design Gold Look' (southtemplejewellery, Rs8999): a bridal-named jewellery set"}
+  - {article_id: "7606122381534", relevant: true, note: "'Lakshmi Bridal Long Haram with Earrings' (daivik, Rs7499): bridal necklace-and-earring set"}
+  - {article_id: "9107324305635", relevant: true, note: "'Bridal Jada Billa With Maatal' (theamethyststore, Rs44091): bridal hair-and-forehead jewellery combo; borderline on 'set' (not a necklace set), no budget in the query"}
+  - {article_id: "8757904376030", relevant: true, note: "'Bridal Lakshmi Strawberry Green Beads Long Haram with Earrings' (daivik, Rs7999): bridal necklace-and-earring set"}
+  - {article_id: "8455162724548", relevant: true, note: "'Temple Jewellery Pendant Set with Laxmi Design | Gold Plated Bridal Style J-1370' (southtemplejewellery, Rs7999): a bridal-style jewellery set"}
