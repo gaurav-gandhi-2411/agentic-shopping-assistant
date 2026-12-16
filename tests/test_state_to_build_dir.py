@@ -117,4 +117,6 @@ def test_cli_exit_codes(tmp_path: Path) -> None:
     st.write_state(_state({"libas": 3}), path)
     assert sb.main(["--state", str(path), "--out-dir", str(tmp_path / "o")]) == 0
     assert sb.main(["--state", str(path), "--out-dir", str(tmp_path / "o")]) == 2  # not empty now
-    assert sb.main(["--state", str(tmp_path / "missing.npz"), "--out-dir", str(tmp_path / "p")]) == 2
+    assert (
+        sb.main(["--state", str(tmp_path / "missing.npz"), "--out-dir", str(tmp_path / "p")]) == 2
+    )

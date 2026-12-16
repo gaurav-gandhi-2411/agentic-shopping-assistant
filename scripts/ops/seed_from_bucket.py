@@ -110,7 +110,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work-dir", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     a = ap.parse_args(argv)
-    inner: rs.BuildStore = rs.GcsBuildStore(a.bucket) if a.bucket else rs.LocalBuildStore(a.local_store)
+    inner: rs.BuildStore = (
+        rs.GcsBuildStore(a.bucket) if a.bucket else rs.LocalBuildStore(a.local_store)
+    )
     store = rs.ReadOnlyStore(inner)
     try:
         build_id, state = seed_from_store(store, a.work_dir)

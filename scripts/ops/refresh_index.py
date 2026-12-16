@@ -101,9 +101,10 @@ def fresh_slugs(fetch_summary: dict[str, Any], refreshable: frozenset[str]) -> f
     stores = fetch_summary.get("stores")
     if not isinstance(stores, list):
         raise RefreshError("fetch", "bad_fetch_summary", "no stores list in fetch.json", EXIT_FETCH)
-    return frozenset(
-        str(r.get("slug")) for r in stores if r.get("status") in FRESH_STATUSES
-    ) & refreshable
+    return (
+        frozenset(str(r.get("slug")) for r in stores if r.get("status") in FRESH_STATUSES)
+        & refreshable
+    )
 
 
 def check_fetch_health(fresh: frozenset[str], refreshable: frozenset[str]) -> None:
@@ -137,9 +138,7 @@ def validate_store_counts(
         elif p >= STORE_DROP_MIN_ITEMS and n < p * (1 - STORE_DROP_LIMIT):
             problems.append(f"{slug}: {p} -> {n}")
     if problems:
-        raise RefreshError(
-            "validate", "store_count_drop", "; ".join(problems[:10]), EXIT_VALIDATE
-        )
+        raise RefreshError("validate", "store_count_drop", "; ".join(problems[:10]), EXIT_VALIDATE)
     return {s: {"previous": old.get(s), "new": new.get(s)} for s in sorted(set(new) | set(old))}
 
 
@@ -158,7 +157,9 @@ def previous_build(
             return build_id, load_manifest(prev_dir), prev_dir
         except (rs.StoreError, BuildValidationError) as exc:
             # Fail closed: a previous build we cannot read means the gates cannot run.
-            raise RefreshError("previous", "previous_unreadable", str(exc)[:200], EXIT_VALIDATE) from exc
+            raise RefreshError(
+                "previous", "previous_unreadable", str(exc)[:200], EXIT_VALIDATE
+            ) from exc
     return None, None, prev_dir
 
 
@@ -212,10 +213,14 @@ def run_refresh(
 
         stage("build")
         if not built_dir.is_dir():
-            raise RefreshError("build", "no_build_dir", f"{built_dir} is not a directory", EXIT_BUILD)
+            raise RefreshError(
+                "build", "no_build_dir", f"{built_dir} is not a directory", EXIT_BUILD
+            )
         build_id = now_build_id(now())
         if prev_id is not None and build_id <= prev_id:
-            raise RefreshError("build", "build_id_not_newer", f"{build_id} <= {prev_id}", EXIT_BUILD)
+            raise RefreshError(
+                "build", "build_id_not_newer", f"{build_id} <= {prev_id}", EXIT_BUILD
+            )
         s.build_id = build_id
 
         stage("manifest")
@@ -224,13 +229,13 @@ def run_refresh(
                 built_dir, build_id=build_id, git_sha=git_sha, built_at=now(), previous=prev
             )
         except mbm.Refused as exc:
-            raise RefreshError("manifest", "manifest_refused", str(exc)[:300], EXIT_VALIDATE) from exc
+            raise RefreshError(
+                "manifest", "manifest_refused", str(exc)[:300], EXIT_VALIDATE
+            ) from exc
         fetched_at = now().isoformat()
         old_at = {e.slug: e.source_updated_at for e in (prev.stores if prev else [])}
         for entry in manifest.stores:
-            entry.source_updated_at = (
-                fetched_at if entry.slug in fresh else old_at.get(entry.slug)
-            )
+            entry.source_updated_at = fetched_at if entry.slug in fresh else old_at.get(entry.slug)
         write_manifest(built_dir, manifest)
         s.total_items = manifest.total_items
         s.count_delta_pct = manifest.validation.count_delta_pct
@@ -243,7 +248,9 @@ def run_refresh(
             try:
                 store.create_build(built_dir, build_id)
             except rs.StoreError as exc:
-                raise RefreshError("publish", "publish_failed", str(exc)[:300], EXIT_PUBLISH) from exc
+                raise RefreshError(
+                    "publish", "publish_failed", str(exc)[:300], EXIT_PUBLISH
+                ) from exc
             s.published = True
         else:
             s.notes.append("dry run: nothing uploaded, no rollout")

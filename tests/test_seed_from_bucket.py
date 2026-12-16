@@ -30,7 +30,11 @@ def _publish(root: Path, build_id: str = BUILD_ID, counts: dict[str, int] | None
     src = root.parent / f"src-{build_id}"
     sb.export_build_dir(_state(counts or {"libas": 4, "voylla": 3}), src)
     manifest = mbm.make_manifest(
-        src, build_id=build_id, git_sha="deadbeef", built_at=datetime.now(timezone.utc), previous=None
+        src,
+        build_id=build_id,
+        git_sha="deadbeef",
+        built_at=datetime.now(timezone.utc),
+        previous=None,
     )
     write_manifest(src, manifest)
     rs.LocalBuildStore(root).create_build(src, build_id)
@@ -86,7 +90,24 @@ def test_cli_writes_the_state_and_never_modifies_the_store(tmp_path: Path) -> No
     _publish(root)
     before = rs.LocalBuildStore(root).list_objects(BUILD_ID)
     out = tmp_path / "seed" / "index-state.npz"
-    assert sfb.main(["--local-store", str(root), "--work-dir", str(tmp_path / "dl"), "--out", str(out)]) == 0
+    assert (
+        sfb.main(
+            ["--local-store", str(root), "--work-dir", str(tmp_path / "dl"), "--out", str(out)]
+        )
+        == 0
+    )
     assert len(st.read_state(out).rows) == 7
     assert rs.LocalBuildStore(root).list_objects(BUILD_ID) == before
-    assert sfb.main(["--local-store", str(tmp_path / "none"), "--work-dir", str(tmp_path / "d2"), "--out", str(tmp_path / "o2.npz")]) == 2
+    assert (
+        sfb.main(
+            [
+                "--local-store",
+                str(tmp_path / "none"),
+                "--work-dir",
+                str(tmp_path / "d2"),
+                "--out",
+                str(tmp_path / "o2.npz"),
+            ]
+        )
+        == 2
+    )

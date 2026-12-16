@@ -121,7 +121,9 @@ def test_stores_that_failed_to_fetch_keep_their_old_timestamp_and_the_summary_na
     assert s.ok and s.fresh_stores == 28
     assert {r["slug"] for r in s.stores if r["status"] == "challenge"} == set(REFRESHABLE[:10])
     assert s.store_counts[REFRESHABLE[0]] == {"previous": N, "new": N}  # carried, not lost
-    stamped = {e.slug: e.source_updated_at for e in load_manifest(bucket / "builds" / NEW_ID).stores}
+    stamped = {
+        e.slug: e.source_updated_at for e in load_manifest(bucket / "builds" / NEW_ID).stores
+    }
     assert stamped[REFRESHABLE[0]] is None and stamped[REFRESHABLE[-1]] == NOW.isoformat()
 
 
@@ -152,7 +154,11 @@ def test_per_store_count_drop_fails_validation_and_nothing_is_published(
 ) -> None:
     s = _run(tmp_path, bucket, publish=True, counts={**_prev_counts(), "libas": 5})
     assert (s.exit_code, s.published) == (ri.EXIT_VALIDATE, False)
-    assert s.failure and s.failure["code"] == "store_count_drop" and "libas: 25 -> 5" in s.failure["message"]
+    assert (
+        s.failure
+        and s.failure["code"] == "store_count_drop"
+        and "libas: 25 -> 5" in s.failure["message"]
+    )
     assert _ids(bucket) == [PREV_ID]
 
 
@@ -177,7 +183,9 @@ def test_incomplete_build_dir_is_refused_by_the_manifest_step(tmp_path: Path, bu
     assert _ids(bucket) == [PREV_ID]
 
 
-def test_a_build_id_not_newer_than_the_previous_one_is_refused(tmp_path: Path, bucket: Path) -> None:
+def test_a_build_id_not_newer_than_the_previous_one_is_refused(
+    tmp_path: Path, bucket: Path
+) -> None:
     s = _run(tmp_path, bucket, now=datetime(2026, 11, 15, 2, 0, tzinfo=timezone.utc))
     assert s.exit_code == ri.EXIT_BUILD and s.failure["code"] == "build_id_not_newer"  # type: ignore[index]
 
@@ -228,7 +236,9 @@ def test_validate_store_counts_boundaries() -> None:
         return _M()
 
     prev = load_like({"libas": 100, "tiny": 10, "gone": 5})
-    ri.validate_store_counts(load_like({"libas": 50, "tiny": 1, "gone": 1}), prev)  # exactly -50%: ok
+    ri.validate_store_counts(
+        load_like({"libas": 50, "tiny": 1, "gone": 1}), prev
+    )  # exactly -50%: ok
     with pytest.raises(ri.RefreshError):
         ri.validate_store_counts(load_like({"libas": 49, "tiny": 10, "gone": 1}), prev)
     with pytest.raises(ri.RefreshError):
@@ -240,11 +250,16 @@ def _cli(tmp_path: Path, bucket: Path, *extra: str, environ: dict[str, str] | No
     fetch.write_text(json.dumps(_summary()), encoding="utf-8")
     return ri.main(
         [
-            "--work-dir", str(tmp_path / "w"),
-            "--local-store", str(bucket),
-            "--built-dir", str(_built(tmp_path)),
-            "--fetch-summary", str(fetch),
-            "--summary-out", str(tmp_path / "summary.json"),
+            "--work-dir",
+            str(tmp_path / "w"),
+            "--local-store",
+            str(bucket),
+            "--built-dir",
+            str(_built(tmp_path)),
+            "--fetch-summary",
+            str(fetch),
+            "--summary-out",
+            str(tmp_path / "summary.json"),
             *extra,
         ],
         environ=environ or {},
@@ -254,8 +269,17 @@ def _cli(tmp_path: Path, bucket: Path, *extra: str, environ: dict[str, str] | No
 def test_cli_refuses_a_bucket_publish_outside_master_and_writes_no_upload(tmp_path: Path) -> None:
     rc = ri.main(
         [
-            "--work-dir", str(tmp_path / "w"), "--bucket", "b", "--publish", "--git-sha", "x",
-            "--built-dir", str(tmp_path), "--fetch-summary", str(tmp_path / "f.json"),
+            "--work-dir",
+            str(tmp_path / "w"),
+            "--bucket",
+            "b",
+            "--publish",
+            "--git-sha",
+            "x",
+            "--built-dir",
+            str(tmp_path),
+            "--fetch-summary",
+            str(tmp_path / "f.json"),
         ],
         environ={"GITHUB_REF": "refs/heads/feature"},
     )
@@ -284,8 +308,16 @@ def test_cli_requires_a_git_sha(tmp_path: Path, bucket: Path) -> None:
 def test_cli_unreadable_fetch_summary_is_a_usage_error(tmp_path: Path, bucket: Path) -> None:
     rc = ri.main(
         [
-            "--work-dir", str(tmp_path / "w"), "--local-store", str(bucket), "--git-sha", "x",
-            "--built-dir", str(tmp_path), "--fetch-summary", str(tmp_path / "missing.json"),
+            "--work-dir",
+            str(tmp_path / "w"),
+            "--local-store",
+            str(bucket),
+            "--git-sha",
+            "x",
+            "--built-dir",
+            str(tmp_path),
+            "--fetch-summary",
+            str(tmp_path / "missing.json"),
         ],
         environ={},
     )
