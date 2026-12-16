@@ -97,6 +97,20 @@ def test_empty_state_and_non_empty_target_are_refused(tmp_path: Path) -> None:
     assert (target / "x").read_text() == "theirs"
 
 
+def test_the_same_article_id_in_two_stores_is_refused(tmp_path: Path) -> None:
+    # The serving loaders key on article_id alone (hybrid_search.py: catalogue_df.set_index
+    # ("article_id"); sparse_search.py: _id_to_pos = {aid: i}), so a cross-store collision would make
+    # one store's product shadow the other's. Both rows are distinct (store, article_id) pairs.
+    state = _state({"libas": 2, "voylla": 2})
+    clash = state.rows[0].article_id
+    state.rows[2].article_id = clash
+    state.rows[2].row["article_id"] = clash
+    assert state.rows[0].store != state.rows[2].store
+    with pytest.raises(sb.ExportError, match="across stores"):
+        sb.export_build_dir(state, tmp_path / "x")
+    assert not (tmp_path / "x").exists()
+
+
 def test_duplicate_rows_and_wrong_dims_are_refused(tmp_path: Path) -> None:
     dup = _state({"libas": 2})
     dup.rows.append(dup.rows[0])

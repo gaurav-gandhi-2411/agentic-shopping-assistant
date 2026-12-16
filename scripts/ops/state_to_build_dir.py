@@ -62,6 +62,11 @@ def export_build_dir(state: st.IndexState, out_dir: Path) -> dict[str, int]:
             raise ExportError(f"catalogue rows without {col!r}")
     if cat.duplicated(["store", "article_id"]).any():
         raise ExportError("duplicate (store, article_id) in the state")
+    # The serving loaders key on article_id ALONE (hybrid_search.py set_index, sparse_search.py
+    # _id_to_pos), so an id shared by two stores would silently shadow one of the products.
+    if cat.duplicated(["article_id"]).any():
+        dups = sorted(cat.loc[cat.duplicated(["article_id"], keep=False), "article_id"].unique())
+        raise ExportError(f"article_id shared across stores, e.g. {dups[:3]}")
     dense_index = _flat_index(text, st.TEXT_DIM, "MiniLM")
     clip_index = _flat_index(clip, st.CLIP_DIM, "CLIP")
 
