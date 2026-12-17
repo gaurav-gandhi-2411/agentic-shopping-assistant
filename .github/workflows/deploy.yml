@@ -42,11 +42,6 @@ on:
         required: false
         type: string
         default: ""
-      prune_revisions:
-        description: "After a successful CODE deploy, delete Cloud Run revisions beyond the newest 5 (never serving/tagged/new/rollback). OFF by default: deleting rollback revisions is a policy decision for GG"
-        required: false
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       index_build_id:
@@ -448,29 +443,44 @@ jobs:
               --no-traffic --region "$REGION" --project "$GCP_PROJECT" --quiet
           fi
 
-      # OPT-IN ONLY (workflow_dispatch input prune_revisions, default false; never on a push-triggered
-      # deploy, never in rollout mode): keep the newest 5 revisions (plus anything serving, tagged, the
-      # new one and the rollback target). Master never deleted revisions; this is GG's call (see
-      # docs/ops/catalogue-refresh-integration.md). Best effort: only after a fully successful
-      # deploy, and a failure here (for example a missing run.revisions.delete right, UNVERIFIED for the deployer) never fails the deploy.
-      # Selection logic is tested (tests/test_rollout_checks.py); an empty or unreadable revision
-      # list exits 2 and deletes nothing. Artifact Registry interplay: see DEPLOY.md.
-      - name: Keep the last 5 revisions (best effort)
-        if: >-
-          success() && github.event_name == 'workflow_dispatch' && inputs.prune_revisions == true &&
-          steps.target.outputs.mode == 'code' && steps.fresh.outputs.stale == 'false' &&
-          steps.pin_images.outcome == 'success'
-        continue-on-error: true
+  # Read-only revision count AFTER the deploy job. Nothing deletes revisions (a manual GG step); this
+  # only alerts (one prod-alert issue) above 500, half of Cloud Run's 1000-per-service cap. A separate
+  # job so its failure (a gcloud error, an unparsable listing: it fails closed, never "0 revisions")
+  # is visible in the run but can neither roll back nor block a deploy that already finished.
+  revision-count:
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # In an index rollout (called by catalogue-refresh.yml) the caller reads this workflow's result as
+    # "the rollout"; a count failure must not be reported there as a failed rollout or skip retention.
+    # The job still shows red with the error annotation; only the propagated result is softened.
+    continue-on-error: ${{ inputs.index_build_id != '' }}
+    permissions:
+      contents: read
+      id-token: write   # WIF auth, same deployer identity as the deploy job
+      issues: write     # open/update/close the one revision-count prod-alert issue
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to GCP (deployer SA via github-deploy-pool)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_DEPLOY_WIF_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+
+      # Needs run.revisions.list on the deployer: UNVERIFIED (role run.developer on the service is
+      # believed to include it). If missing, this job fails visibly and the deploy stays as it was.
+      - name: Count revisions and alert above the threshold
         env:
-          NEW: ${{ steps.deploy.outputs.revision }}
-          PREV: ${{ steps.prev.outputs.revision }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gcloud run revisions list --service "$SERVICE" --region "$REGION" --project "$GCP_PROJECT" --format=json > revisions-all.json
-          python3 scripts/ops/rollout_checks.py revisions-to-delete \
-            --revisions-json revisions-all.json --service-json service-final.json \
-            --protect "$NEW" --protect "$PREV" --keep 5 > revisions-to-delete.txt
-          while IFS= read -r REV; do
-            [ -n "$REV" ] || continue
-            echo "deleting old revision $REV"
-            gcloud run revisions delete "$REV" --region "$REGION" --project "$GCP_PROJECT" --quiet
-          done < revisions-to-delete.txt
+          python3 scripts/ops/revision_alert.py --repo "$REPO" --run-url "$RUN_URL" --revisions-json revisions-all.json

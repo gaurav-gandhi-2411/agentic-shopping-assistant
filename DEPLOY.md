@@ -1089,7 +1089,7 @@ How the two lines of work were merged (what was kept, what was dropped, why):
 | alert lifecycle (reuses `canary.py`'s prod-alert machinery) | `scripts/ops/refresh_alert.py` | `tests/test_refresh_alert_and_workflow.py` |
 | retention | `scripts/ops/expire_builds.py` | `tests/test_expire_builds.py` (incl. the 10-day simulation) |
 | parity (pin + docs flag), smoke index assertions | `scripts/ops/check_parity.py`, `deploy_smoke.py` | `tests/test_check_parity.py`, `tests/test_deploy_smoke.py` |
-| preflight, keep-last-5 revisions | `scripts/ops/rollout_checks.py` | `tests/test_rollout_checks.py` |
+| preflight | `scripts/ops/rollout_checks.py` | `tests/test_rollout_checks.py` |
 | workflow structure | `.github/workflows/{catalogue-refresh,deploy}.yml` | `tests/test_rollout_workflows.py`, `tests/test_refresh_alert_and_workflow.py` |
 
 **One-time setup (GG).** The publisher identity does NOT exist yet: create
@@ -1142,14 +1142,14 @@ now a regression test). Known gap: a marked build cannot be un-marked, so a manu
 revision older than the 3 newest builds is not supported once the 2 days pass. A refresh that fails
 for 10 days sets nothing and deletes nothing: serving build and the 3 newest survive (simulation).
 
-**Revision cleanup and Artifact Registry.** `deploy.yml` now ends with a best-effort "keep the last 5
-revisions" step (never a revision with traffic or a tag, the new one, the rollback target). The image
-policy (`ar_cleanup_policy.json`: newest 2 + tags `live`/`prev`) is independent: a revision among the
-5 can point at an image the registry already deleted (it could not start new instances). Rollouts
-reuse the serving image, so after a rollout `prev` points at the same image as `live` and the
-image before that loses its tag; only `live` and the immediate rollback revision are guaranteed.
-`gcloud run revisions delete` needs `run.revisions.delete`/`list` on the deployer (role
-`run.developer` on the service: UNVERIFIED); if it is missing the step logs and the deploy stays green.
+**Revisions and Artifact Registry.** No workflow deletes a Cloud Run revision: deletion is a manual GG step.
+`deploy.yml`'s `revision-count` job (after a successful deploy or rollout) runs a read-only `gcloud run revisions list`
+and opens/updates one `prod-alert` issue above 500 revisions (Cloud Run's cap is 1000; logic in `scripts/ops/revision_alert.py`);
+it needs `run.revisions.list` on the deployer (role `run.developer` on the service: UNVERIFIED) and fails visibly, never as
+"0 revisions", if it is missing. The image policy (`ar_cleanup_policy.json`: newest 2 + tags `live`/`prev`) is
+independent: a kept revision can point at an image the registry already deleted (it could not start new instances).
+Rollouts reuse the serving image, so after a rollout `prev` points at the same image as `live` and the image before
+that loses its tag; only `live` and the immediate rollback revision are guaranteed.
 
 **Cost.** Storage: about 5 resident builds x 0.46-0.57 GB = about 2.3-2.9 GB (3 newest plus up to 2
 waiting out the 2-day delay, plus any revision-referenced build); price per GB-month NOT looked up.
