@@ -172,7 +172,7 @@ jobs:
       PRODUCT_REQUESTS: ${{ inputs.product_requests_per_store || '40' }}
       LASTMOD_RATIO: ${{ inputs.lastmod_unusable_ratio || '0.5' }}
       OVERRIDES: ${{ inputs.store_overrides || 'mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40' }}
-      PREV_RUN: ${{ inputs.prev_run_id }}
+      PREV_RUN: ${{ inputs.prev_run_id || '49912305830' }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
