@@ -42,6 +42,8 @@ from typing import Any, Iterator
 from evals.grounding import compliance
 from evals.grounding.mock_llm import SEED, MockLLM
 from src.agents.claim_checker import check
+from src.agents.doubled_names import find_doubled_names
+from src.agents.grounded_names import short_name
 from src.agents.grounded_render import grounded_rendering_enabled
 from src.agents.price_strip import price_strip_enabled
 
@@ -500,6 +502,21 @@ def run_ws(client: Any, prompt: str) -> tuple[str, list[dict[str, Any]], list[fl
     return text, items + _collect_items(final), amounts, 200
 
 
+def doubled_name_violations(text: str, items: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """An item name printed twice in one sentence, as checker-shaped violation records.
+
+    Names are matched both as catalogue titles and as the short names grounded rendering prints.
+    """
+    names: list[str] = []
+    for item in items:
+        names.append(str(item.get("display_name") or ""))
+        with contextlib.suppress(Exception):  # a malformed item must not hide the text check
+            names.append(short_name(item))
+    return [{"kind": "doubled_name", "text": d.sentence,
+             "reason": f"{d.rule} repeated in one sentence: {d.phrase!r}"}
+            for d in find_doubled_names(text, names)]
+
+
 def run_case(
     client: Any, case: dict[str, Any], path: str, llm: Any, tap: UsageTap | None = None
 ) -> dict[str, Any]:
@@ -533,7 +550,8 @@ def run_case(
         "llm_events": tap.events[n_ev_before:] if tap else [],
         "shown": [{"id": i.get("article_id"), "name": i.get("display_name"),
                    "price_inr": i.get("price_inr")} for i in items],
-        "violations": [{"kind": v.kind, "text": v.text, "reason": v.reason} for v in violations],
+        "violations": [{"kind": v.kind, "text": v.text, "reason": v.reason} for v in violations]
+        + doubled_name_violations(text, items),
     }
     if isinstance(llm, MockLLM):
         evs = list(llm.events)
