@@ -101,6 +101,67 @@ def test_two_items_sharing_a_long_name_tail_are_not_flagged() -> None:
     assert find_doubled_names(text) == []
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The Light Blue Checked Slim Fit Formal Shirt at ₹656, while the Dark Blue Checked Slim "
+        "Fit Formal Shirt at ₹700.",
+        "The Navy Checked Slim Fit Formal Shirt, the Grey Checked Slim Fit Formal Shirt.",
+    ],
+)
+def test_two_items_differing_only_in_a_leading_modifier_are_not_flagged(text: str) -> None:
+    # verifier round 1 (a8f0af5): both were flagged as one name repeated
+    assert find_doubled_names(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        ("Navy Slim Jeans – Navy Slim Jeans at ₹500.", "navy slim jeans"),
+        ("The Blue Kurta – the Blue Kurta is ₹499.", "blue kurta"),
+        ("Pick the Blue Kurta, just the Blue Kurta.", "blue kurta"),
+    ],
+)
+def test_short_name_echo_without_cards_is_flagged(text: str, phrase: str) -> None:
+    # follow-up turns carry no cards; a 2-3 word echo used to slip under the 4-word run rule
+    assert [(f.rule, f.phrase) for f in find_doubled_names(text)] == [("run", phrase)]
+
+
+def test_conjunction_between_two_mentions_is_not_an_echo() -> None:
+    assert find_doubled_names("Compare the Blue Kurta and the Blue Kurta Set.") == []
+
+
+def test_card_name_inside_a_longer_card_name_is_not_a_repeat() -> None:
+    text = "The Blue Kurta and the Blue Kurta Set both suit a day function."
+    assert find_doubled_names(text, ["Blue Kurta", "Blue Kurta Set"]) == []
+    doubled = "The Blue Kurta Set – the Blue Kurta Set at ₹999."
+    assert [f.phrase for f in find_doubled_names(doubled, ["Blue Kurta", "Blue Kurta Set"])] == [
+        "blue kurta set"
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Try the Blue Self Textured Kurta Rs. 787, the Blue Self Textured Kurta at Rs. 787.",
+        "The Blue Self Textured Kurta (No. 5) – the Blue Self Textured Kurta suits you.",
+        "Add a layer, e.g. the Blue Self Textured Kurta – the Blue Self Textured Kurta.",
+    ],
+)
+def test_abbreviation_dots_do_not_split_a_sentence(text: str) -> None:
+    assert [f.rule for f in find_doubled_names(text, ["Blue Self Textured Kurta"])] == ["name"]
+    assert len(sentences(text)) == 1
+
+
+def test_long_sentence_stays_fast() -> None:
+    import time
+
+    words = " ".join(f"word{i}" for i in range(1000))
+    t0 = time.perf_counter()
+    assert find_doubled_names(f"{words}.") == []
+    assert time.perf_counter() - t0 < 2.0  # was ~5 s at 1000 words before MAX_RUN capped k
+
+
 def test_repeated_stop_word_phrases_are_not_flagged() -> None:
     text = "It is in your budget and the shoes are in your budget and on the list too."
     assert find_doubled_names(text) == []

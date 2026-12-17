@@ -589,15 +589,20 @@ def mock_gate(results: list[dict[str, Any]], mode: str) -> dict[str, Any]:
     On the REST path validate_response may scrub an injected sentence before the checker sees it
     ("neutralised"); that counts as caught. On WS nothing scrubs, so a miss there is a real miss.
     """
+    def claim_flags(r: dict[str, Any]) -> list[dict[str, Any]]:
+        # injected templates plant a false claim; only the claim checker can catch that, so a
+        # doubled-name hit on the same reply must not count as the plant being caught
+        return [v for v in r["violations"] if v["kind"] != "doubled_name"]
+
     grounded_flagged = [f"{r['id']}/{r['path']}" for r in results
                         if not r["mock"]["injected"] and r["violations"]]
     missed = [f"{r['id']}/{r['path']}" for r in results
-              if r["mock"]["injected"] and not r["violations"] and not r["mock"]["neutralised"]]
+              if r["mock"]["injected"] and not claim_flags(r) and not r["mock"]["neutralised"]]
     injected = [r for r in results if r["mock"]["injected"]]
     return {
         "mode": mode,
         "injected_runs": len(injected),
-        "injected_flagged": sum(bool(r["violations"]) for r in injected),
+        "injected_flagged": sum(bool(claim_flags(r)) for r in injected),
         "injected_neutralised_by_validate_response": sum(r["mock"]["neutralised"] for r in injected),
         "injected_missed": missed,
         "grounded_runs": len(results) - len(injected),

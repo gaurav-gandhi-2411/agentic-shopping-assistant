@@ -132,6 +132,37 @@ def test_gate_fails_when_a_grounded_reply_doubles_a_name() -> None:
         assert [v["kind"] for v in r["violations"]] == ["doubled_name"], r["violations"]
 
 
+class _DoublingUngroundedLLM(MockLLM):
+    """Injected false claims whose replies also double the first item name."""
+
+    def _ungrounded(self, query: str, items: list[tuple[str, str]], bit: int) -> tuple[str, str]:
+        template, text = super()._ungrounded(query, items, bit)
+        if items:
+            name = items[0][0]
+            text = text.replace(name, f"{name} – the {name}", 1)
+        return template, text
+
+
+def test_doubled_name_hit_does_not_mask_a_blinded_claim_checker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # verifier round 1 (a8f0af5): a doubled_name violation counted as the planted claim "caught"
+    monkeypatch.setenv("GROUNDED_RENDERING", "0")
+    monkeypatch.setattr(harness, "check", lambda *a, **k: [])
+    llm = _DoublingUngroundedLLM(mode="ungrounded")
+    cases = harness.select(harness.load_cases(), smoke=True, sample=None)
+    with harness.stub_env(llm):
+        results = harness.run_all(cases, llm, ["rest", "ws"])
+    doubled = {f"{r['id']}/{r['path']}" for r in results
+               if not r["mock"]["neutralised"]
+               and any(v["kind"] == "doubled_name" for v in r["violations"])}
+    assert doubled, "the planted doubles must reach the violations list"
+    gate = harness.mock_gate(results, "ungrounded")
+    assert gate["ok"] is False
+    assert doubled <= set(gate["injected_missed"]), "a doubled name must not count as caught"
+    assert gate["injected_flagged"] == 0
+
+
 def test_doubled_name_violations_flag_the_live_aquamarine_reply() -> None:
     name = "Aquamarine Blue Self Textured Cotton Blend Kurta"
     reply = f"The cheapest option is the {name} – the {name} at ₹787 offers a relaxed fit."
