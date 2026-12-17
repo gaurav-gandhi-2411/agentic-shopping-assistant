@@ -70,7 +70,7 @@ class Recorder:
         return resp
 
 
-def request_rate_by_domain(log: list[dict]) -> dict[str, dict[str, float]]:
+def request_rate_by_domain(log: list[dict]) -> dict[str, dict[str, float | None]]:
     """Per domain: request count, minimum gap between consecutive request STARTS (s), and the
     maximum observed rate = 1 / min gap (requests per second)."""
     times: dict[str, list[float]] = defaultdict(list)
@@ -97,10 +97,11 @@ def request_rate_by_domain(log: list[dict]) -> dict[str, dict[str, float]]:
 
 def rate_extremes(rates: dict[str, dict[str, float | None]]) -> dict[str, float | None]:
     """Fastest observed rate and smallest gap over every domain that made 2+ requests."""
-    measured = [r for r in rates.values() if r["max_rate_per_s"] is not None]
+    max_rates = [v for r in rates.values() if (v := r["max_rate_per_s"]) is not None]
+    min_gaps = [v for r in rates.values() if (v := r["min_gap_s"]) is not None]
     return {
-        "max_rate_per_s_any_domain": max((r["max_rate_per_s"] for r in measured), default=None),
-        "min_gap_s_any_domain": min((r["min_gap_s"] for r in measured), default=None),
+        "max_rate_per_s_any_domain": max(max_rates, default=None),
+        "min_gap_s_any_domain": min(min_gaps, default=None),
     }
 
 
