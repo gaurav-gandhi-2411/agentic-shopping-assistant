@@ -27,7 +27,7 @@ def policy() -> list[dict]:
 @pytest.fixture(scope="module")
 def steps() -> list[dict]:
     wf = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))
-    (job,) = wf["jobs"].values()
+    job = wf["jobs"]["deploy"]
     return job["steps"]
 
 

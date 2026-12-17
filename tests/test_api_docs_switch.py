@@ -62,7 +62,7 @@ def test_routes_unreachable_fails_closed() -> None:
 
 @pytest.fixture(scope="module")
 def steps() -> list[dict]:
-    (job,) = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"].values()
+    job = yaml.safe_load(_WORKFLOW.read_text(encoding="utf-8"))["jobs"]["deploy"]
     return job["steps"]
 
 

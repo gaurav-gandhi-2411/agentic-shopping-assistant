@@ -200,7 +200,7 @@ def test_workflow_has_no_default_permissions_and_least_privilege_per_job(wf: dic
     assert jobs["seed"]["permissions"] == {"contents": "read", "id-token": "write"}
     assert jobs["alert"]["permissions"] == {"contents": "read", "issues": "write"}
     holders = [n for n, j in jobs.items() if "issues" in (j.get("permissions") or {})]
-    assert holders == ["alert"]
+    assert holders == ["rollout", "alert"]  # rollout only forwards it to the revision-count job
 
 
 def test_workflow_never_cancels_a_running_refresh_and_has_no_schedule(wf: dict[str, Any]) -> None:

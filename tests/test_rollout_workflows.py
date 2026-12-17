@@ -35,12 +35,12 @@ def deploy() -> dict[str, Any]:
 
 @pytest.fixture(scope="module")
 def steps(deploy: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    (job,) = deploy["jobs"].values()
+    job = deploy["jobs"]["deploy"]
     return {s.get("name") or s.get("id"): s for s in job["steps"]}
 
 
 def _order(deploy: dict[str, Any]) -> list[str]:
-    (job,) = deploy["jobs"].values()
+    job = deploy["jobs"]["deploy"]
     return [s.get("name", "") for s in job["steps"]]
 
 
@@ -55,7 +55,7 @@ def test_deploy_accepts_index_build_id_from_dispatch_and_call(deploy: dict[str, 
 
 
 def test_update_env_vars_appears_only_in_rollout_branches(deploy: dict[str, Any]) -> None:
-    (job,) = deploy["jobs"].values()
+    job = deploy["jobs"]["deploy"]
     users = [s.get("name") for s in job["steps"] if "--update-env-vars" in s.get("run", "")]
     assert users == [
         "Deploy no-traffic tagged revision",
@@ -66,9 +66,15 @@ def test_update_env_vars_appears_only_in_rollout_branches(deploy: dict[str, Any]
     # unconditional. One flag only: a repeated --update-env-vars keeps just the last.
     assert deploy_run.count("--update-env-vars") == 1
     guard = deploy_run.index('if [ "$MODE" = "rollout" ]')
-    assert guard < deploy_run.index("INDEX_BUILD_ID=${INDEX_ID}") < deploy_run.index("gcloud run deploy")
+    assert (
+        guard
+        < deploy_run.index("INDEX_BUILD_ID=${INDEX_ID}")
+        < deploy_run.index("gcloud run deploy")
+    )
     assert deploy_run.index('ENV_VARS="DISABLE_API_DOCS=true"') < guard
-    assert deploy_run.index("gcloud run deploy") < deploy_run.index('--update-env-vars "${ENV_VARS}"')
+    assert deploy_run.index("gcloud run deploy") < deploy_run.index(
+        '--update-env-vars "${ENV_VARS}"'
+    )
     text = DEPLOY.read_text(encoding="utf-8")
     for flag in ("--set-env-vars", "--clear-env-vars", "--set-secrets", "--update-secrets"):
         assert flag not in text
@@ -103,14 +109,13 @@ def test_both_smokes_assert_the_pinned_build_in_rollout_mode(
     assert "--no-chat" in main and "--no-chat" not in tag  # chat only on the tag URL, as before
 
 
-def test_rollback_and_restore_and_cleanup_ordering(deploy: dict[str, Any]) -> None:
+def test_rollback_and_restore_ordering(deploy: dict[str, Any]) -> None:
     names = _order(deploy)
     i = {n: names.index(n) for n in names if n}
     rollback = i["Roll back to previous revision"]
     pin = i["Pin live and prev image tags (after a fully successful deploy)"]
     restore = i["Restore the service template pin after a failed rollout (best effort)"]
-    cleanup = i["Keep the last 5 revisions (best effort)"]
-    assert i["Shift 100% traffic to new revision"] < rollback < pin < restore < cleanup
+    assert i["Shift 100% traffic to new revision"] < rollback < pin < restore
 
 
 def test_restore_runs_only_for_a_failed_rollout_and_is_best_effort(
@@ -122,21 +127,10 @@ def test_restore_runs_only_for_a_failed_rollout_and_is_best_effort(
     assert "--no-traffic" in s["run"]  # must never route traffic
 
 
-def test_cleanup_is_best_effort_protects_new_and_prev_and_only_after_full_success(
-    steps: dict[str, dict[str, Any]],
-) -> None:
-    s = steps["Keep the last 5 revisions (best effort)"]
-    assert s["continue-on-error"] is True
-    assert "success()" in s["if"] and "pin_images.outcome == 'success'" in s["if"]
-    assert '--protect "$NEW"' in s["run"] and '--protect "$PREV"' in s["run"]
-    assert "--keep 5" in s["run"] and "revisions delete" in s["run"] and "--quiet" in s["run"]
-    assert "run.revisions" not in s["run"]
-
-
 def test_job_if_lets_a_scheduled_caller_roll_out_only_with_an_id_on_master(
     deploy: dict[str, Any],
 ) -> None:
-    (job,) = deploy["jobs"].values()
+    job = deploy["jobs"]["deploy"]
     cond = " ".join(job["if"].split())
     assert "inputs.index_build_id != '' && github.event_name == 'schedule'" in cond
     assert "github.ref == 'refs/heads/master'" in cond
@@ -173,7 +167,9 @@ def test_resolve_step_executed_code_mode(steps: dict[str, dict[str, Any]], tmp_p
     assert rc == 0 and out["mode"] == "code" and out["tag"] == "c-aaaaaaa" and out["index_id"] == ""
 
 
-def test_resolve_step_executed_rollout_mode(steps: dict[str, dict[str, Any]], tmp_path: Path) -> None:
+def test_resolve_step_executed_rollout_mode(
+    steps: dict[str, dict[str, Any]], tmp_path: Path
+) -> None:
     rc, out = _run_resolve(steps, tmp_path, "20261116T020000Z")
     assert rc == 0 and out["mode"] == "rollout"
     assert out["tag"] == "ix-20261116t020000z"  # lower-case: Cloud Run tags must be
@@ -214,7 +210,12 @@ def test_rollout_job_is_deploy_yml_called_with_the_build_id_and_least_privilege(
     job = refresh["jobs"]["rollout"]
     assert job["uses"] == "./.github/workflows/deploy.yml"
     assert job["with"] == {"index_build_id": "${{ needs.publish.outputs.build_id }}"}
-    assert job["permissions"] == {"contents": "read", "actions": "read", "id-token": "write"}
+    assert job["permissions"] == {
+        "contents": "read",
+        "actions": "read",
+        "id-token": "write",
+        "issues": "write",
+    }
     assert set(job["needs"]) == {"publish", "preflight"}
     cond = " ".join(job["if"].split())
     # unreachable unless publish=true AND the publish job reported a published build AND preflight passed
@@ -245,59 +246,51 @@ def test_preflight_gates_the_rollout_on_the_previous_builds_existence(
     assert auths == ["${{ env.DEPLOYER_SA }}", "${{ env.PUBLISHER_SA }}"]
 
 
-def test_alert_covers_every_stage_and_only_alert_holds_issues_write(refresh: dict[str, Any]) -> None:
+def test_alert_covers_every_stage_and_only_alert_holds_issues_write(
+    refresh: dict[str, Any],
+) -> None:
     assert set(refresh["jobs"]["alert"]["needs"]) == {
         "seed", "build", "publish", "preflight", "rollout", "retain",
     }  # fmt: skip
     holders = [n for n, j in refresh["jobs"].items() if "issues" in (j.get("permissions") or {})]
-    assert holders == ["alert"]
+    assert holders == ["rollout", "alert"]  # rollout only forwards it to deploy.yml's count job
     assert refresh["permissions"] == {}
 
 
-# --- review fixes: opt-in pruning, explicit secrets ------------------------------------------
+# --- no revision deletion; read-only revision-count alert ---------------------------------
 
-PRUNE_STEP = "Keep the last 5 revisions (best effort)"
+COUNT_JOB = "revision-count"
 
 
-def test_revision_pruning_is_opt_in_dispatch_only_and_never_in_rollout_mode(
-    deploy: dict[str, Any], steps: dict[str, dict[str, Any]]
+def test_no_workflow_deletes_a_revision_and_deploy_has_no_prune_input(
+    deploy: dict[str, Any],
 ) -> None:
-    inp = deploy["on"]["workflow_dispatch"]["inputs"]["prune_revisions"]
-    assert inp["type"] == "boolean" and inp["default"] is False and inp["required"] is False
-    # a called (rollout) workflow cannot even receive the input
-    assert "prune_revisions" not in deploy["on"]["workflow_call"]["inputs"]
-    parts = [p.strip() for p in " ".join(steps[PRUNE_STEP]["if"].split()).split("&&")]
-    assert "github.event_name == 'workflow_dispatch'" in parts
-    assert "inputs.prune_revisions == true" in parts
-    assert "steps.target.outputs.mode == 'code'" in parts
+    assert "prune_revisions" not in deploy["on"]["workflow_dispatch"]["inputs"]
+    for path in (DEPLOY, REFRESH):
+        text = path.read_text(encoding="utf-8")
+        assert "revisions delete" not in text and "prune_revisions" not in text
 
 
-def _reachable_on(cond: str, *, event: str, prune: bool, mode: str) -> bool:
-    """Evaluate the conjunction of simple ``a == b`` terms the prune step's condition is made of."""
-    facts = {
-        "github.event_name": f"'{event}'",
-        "inputs.prune_revisions": "true" if prune else "false",
-        "steps.target.outputs.mode": f"'{mode}'",
-    }
-    for term in (t.strip() for t in " ".join(cond.split()).split("&&")):
-        left, _, right = term.partition(" == ")
-        if left in facts and facts[left] != right.strip():
-            return False
-    return True
+def test_revision_count_is_a_separate_read_only_job_after_deploy(deploy: dict[str, Any]) -> None:
+    job = deploy["jobs"][COUNT_JOB]
+    assert job["needs"] == "deploy" and "needs.deploy.result == 'success'" in job["if"]
+    assert job["permissions"] == {"contents": "read", "id-token": "write", "issues": "write"}
+    assert deploy["jobs"]["deploy"]["permissions"].get("issues") is None  # deploy job not widened
+    runs = " ".join(s.get("run", "") for s in job["steps"])
+    assert "gcloud run revisions list" in runs and "--format=json" in runs
+    assert "revision_alert.py" in runs
+    assert not any(w in runs for w in ("delete", "update", "deploy", "update-traffic"))
 
 
-def test_a_push_triggered_deploy_cannot_reach_a_revision_delete(deploy: dict[str, Any]) -> None:
-    (job,) = deploy["jobs"].values()
-    deleters = [s for s in job["steps"] if "revisions delete" in s.get("run", "")]
-    assert [s["name"] for s in deleters] == [PRUNE_STEP]  # the only delete in the workflow
-    cond = deleters[0]["if"]
-    # a push-triggered code deploy arrives as a workflow_run; the opt-in input is unset there
-    assert not _reachable_on(cond, event="workflow_run", prune=False, mode="code")
-    assert not _reachable_on(cond, event="workflow_run", prune=True, mode="code")
-    # a rollout (called from catalogue-refresh.yml, event workflow_dispatch) never prunes
-    assert not _reachable_on(cond, event="workflow_dispatch", prune=True, mode="rollout")
-    assert not _reachable_on(cond, event="workflow_dispatch", prune=False, mode="code")
-    assert _reachable_on(cond, event="workflow_dispatch", prune=True, mode="code")
+def test_revision_count_failure_is_not_reported_as_a_failed_rollout(deploy: dict[str, Any]) -> None:
+    # fail-closed and visible on ordinary deploys; softened only for the called (rollout) run
+    assert deploy["jobs"][COUNT_JOB]["continue-on-error"] == "${{ inputs.index_build_id != '' }}"
+
+
+def test_rollout_caller_grants_issues_write_for_the_called_count_job(
+    refresh: dict[str, Any],
+) -> None:
+    assert refresh["jobs"]["rollout"]["permissions"]["issues"] == "write"
 
 
 def test_rollout_passes_only_the_two_deploy_secrets_explicitly(

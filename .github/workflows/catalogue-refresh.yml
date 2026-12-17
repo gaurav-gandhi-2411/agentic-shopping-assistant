@@ -549,6 +549,7 @@ jobs:
       contents: read
       actions: read
       id-token: write
+      issues: write  # only for deploy.yml's revision-count job (a caller must grant what the callee asks)
     uses: ./.github/workflows/deploy.yml
     with:
       index_build_id: ${{ needs.publish.outputs.build_id }}
