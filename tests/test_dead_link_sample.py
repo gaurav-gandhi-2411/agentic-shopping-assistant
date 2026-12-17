@@ -58,6 +58,34 @@ def test_check_counts_statuses_stops_a_domain_on_429_and_honours_robots() -> Non
     assert [d["article_id"] for d in out["dead"]] == ["2"]
 
 
+def test_check_skips_a_domain_whose_robots_is_unreadable() -> None:
+    # final review of #172 (LOW): 401/403/5xx on robots.txt used to read as "nothing disallowed"
+    sample = [
+        {"store": s, "article_id": s, "url": f"https://{s}.example/products/p"}
+        for s in ("forbidden", "broken", "missing")
+    ]
+    seen: list[str] = []
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        seen.append(url)
+        if url == "https://forbidden.example/robots.txt":
+            return rf.HttpResponse(403, {}, "")
+        if url == "https://broken.example/robots.txt":
+            return rf.HttpResponse(503, {}, "")
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(404, {}, "")  # no robots file: no rules
+        return rf.HttpResponse(200, {}, "ok")
+
+    out = dl.check(sample, get, _throttle())
+    assert out["per_store"] == {
+        "broken": {"robots_unreadable": 1},
+        "forbidden": {"robots_unreadable": 1},
+        "missing": {"200": 1},
+    }
+    assert "https://forbidden.example/products/p" not in seen
+    assert "https://broken.example/products/p" not in seen
+
+
 def test_make_sample_is_seeded_capped_and_one_per_store_first(tmp_path: Path) -> None:
     slugs = sorted(public_stores() & refreshable_stores())[:5]
     rows = [{"article_id": f"{s}{i}", "pdp_handle": f"h{i}", "store": s} for s in slugs for i in range(6)]

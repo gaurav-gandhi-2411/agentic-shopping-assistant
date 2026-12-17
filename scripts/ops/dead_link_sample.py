@@ -116,6 +116,7 @@ def check(
     headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
     robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
     stopped: set[str] = set()
+    unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
     rows: list[dict[str, Any]] = []
 
     def get(url: str, domain: str) -> rf.HttpResponse | None:
@@ -140,11 +141,17 @@ def check(
                     p = urllib.robotparser.RobotFileParser()
                     p.parse(r.body.splitlines())
                     robots[domain] = p
+                elif r is None or r.status >= 500 or r.status in (401, 403):
+                    # fail closed like the main fetcher: unknown rules are not permission
+                    unreadable.add(domain)
+                    robots[domain] = None
                 else:
-                    robots[domain] = None  # no robots.txt: nothing disallowed
+                    robots[domain] = None  # 404 etc.: no robots.txt, nothing disallowed
             parser = robots[domain]
             if domain in stopped:
                 status = "skipped_after_429"
+            elif domain in unreadable:
+                status = "robots_unreadable"
             elif parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, item["url"]):
                 status = "robots_disallow"
             else:
