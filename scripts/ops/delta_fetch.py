@@ -47,7 +47,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import refresh_feed as rf  # noqa: E402
-from fetch_pass import Recorder, request_rate_by_domain  # noqa: E402
+from fetch_pass import Recorder, rate_extremes, request_rate_by_domain  # noqa: E402
 
 from src.config.store_registry import (  # noqa: E402
     FEED_MAX_REQUESTS_PER_SECOND,
@@ -1039,6 +1039,7 @@ def run(
         "http_status_counts": dict(rec.status_counts),
         "items_total": sum(s["items"] for s in stores),
         "elapsed_seconds": round(time.monotonic() - t0, 1),
+        **rate_extremes(rates),
         "rate_by_domain": rates,
         "stores": stores,
     }
