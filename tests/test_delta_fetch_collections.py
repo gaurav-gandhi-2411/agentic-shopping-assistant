@@ -133,7 +133,9 @@ def test_empty_sitemap_diagnostics_name_status_counts_child_verdicts_and_robots(
 
     def handler(url: str) -> rf.HttpResponse:
         if url.endswith("/robots.txt"):
-            return rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /sitemap_products_1.xml\n")
+            # disallows a child the fetch never follows (not a product sitemap), so the store still
+            # reaches the empty-sitemap diagnostics and they report the rule
+            return rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /sitemap_pages_1.xml\n")
         if url.endswith("/sitemap.xml"):
             return rf.HttpResponse(200, {"content-type": "text/xml"}, index)
         if "sitemap_products_1.xml" in url:
@@ -149,8 +151,36 @@ def test_empty_sitemap_diagnostics_name_status_counts_child_verdicts_and_robots(
                         "/sitemap_pages_1.xml": "not_product", "/sitemap_products_3.xml": "not_https"}
     followed = next(c for c in diag["children"] if c["verdict"] == "ok")
     assert followed["status"] == 200 and followed["url"] == 1 and followed["product_url"] == 0
-    assert diag["robots"]["disallowed"] == ["/sitemap_products_1.xml"]
-    assert "robots disallows ['/sitemap_products_1.xml']" in row["detail"]
+    assert diag["robots"]["disallowed"] == ["/sitemap_pages_1.xml"]
+    assert "robots disallows ['/sitemap_pages_1.xml']" in row["detail"]
+
+
+def test_a_sitemap_child_disallowed_by_robots_is_never_requested() -> None:
+    # final review of #172: robots.txt used to gate only /products.json; the delta fetch then read
+    # a disallowed child sitemap anyway (this test's earlier version asserted exactly that)
+    index = f"<sitemapindex><sitemap><loc>https://{DOM}/sitemap_products_1.xml</loc></sitemap></sitemapindex>"
+    requested: list[str] = []
+
+    def handler(url: str) -> rf.HttpResponse:
+        requested.append(url)
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /sitemap_products_1.xml\n")
+        if url.endswith("/sitemap.xml"):
+            return rf.HttpResponse(200, {"content-type": "text/xml"}, index)
+        raise AssertionError(f"requested a robots-disallowed URL: {url}")
+
+    row = df.fetch_store(fetcher(Net(handler)), REC, COMPLETE, 60, None)
+    assert row["status"] == rf.ROBOTS_DISALLOWED
+    assert "robots.txt disallows /sitemap_products_1.xml" in row["detail"]
+    assert [u.rsplit("/", 1)[1] for u in requested] == ["robots.txt", "sitemap.xml"]
+
+
+def test_fetcher_refuses_a_domain_whose_robots_was_never_read() -> None:
+    fx = fetcher(Net(lambda url: rf.HttpResponse(200, {}, "{}")))
+    res = rf.FetchResult(slug="x", status=rf.OK, fetched_at="t")
+    assert fx._page(f"https://{DOM}/sitemap.xml", res) is None  # noqa: SLF001
+    assert res.status == rf.ROBOTS_DISALLOWED and "was not read" in res.detail
+    assert res.requests == 0
 
 
 def test_index_children_and_count_entries_helpers() -> None:

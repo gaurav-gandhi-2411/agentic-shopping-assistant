@@ -233,6 +233,27 @@ class StoreFetcher:
         self._now = now
         self._headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
         self.requests_by_domain: dict[str, int] = {}
+        # robots.txt rules per domain, set by _check_robots; None = no robots file (no rules).
+        # _page checks every URL against them, not just /products.json: the delta fetch also reads
+        # sitemaps, /products/<handle>.js|.json and collection pages (final review of #172).
+        self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+
+    def robots_allows(self, url: str) -> tuple[bool, str]:
+        """Whether ``url`` may be fetched under its domain's robots.txt, and why not.
+
+        Fails closed: a domain whose robots.txt was never read is refused. robots.txt itself is
+        always allowed (it is how the rules are read).
+        """
+        parts = urlsplit(url)
+        if parts.path == "/robots.txt":
+            return True, ""
+        domain = parts.hostname or ""
+        if domain not in self._robots:
+            return False, f"robots.txt was not read for {domain}"
+        parser = self._robots[domain]
+        if parser is not None and not parser.can_fetch(ROBOTS_TOKEN, url):
+            return False, f"robots.txt disallows {parts.path}"
+        return True, ""
 
     def _fetch(self, url: str) -> HttpResponse:
         domain = urlsplit(url).hostname or ""
@@ -255,9 +276,11 @@ class StoreFetcher:
             result.status, result.detail = ROBOTS_UNREACHABLE, f"robots.txt HTTP {resp.status}"
             return False
         if resp.status >= 400:  # 404 etc.: no robots file means no rules
+            self._robots[domain] = None
             return True
         parser = urllib.robotparser.RobotFileParser()
         parser.parse(resp.body.splitlines())
+        self._robots[domain] = parser
         if not parser.can_fetch(ROBOTS_TOKEN, f"https://{domain}/products.json"):
             result.status, result.detail = ROBOTS_DISALLOWED, "robots.txt disallows /products.json"
             return False
@@ -335,6 +358,10 @@ class StoreFetcher:
 
     def _page(self, url: str, result: FetchResult) -> HttpResponse | None:
         """One page with the 429 / 5xx policy; None (and ``result`` set) when the store must stop."""
+        allowed, why = self.robots_allows(url)
+        if not allowed:  # checked before the request is counted or sent
+            result.status, result.detail = ROBOTS_DISALLOWED, why
+            return None
         server_retries = 0
         while True:
             result.requests += 1
