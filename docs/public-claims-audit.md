@@ -100,7 +100,7 @@ and 24/25/31/38 no longer count as open.
   public view, run at 5b73542 (branch feat/bridal-jewellery, on origin/master 5ed8bfc): **30/36 cells with >=3 cards,
   0/36 over budget**. Same as PR #141 (30/36, 0/36); #135 had 29/36. The 6 short cells are exactly the six
   1000 INR cells (2 cards each). Rule: `evals/outfit/joint_selection_gate_rule.md`.
-  Re-run at 05af913 (after the bridal spread and pool change): still 30/36 cells >=3 cards and 0/36 over budget. Master itself was not run; the same code with `BRIDAL_JEWELLERY_BONUS = 0` (master behaviour) gives 30/36 and 0/36 too, and 10 of 36 cells differ in item ids (women sangeet and wedding_guest at 1500, 2000, 3000, 5000, 8000). Joint selection fell back to greedy on its wall budget in 4 and 7 cells (two runs) with the change vs 0 without. This is a statement about composed looks on the local index,
+  Re-run after the pool cache (see `reports/bridal-jewellery/report.md`): still 30/36 cells >=3 cards and 0/36 over budget in a fresh process (and 30/36 at bonus 0, the master-equivalent). The earlier 05af913 run (uncached pool) also gave 30/36; 10 to 11 of 36 cells differ in item ids from bonus 0 (women sangeet and wedding_guest at 1500 to 8000). Joint selection fell back to greedy on its wall budget in 1 cell on a cold process and 0 warm (0 at bonus 0); uncached it was 4 and 7. This is a statement about composed looks on the local index,
   not about retrieval relevance.
 
 Not applied: GG applies it in GitHub Settings. The topics list is also still to check.

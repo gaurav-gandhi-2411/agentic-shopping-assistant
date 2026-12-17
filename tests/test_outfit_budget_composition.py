@@ -108,7 +108,14 @@ def test_budget_total_never_exceeds_budget() -> None:
 def test_slot_searches_push_the_remaining_budget() -> None:
     s = _stub()
     compose_outfit(pd.DataFrame(), s, occasion_slug="sangeet", gender="women", budget_inr=3000)
-    slot_calls = [c for c in s.calls[1:] if c["filters"].get("gender") == "women"]
+    # The bridal jewellery pool queries are budget-independent on purpose (process-level cache, see
+    # composer._cached_pool_search); the budget gate still filters each of their candidates.
+    slot_calls = [
+        c
+        for c in s.calls[1:]
+        if c["filters"].get("gender") == "women"
+        and c["query"] not in composer.BRIDAL_JEWELLERY_POOL_QUERIES
+    ]
     assert slot_calls and all("price_max" in c["filters"] for c in slot_calls)
     assert all(c["filters"]["price_max"] <= 3000 for c in slot_calls)
 

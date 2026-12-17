@@ -4,9 +4,13 @@ import functools
 import hashlib
 import logging
 import math
+import os
 import re
+import threading
 import time
 import uuid
+import weakref
+from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -106,6 +110,50 @@ BRIDAL_JEWELLERY_POOL_QUERIES: tuple[str, ...] = (
     "maang tikka ethnic festive",
     "bangles kada chooda ethnic festive",
 )
+
+
+# The 4 pool queries are FIXED texts, so their results depend only on the index, the filters and the
+# store view, not on the anchor. Measured cost without a cache: +0.75 to +1.0 s p50 per look and
+# joint selection falling back to greedy on its wall budget (4 and 7 of 36 grid cells vs 0).
+# Process-level, per retriever object (WeakKeyDictionary: swapping the index is a miss and the old
+# index is not kept alive), bounded LRU. Sequential on a miss: HybridRetriever.search mutates
+# instance state (_sync_hygiene) so concurrent calls are not known to be safe.
+_POOL_CACHE_MAX: int = 256
+_POOL_CACHE: weakref.WeakKeyDictionary[Any, OrderedDict[tuple, list[dict]]] = (
+    weakref.WeakKeyDictionary()
+)
+_POOL_CACHE_LOCK = threading.Lock()
+
+
+def _cached_pool_search(
+    retriever: Any, query: str, top_k: int, filters: dict | None
+) -> list[dict]:
+    """``retriever.search`` for a fixed pool query, cached per index. Returns fresh copies.
+
+    Key: query, top_k, every filter, the public-store view (INCLUDE_NON_PUBLIC_STORES) and the
+    retriever object itself. Callers mutate chosen items (``_slot``), so each hit returns a new
+    list of shallow-copied dicts.
+    """
+    real = getattr(retriever, "_retriever", retriever)  # unwrap the per-compose _SearchMemo
+    key = (
+        query,
+        top_k,
+        tuple(sorted((k, repr(v)) for k, v in (filters or {}).items())),
+        os.environ.get("INCLUDE_NON_PUBLIC_STORES", ""),
+    )
+    with _POOL_CACHE_LOCK:
+        lru = _POOL_CACHE.get(real)
+        hit = lru.get(key) if lru is not None else None
+        if hit is not None:
+            lru.move_to_end(key)
+    if hit is None:
+        hit = [dict(i) for i in retriever.search(query, top_k=top_k, filters=filters)]
+        with _POOL_CACHE_LOCK:
+            lru = _POOL_CACHE.setdefault(real, OrderedDict())
+            lru[key] = hit
+            while len(lru) > _POOL_CACHE_MAX:
+                lru.popitem(last=False)
+    return [dict(i) for i in hit]
 
 
 def _bridal_spread(anchor_id: str, item_id: str) -> float:
@@ -2108,7 +2156,13 @@ def _ranked_candidates(
         pool: list[dict] = []
         seen_pool_ids: set[str] = set()
         for family_query in family_queries:
-            for item in retriever.search(family_query, top_k=top_k, filters=_search_filters):
+            if family_query in BRIDAL_JEWELLERY_POOL_QUERIES:
+                # Budget-independent on purpose: price_max varies per request and would make every
+                # budgeted look miss the cache; the budget gate still filters each candidate.
+                fetched = _cached_pool_search(retriever, family_query, top_k, {"gender": gender})
+            else:
+                fetched = retriever.search(family_query, top_k=top_k, filters=_search_filters)
+            for item in fetched:
                 if item["article_id"] not in seen_pool_ids:
                     pool.append(item)
                     seen_pool_ids.add(item["article_id"])

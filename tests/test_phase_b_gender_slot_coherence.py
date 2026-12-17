@@ -1858,6 +1858,114 @@ class TestBridalAccessorySlotHermetic:
     def test_same_anchor_always_gets_the_same_piece(self) -> None:
         assert self._picked_ids(["BRIDE_X"] * 3) == self._picked_ids(["BRIDE_X"]) * 3
 
+    # -- process-level cache of the fixed bridal pool sub-queries ------------------------------
+
+    @staticmethod
+    def _counting_retriever() -> object:
+        class _R:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, tuple]] = []
+
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                self.calls.append((query, tuple(sorted((filters or {}).items()))))
+                return [_accessory_item("J1", "Kundan Necklace Set", "Necklace Sets", 0.01)]
+
+        return _R()
+
+    def test_pool_cache_hit_returns_identical_candidates_without_a_search(self) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        first = _cached_pool_search(r, q, 40, {"gender": "women"})
+        second = _cached_pool_search(r, q, 40, {"gender": "women"})
+        assert first == second and len(r.calls) == 1
+
+    def test_pool_cache_returns_copies_callers_cannot_poison(self) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        first = _cached_pool_search(r, q, 40, {"gender": "women"})
+        first[0]["_slot"] = "accessory"
+        first.append({"article_id": "X"})
+        again = _cached_pool_search(r, q, 40, {"gender": "women"})
+        assert len(again) == 1 and "_slot" not in again[0]
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            {"gender": "men"},
+            {"gender": "women", "price_max": 5000.0},
+        ],
+    )
+    def test_pool_cache_misses_on_a_different_filter_or_budget(self, other: dict) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        _cached_pool_search(r, q, 40, {"gender": "women"})
+        _cached_pool_search(r, q, 40, other)
+        assert len(r.calls) == 2
+
+    def test_pool_cache_misses_on_a_different_query_k_or_store_view(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        f = {"gender": "women"}
+        monkeypatch.delenv("INCLUDE_NON_PUBLIC_STORES", raising=False)
+        _cached_pool_search(r, BRIDAL_JEWELLERY_POOL_QUERIES[0], 40, f)
+        _cached_pool_search(r, BRIDAL_JEWELLERY_POOL_QUERIES[1], 40, f)
+        _cached_pool_search(r, BRIDAL_JEWELLERY_POOL_QUERIES[0], 60, f)
+        monkeypatch.setenv("INCLUDE_NON_PUBLIC_STORES", "1")
+        _cached_pool_search(r, BRIDAL_JEWELLERY_POOL_QUERIES[0], 40, f)
+        assert len(r.calls) == 4
+
+    def test_pool_cache_is_keyed_by_index_identity(self) -> None:
+        """Swapping the index (a new retriever object) must miss; the old one is not kept alive."""
+        import gc
+        import weakref
+
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        old, new = self._counting_retriever(), self._counting_retriever()
+        _cached_pool_search(old, q, 40, {"gender": "women"})
+        _cached_pool_search(new, q, 40, {"gender": "women"})
+        assert len(old.calls) == 1 and len(new.calls) == 1
+        ref = weakref.ref(old)
+        del old
+        gc.collect()
+        assert ref() is None
+
+    def test_compose_twice_issues_each_pool_query_once(self) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES
+
+        pool = self._near_tied_jewellery_pool()
+        for aid in ("BRIDE_A", "BRIDE_B"):
+            compose_outfit(
+                _bridal_seed_row(aid), pool, seed_article_id=aid,
+                occasion_slug="wedding_guest", gender="women",
+            )
+        for q in BRIDAL_JEWELLERY_POOL_QUERIES:
+            assert pool.queries.count(q) == 1, (q, pool.queries)
+
+    def test_pool_queries_are_budget_independent_so_budgeted_looks_hit_the_cache(self) -> None:
+        """A budget must not make the fixed pool queries miss (price_max varies per request);
+        the budget gate still filters every candidate afterwards."""
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES
+
+        pool = self._near_tied_jewellery_pool()
+        for aid, budget in (("BRIDE_C", 9000.0), ("BRIDE_D", 12000.0), ("BRIDE_E", 7777.0)):
+            compose_outfit(
+                _bridal_seed_row(aid), pool, seed_article_id=aid,
+                occasion_slug="wedding_guest", gender="women", budget_inr=budget,
+            )
+        for q in BRIDAL_JEWELLERY_POOL_QUERIES:
+            assert pool.queries.count(q) <= 1, (q, pool.queries.count(q))
+
     def test_kids_item_never_gets_the_bonus(self) -> None:
         from src.agents.outfit.composer import _is_bridal_jewellery_pick
 

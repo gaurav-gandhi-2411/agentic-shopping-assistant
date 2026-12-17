@@ -67,14 +67,32 @@ images; not a consensus label. The remaining follow-up is a colour/metal coheren
 title names a colour.
 
 
-## Cost of the extra pool (measured at 05af913, local index, warm, 29 timed wedding_guest looks per arm after 1 discarded)
+## Cost of the extra pool and the cache that removes it (local index, warm; 29 timed wedding_guest looks per arm after 1 discarded)
 
-| round | bonus 0 (pool off) | bonus on |
+Uncached (05af913): bonus 0 p50 1023 / p95 1126 / max 1141 ms vs bonus on p50 2052 / p95 2266 / max 3410 ms (round 1);
+1313 / 1705 / 1719 vs 2070 / 3529 / 3717 (round 2, reversed order). Joint selection fell back to greedy on its wall
+budget in 4 and 7 of 36 grid cells (0 and 0 at bonus 0).
+
+Fix: the 4 fixed pool queries go through `_cached_pool_search`: a bounded LRU (256 entries) per retriever object
+(WeakKeyDictionary, so a new index is a miss and the old index is not kept alive), keyed by query, top_k, the
+filters, and the public-store view; hits return fresh copies. The pool queries use the gender filter only (no
+price_max), so budgeted looks hit the same cache entries; the budget gate still filters each candidate. They stay
+sequential on a miss: HybridRetriever.search mutates instance state (`_sync_hygiene`), so thread-safety is not
+established and I did not add a thread pool.
+
+After (both orders, n=29 each, same method):
+
+| round | bonus 0 | bonus on (warm) |
 |---|---|---|
-| 1 (off then on) | p50 1023, p95 1126, max 1141 ms | p50 2052, p95 2266, max 3410 ms |
-| 2 (on then off) | p50 1313, p95 1705, max 1719 ms | p50 2070, p95 3529, max 3717 ms |
+| 1 (off then on) | p50 929, p95 1789, max 1816 ms | p50 953, p95 1168, max 1202 ms |
+| 2 (on then off) | p50 936, p95 1091, max 1111 ms | p50 998, p95 1822, max 1835 ms |
 
-The 4 extra sequential searches roughly double compose time for these looks (p50 +0.75 to +1.0 s), far above 150 ms. Budgeted looks use joint selection, which has a wall budget: over the 36-cell budget grid it fell back to greedy in 4 and 7 cells (two runs) with the pool on, 0 and 0 with it off. Grid result is unchanged (30/36 cells with >=3 cards, 0/36 over budget). Candidates for batching: run the 4 searches in a thread pool, memoise them per (query, filters) across anchors (the joint path already memoises), or cut to 2 queries (necklace set, earrings plus tikka).
+Warm p50 delta is +24 and +62 ms. The p95 deltas (-621 and +731 ms) are dominated by single outlier looks on this
+machine (the bonus-0 arm shows p95 1789 in round 1), so p95 is inconclusive at n=29 rather than met or missed;
+the p50 is stable and within 150 ms. Cold first look (cache empty, includes first-call warm-up): 4316 ms, once per
+process and per distinct gender filter. Joint-to-greedy fallbacks over the 36-cell grid: 1 on the cold run, 0 on the
+warm run (0 and 0 at bonus 0); a fresh `outfit_budget_grid.py` process also shows 1 (the cold first compose).
+Grid: 30/36 cells with >=3 cards, 0/36 over budget. (An intermediate run with the cache but price_max still in the pool key gave 29/36 on the shipped arm, from cold-cache fallbacks in budgeted cells; that is why the pool queries became budget-independent.) Hit-rate table above re-run at this code: unchanged.
 
 ## Scope of the bonus
 
