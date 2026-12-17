@@ -64,8 +64,9 @@ from src.catalogue.cleaning import (
     is_occasion_merchandise_name,
     is_occasion_merchandise_type,
 )
-from src.catalogue.hygiene import is_non_fashion_item
+from src.catalogue.hygiene import is_non_fashion_item, retype_enabled
 from src.config.stores import build_pdp_url
+from src.refresh.gender_hygiene import gender_fix_enabled
 from src.retrieval.hybrid_search import HybridRetriever, normalize_prod_name
 
 logger = logging.getLogger(__name__)
@@ -101,8 +102,8 @@ BRIDAL_JEWELLERY_BONUS: float = 0.2
 # out-score them on colour_score alone, so one necklace won ~every look. Two changes: (1) the pool also
 # gets one sub-query per bridal family, so it holds pieces from many stores; (2) among bridal-jewellery
 # candidates a stable per-(anchor, piece) hash adds up to BRIDAL_SPREAD, so near-tied pieces are chosen
-# differently per anchor but identically for the same anchor. 0.08 stays below the colour-clash penalty
-# (0.3 * 0.4 = 0.12) so a clearly clashing piece does not win on the hash alone.
+# differently per anchor but identically for the same anchor. The wedding_guest/sangeet colour range is 0.09 (measured in review)
+# , so 0.08 can reorder near-ties only, never override a large colour mismatch.
 BRIDAL_SPREAD: float = 0.08
 BRIDAL_JEWELLERY_POOL_QUERIES: tuple[str, ...] = (
     "necklace set ethnic festive",
@@ -130,16 +131,21 @@ def _cached_pool_search(
 ) -> list[dict]:
     """``retriever.search`` for a fixed pool query, cached per index. Returns fresh copies.
 
-    Key: query, top_k, every filter, the public-store view (INCLUDE_NON_PUBLIC_STORES) and the
+    Key: query, top_k, every filter, the public-store view (INCLUDE_NON_PUBLIC_STORES), the two
+    hygiene switches (HYGIENE_RETYPE, HYGIENE_GENDER_FIX) and the
     retriever object itself. Callers mutate chosen items (``_slot``), so each hit returns a new
     list of shallow-copied dicts.
     """
-    real = getattr(retriever, "_retriever", retriever)  # unwrap the per-compose _SearchMemo
+    # Unwrap ONLY the per-compose memo, by type: other wrappers (_BiasedRetriever) change what
+    # search() returns and must not share a key with the retriever they wrap.
+    real = retriever._retriever if isinstance(retriever, _SearchMemo) else retriever
     key = (
         query,
         top_k,
         tuple(sorted((k, repr(v)) for k, v in (filters or {}).items())),
         os.environ.get("INCLUDE_NON_PUBLIC_STORES", ""),
+        retype_enabled(),  # HybridRetriever.search syncs these two switches per call
+        gender_fix_enabled(),
     )
     with _POOL_CACHE_LOCK:
         lru = _POOL_CACHE.get(real)

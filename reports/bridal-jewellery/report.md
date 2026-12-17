@@ -90,8 +90,7 @@ After (both orders, n=29 each, same method):
 Warm p50 delta is +24 and +62 ms. The p95 deltas (-621 and +731 ms) are dominated by single outlier looks on this
 machine (the bonus-0 arm shows p95 1789 in round 1), so p95 is inconclusive at n=29 rather than met or missed;
 the p50 is stable and within 150 ms. Cold first look (cache empty, includes first-call warm-up): 4316 ms, once per
-process and per distinct gender filter. Joint-to-greedy fallbacks over the 36-cell grid: 1 on the cold run, 0 on the
-warm run (0 and 0 at bonus 0); a fresh `outfit_budget_grid.py` process also shows 1 (the cold first compose).
+process and per distinct gender filter. Joint-to-greedy fallbacks over the 36-cell grid: cold (the first pool queries miss) 1 to 3 per cold-process grid run on this machine (my runs saw 1 and 1, the reviewer 1 and >=3); warm 0 (0 at bonus 0). The earlier "0 fallbacks with the cache" wording did not reproduce cold and is withdrawn.
 Grid: 30/36 cells with >=3 cards, 0/36 over budget. (An intermediate run with the cache but price_max still in the pool key gave 29/36 on the shipped arm, from cold-cache fallbacks in budgeted cells; that is why the pool queries became budget-independent.) Hit-rate table above re-run at this code: unchanged.
 
 ## Scope of the bonus

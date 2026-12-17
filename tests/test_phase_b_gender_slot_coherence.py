@@ -1940,6 +1940,80 @@ class TestBridalAccessorySlotHermetic:
         gc.collect()
         assert ref() is None
 
+    def test_pool_cache_does_not_share_entries_with_a_wrapping_retriever(self) -> None:
+        """MED-1: a wrapper with its own search (like _BiasedRetriever, which also has a
+        `_retriever` attribute) must not be cached under the wrapped retriever's key."""
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        plain = self._counting_retriever()
+
+        class _Wrapper:
+            def __init__(self, inner: object) -> None:
+                self._retriever = inner
+                self.calls = 0
+
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                self.calls += 1
+                return [_accessory_item("BIASED", "Biased Necklace", "Necklace Sets", 0.01)]
+
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        biased = _Wrapper(plain)
+        got_biased = _cached_pool_search(biased, q, 40, {"gender": "women"})
+        got_plain = _cached_pool_search(plain, q, 40, {"gender": "women"})
+        assert biased.calls == 1 and len(plain.calls) == 1
+        assert got_biased[0]["article_id"] == "BIASED" and got_plain[0]["article_id"] == "J1"
+
+    def test_pool_cache_is_shared_through_the_per_compose_memo(self) -> None:
+        from src.agents.outfit.composer import (
+            BRIDAL_JEWELLERY_POOL_QUERIES,
+            _cached_pool_search,
+            _SearchMemo,
+        )
+
+        plain = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        _cached_pool_search(_SearchMemo(plain), q, 40, {"gender": "women"})
+        _cached_pool_search(plain, q, 40, {"gender": "women"})
+        assert len(plain.calls) == 1
+
+    @pytest.mark.parametrize("env", ["HYGIENE_RETYPE", "HYGIENE_GENDER_FIX"])
+    def test_pool_cache_misses_when_a_hygiene_switch_flips(
+        self, env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """MED-3: HybridRetriever.search depends on the hygiene switches, so must the key."""
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        monkeypatch.delenv(env, raising=False)
+        _cached_pool_search(r, q, 40, {"gender": "women"})
+        monkeypatch.setenv(env, "0")
+        _cached_pool_search(r, q, 40, {"gender": "women"})
+        assert len(r.calls) == 2
+
+    def test_over_budget_bridal_jewellery_is_never_picked(self) -> None:
+        """MED-2: the bonus must not bypass the budget gate. The look's seed costs 1,999 (the
+        hermetic anchor); with a 4,000 budget a 9,000 necklace set cannot be afforded, an
+        affordable piece can."""
+
+        class _Pool:
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                if "heels" in query.lower().split():
+                    return []
+                dear = {**_accessory_item("DEAR", "Kundan Necklace Set", "Necklace Sets", 0.05),
+                        "colour": None, "price_inr": 9000.0}
+                cheap = {**_accessory_item("CHEAP", "Plain Necklace Set", "Necklace Sets", 0.001),
+                         "colour": None, "price_inr": 400.0}
+                return [dear, cheap]
+
+        look = compose_outfit(
+            _bridal_seed_row("BRIDE_BUDGET"), _Pool(), seed_article_id="BRIDE_BUDGET",
+            occasion_slug="wedding_guest", gender="women", budget_inr=4000.0,
+        )
+        acc = self._accessory(look)
+        assert acc is not None and acc["article_id"] == "CHEAP", acc
+        assert (look.get("budget_total_inr") or 0) <= 4000.0
+
     def test_compose_twice_issues_each_pool_query_once(self) -> None:
         from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES
 
