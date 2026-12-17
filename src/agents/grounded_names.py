@@ -208,6 +208,37 @@ def strip_tail_repeat(text: str, name: str, tag: str = "") -> str:
     return text[: toks[start].start()] if len(toks) - start >= _MIN_FUZZY_WORDS else text
 
 
+# "<name> – the " / "<name>: " / "<name>, the " right before a token: a comma or colon, or a SPACED
+# dash (an unspaced one is a hyphen inside a word), then an optional article
+_CONNECTOR_TAIL = re.compile(r"(?i)(?:\s*[,:]|\s+[\-‐-―−])\s*(?:(?:the|a|an|this|that)\s+)?$")
+
+
+def strip_connector_echo(text: str, name: str, others: list[dict[str, Any]]) -> str | None:
+    """Drop "– the" / ": " / ", the" after a typed full ``name`` that ends ``text`` before a token.
+
+    "...the Blue Kurta – the " + token of that same item would print the name twice. The typed copy
+    is kept (it reads naturally: "...the Blue Kurta at Rs 787") and only the connector and article
+    go; the caller then adds nothing but the price. Returns None (no change) unless the COMPLETE
+    ``name`` sits right before the connector, with a word boundary in front of it, and no other
+    shown item (``others``, excluding this one) fits the typed words better (a retyped rival name
+    such as "Embroidered Kurta" for a shown "Kurta"). Never removes the only occurrence of a name.
+    """
+    words = name.split()
+    tail = _CONNECTOR_TAIL.search(text)
+    if not words or tail is None:
+        return None
+    head = text[: tail.start()]
+    m = re.search(rf"(?i)(?<![\w\-‐-―−]){_norm_pattern(words)}$", head)
+    if m is None:
+        return None
+    # the words in front of the name belong to it when they are a rival's name ("Embroidered")
+    if rival_fits_typed_better(head, {"display_name": name}, others) or glued_rival_fragment(
+        head[: m.start()], {"display_name": name}, others
+    ):
+        return None
+    return head
+
+
 def strip_head_repeat(text: str, name: str, tag: str) -> str:
     """Remove a typed copy of the name, its colour tag or a "<colour> .. <type>" echo right after a token.
 
