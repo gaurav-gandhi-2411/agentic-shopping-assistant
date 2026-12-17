@@ -143,9 +143,11 @@ def _cached_pool_search(
     )
     with _POOL_CACHE_LOCK:
         lru = _POOL_CACHE.get(real)
-        hit = lru.get(key) if lru is not None else None
-        if hit is not None:
-            lru.move_to_end(key)
+        hit: list[dict] | None = None
+        if lru is not None:
+            hit = lru.get(key)
+            if hit is not None:
+                lru.move_to_end(key)
     if hit is None:
         hit = [dict(i) for i in retriever.search(query, top_k=top_k, filters=filters)]
         with _POOL_CACHE_LOCK:
