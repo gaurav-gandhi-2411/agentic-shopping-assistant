@@ -44,3 +44,21 @@ are copied from it). Status is given only where a repo file evidences it.
   `/redoc` returning 404 on the tag URL before the traffic shift: `docs/ops/api-docs-switch.md`.
 - The daily WS canary asserts every landing chip returns >= 4 cards and a warm turn < 8 s:
   `scripts/ops/canary.py` (module docstring).
+- Canary schedule (note added 2026-12-17): the daily canary moves to cron `47 15 * * *` (UTC) in PR #173
+  (architect, 2026-12-16; open when this note was written, so `.github/workflows/canary.yml` on master
+  still reads `23 21 * * *`). Reason: the old 21:23 UTC cron had a median start delay of 12.1 h over 13
+  runs. Affects the "Uptime alerting" row in section A (daily canary schedule) and the shared-Groq-key
+  timing rule (canary first, evals after).
+
+## D. Gates affected by the bridal-jewellery PR (2026-12-17)
+
+- **B8 (public claims traced to an artifact): evidence added, status unchanged (open).** The "budget-aware"
+  wording now has a dated 36-cell grid result in `docs/public-claims-audit.md` (30/36 cells with >= 3 cards,
+  0/36 over budget). The text stays GG-approved-before-change; this PR changes no public wording.
+- **Eval fixtures:** `occ_bridal_002` is retired and `occ_bridal_003` ("bridal jewellery set for women") added,
+  so the strict-gold set stays at 100 queries; the CI `eval` job's strict P@5 floor (0.70) is unchanged.
+- Not touched: the Groq-key, freshness, uptime, affiliate, Lighthouse rows and B1 to B7, B9.
+- Checked 2026-12-17 by blob id: master's `docs/launch-gates.md` (blob fcb8e4e) is identical to the copy on
+  `feat/grounded-rendering` and newer than the fd5ba32 copy (blob c984782) on `feat/canary-ping-v2` and
+  `feat/plain-search-quality-v2` (the difference is the section C `/ping` and `DISABLE_API_DOCS` text, 3 lines
+  added, 2 removed). Nothing newer exists on those branches, so nothing was brought over.
