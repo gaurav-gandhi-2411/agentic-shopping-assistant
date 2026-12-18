@@ -12,7 +12,7 @@ Two steps, so the runner needs no catalogue file:
     # included), not the served catalogue; --prev-state marks rows carried over unchanged
     python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
         [--prev-state prev/index-state.npz] [--carried-only] --out sample.json
-    # --carried-only: only rows kept from the served index without a refetch (seed content hash)
+    # --carried-only: only rows with no verified in-stock refetch this run (seed content hash)
 
 ``check`` GETs each sampled product page (the stdlib client has no HEAD), https only, with the same
 identified User-Agent, robots.txt check and <= 1 request/s per domain as the feed fetcher. A 429 stops
@@ -88,14 +88,17 @@ def make_sample_from_state(
     flagged ``carried_over``: it was not fetched or changed this run, so nothing this run has
     verified it. Only public refreshable stores are sampled; rows without a handle are skipped.
 
-    ``carried_only`` samples ONLY rows kept from the served index without a refetch: those still
-    carrying the seed sentinel ``SEED_CONTENT_HASH``. That is the one marker that means exactly
-    this. A fetched row (new, changed, or unchanged) always gets a real Shopify content hash, so the
-    sentinel is gone; ``embedder == "seed"`` is not used because a changed row whose search_text is
-    identical reuses the seed vectors (and so keeps that marker) although it was refetched; and
-    ``prev_state`` equality would also count unchanged rows this run DID fetch. Rows kept by the
-    builder's ``retained`` and whole-store ``carried_over`` paths are the same ``StateRow`` objects
-    as the seed, so both carry the sentinel. With no such row (a branch run has no seed) the
+    ``carried_only`` samples ONLY rows with no verified in-stock refetch this run: those still
+    carrying the seed sentinel ``SEED_CONTENT_HASH``. A row that was fetched, priced and in stock
+    (new, changed or unchanged) always gets a real Shopify content hash, so the sentinel is gone.
+    Not exactly "never fetched": the builder also RETAINS rows whose fetched product had no
+    availability signal (``availability_known=False``), unchanged from the seed, so they keep the
+    sentinel although the store answered for them; that errs on the side of sampling more, which is
+    conservative for dead-link risk. ``embedder == "seed"`` is not used because a changed row whose
+    search_text is identical reuses the seed vectors (keeping that marker) although it was
+    refetched; ``prev_state`` equality would also count unchanged rows this run DID fetch. Rows kept
+    by the builder's ``retained`` and whole-store ``carried_over`` paths are the same ``StateRow``
+    objects as the seed, so both carry the sentinel. With no such row (a branch run has no seed) the
     sample is empty, not an error.
     """
     import pandas as pd  # noqa: PLC0415
@@ -206,7 +209,11 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     ms.add_argument(
         "--carried-only",
         action="store_true",
-        help="sample only rows kept from the served index without a refetch (seed content hash)",
+        help=(
+            "sample only rows with no verified in-stock refetch this run: those still carrying the "
+            "seed content hash (kept from the served index, incl. fetched rows with no "
+            "availability signal)"
+        ),
     )
     ms.add_argument("--out", required=True, type=Path)
     c = sub.add_parser("check")
