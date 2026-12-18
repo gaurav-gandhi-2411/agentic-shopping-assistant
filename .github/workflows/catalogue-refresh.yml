@@ -70,8 +70,8 @@ on:
         description: "Seconds between requests to one domain (>= 1.0; 2.0 after run F's 12 x 429 at 1.0 s)"
         default: "2.0"
       store_overrides:
-        description: "Gentler pacing per store, comma-separated SLUG=GAP_S:REQUESTS. Default: the 13 stores that answered 429 in runs D/F at 3.0 s / 40 requests"
-        default: "mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40"
+        description: "Gentler pacing per store, comma-separated SLUG=GAP_S:REQUESTS. Default: the 13 stores that answered 429 in runs D/F at 3.0 s / 40 requests; libas 2.0 s / 70 (the only store allowed above the run budget; stops on its first 429)"
+        default: "mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40,libas=2.0:70"
       prev_run_id:
         description: "Optional run id of a previous catalogue-refresh run: continues its crawl (cursors, state, raw pages). Empty on master = seed from the served build"
         default: ""
@@ -137,15 +137,19 @@ jobs:
           echo "::error::Could not authenticate as ${PUBLISHER_SA}. That service account does not exist yet or its WIF binding is missing; GG must create it (see DEPLOY.md, 'One-time setup'). This workflow never falls back to another identity."
           exit 1
 
-      - name: Seed the previous state from the newest build (read-only)
+      - name: Seed the previous state from the newest build, else the served legacy layout (read-only)
         run: |
           python -X utf8 -I scripts/ops/seed_from_bucket.py --bucket "$BUCKET" \
             --work-dir "$RUNNER_TEMP/seed_dl" --out seed/index-state.npz
+          # which source seeded the run (builds/<id> or the legacy served layout) and each file's size
+          { echo "## Seed source"; echo '```json'; cat seed/seed_source.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: catalogue-refresh-seed
-          path: seed/index-state.npz
+          path: |
+            seed/index-state.npz
+            seed/seed_source.json
           retention-days: 3
 
   build:
@@ -353,6 +357,30 @@ jobs:
             echo "has_alerts=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Rehearsal reconciliation: the sitemap drops of THIS run (base = the seeded served index) per
+      # store against the Dec 14 measurement (16,833 of 89,407 served rows absent), with the
+      # pre-registered verdict (+-15% or every store explained). Report only: it never gates the
+      # publish (a HOLD shows as a failed step but the job and the publish gate are unchanged). On a
+      # run without a seed (branch, prev_run_id) it prints "no seed: reconciliation skipped".
+      - name: Drop reconciliation (Dec 14 baseline, report only)
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        env:
+          SEED_RESULT: ${{ needs.seed.result }}
+        run: |
+          SEED_ARG=""
+          if [ "$SEED_RESULT" = "success" ]; then
+            [ -f seed/index-state.npz ] || { echo "::error::the seed job succeeded but seed/index-state.npz is missing: not skipping the reconciliation silently"; exit 1; }
+            SEED_ARG="--seed seed/index-state.npz"
+          fi
+          rc=0
+          python -X utf8 -I scripts/ops/drop_reconcile.py --report out/report.json \
+            --baseline reports/catalogue-refresh/sitemap_absent_baseline_2026-12-14.json \
+            $SEED_ARG --raw-dir raw \
+            --out-json out/drop_reconcile.json --out-md out/drop_reconcile.md || rc=$?
+          [ -f out/drop_reconcile.md ] && cat out/drop_reconcile.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
       # n=40 product pages (seed 42, one per store first) sampled from the BUILT index-state.npz:
       # the would-be rollout index, not the served catalogue. Same User-Agent, robots.txt check and
       # <= 1 request/s per domain; a 429 stops that domain. Informational (never gates).
@@ -368,6 +396,19 @@ jobs:
             --out dead_links.json | tee dead_links.md
           { echo "## Dead-link sample (would-be index)"; cat dead_links.md; } >> "$GITHUB_STEP_SUMMARY"
 
+      # n=40 again, but ONLY rows kept from the served index without a refetch (still carrying the
+      # seed content hash): they are the risk, nothing this run has verified them. Seed 42, one per
+      # store first. A branch run has no seed, so possibly no such row: that is printed, not a failure.
+      - name: Dead-link sample (carried-over rows only)
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
+            --carried-only --out dead_link_sample_carried.json | tee dead_links_carried.md
+          python scripts/ops/dead_link_sample.py check --sample dead_link_sample_carried.json \
+            --out dead_links_carried.json | tee -a dead_links_carried.md
+          { echo "## Dead-link sample (carried-over rows only)"; cat dead_links_carried.md; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload state and report (artifacts only)
         if: always()
         uses: actions/upload-artifact@v4
@@ -378,8 +419,12 @@ jobs:
             out/report.json
             out/report.md
             out/time.txt
+            out/drop_reconcile.json
+            out/drop_reconcile.md
             dead_link_sample.json
             dead_links.json
+            dead_link_sample_carried.json
+            dead_links_carried.json
             fetch.json
             fetch-state.json.gz
             issue.json

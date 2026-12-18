@@ -301,6 +301,9 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "base_matched": 0,
         "base_absent": 0,
         "sitemap_dropped": 0,
+        # base rows whose handle is absent from the sitemap but whose id was fetched this run: never
+        # dropped (a fetched product is by definition listed), e.g. a renamed handle
+        "sitemap_absent_refetched": 0,
         "sitemap_listed": 0,  # handles in the current sitemap
         "previous_known": 0,  # rows in the base: the count the 0.8 floor is measured against
         "previous_known_source": "state",  # seeded_served on the first rollout run
@@ -433,6 +436,7 @@ def build_incremental(
             }
             rep["retained"] = len(retained)
             rep["sitemap_dropped"] = len(sitemap_dropped)
+            rep["sitemap_absent_refetched"] = len(plan.drop & set(items))
         else:
             rep["sitemap_note"] = "no_sitemap"  # whole-feed fetch: absent ids drop by themselves
         kept_ids = unchanged | set(prepared) | retained

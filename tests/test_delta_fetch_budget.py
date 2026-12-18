@@ -238,8 +238,12 @@ def test_workflow_input_requests_per_store_defaults_to_60_and_slow_stores_are_pa
         "thejewelbox",
         "vhaan",
     }
-    assert set(df.DEFAULT_STORE_OVERRIDES) == slow and len(slow) == 13
-    assert set(df.DEFAULT_STORE_OVERRIDES.values()) == {(3.0, 40)}
+    assert set(df.DEFAULT_STORE_OVERRIDES) == slow | {"libas"} and len(slow) == 13
+    assert {df.DEFAULT_STORE_OVERRIDES[s] for s in slow} == {(3.0, 40)}
     for slug in slow:  # the workflow input default carries the same 13 entries
         assert f"{slug}=3.0:40" in body
     assert df.parse_store_overrides(f"{s}=3.0:40" for s in slow)  # and they all parse
+    # libas alone may exceed the run budget (architect 2026-12-18): 70 at 2.0 s, and the
+    # workflow default carries it too
+    assert df.RAISED_BUDGET_STORES == {"libas": 70}
+    assert df.DEFAULT_STORE_OVERRIDES["libas"] == (2.0, 70) and "libas=2.0:70" in body

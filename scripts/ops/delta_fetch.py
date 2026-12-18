@@ -47,7 +47,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import refresh_feed as rf  # noqa: E402
-from fetch_pass import Recorder, request_rate_by_domain  # noqa: E402
+from fetch_pass import Recorder, rate_extremes, request_rate_by_domain  # noqa: E402
 
 from src.config.store_registry import (  # noqa: E402
     FEED_MAX_REQUESTS_PER_SECOND,
@@ -86,8 +86,14 @@ SLOW_STORES = (
     "thejewelbox",
     "vhaan",
 )
+# Stores whose override may RAISE the budget above the run's ``requests_per_store``, up to this
+# ceiling. libas only (architect decision 2026-12-18): its sitemap alone needs up to 61 requests
+# (dry run #2, run 50180006926: 61 requests incl. robots.txt, still partial at 60). A raised store
+# stops on its FIRST HTTP 429 (no Retry-After wait). Every other override can only lower it.
+RAISED_BUDGET_STORES: dict[str, int] = {"libas": 70}
 DEFAULT_STORE_OVERRIDES: dict[str, tuple[float, int]] = {
-    s: (SLOW_STORE_GAP_S, SLOW_STORE_REQUESTS) for s in SLOW_STORES
+    **{s: (SLOW_STORE_GAP_S, SLOW_STORE_REQUESTS) for s in SLOW_STORES},
+    "libas": (2.0, 70),
 }
 # Per-handle (product) requests are capped separately, inside the shared budget above. Run F
 # (49211255503, 38 stores, 80-request budget, 1.0 s gap, ~75 per-product requests per store): 12
@@ -1010,12 +1016,19 @@ def run(
     for slug in slugs:
         rec.current_slug = slug
         budget = requests_per_store
+        domain = STORE_REGISTRY[slug].domain or ""
         if slug in overrides:
-            # Gentler only: the gap can be raised for this domain (never lowered) and the budget
-            # lowered (never raised above the run's ``requests_per_store``).
+            # The gap can be raised for this domain (never lowered). The budget is lowered, never
+            # raised above the run's ``requests_per_store``, except for a RAISED_BUDGET_STORES
+            # store, up to its ceiling and with stop-on-first-429.
             gap, cap = overrides[slug]
-            fx._throttle.set_min_interval(STORE_REGISTRY[slug].domain or "", gap)  # noqa: SLF001
-            budget = min(budget, cap)
+            fx._throttle.set_min_interval(domain, gap)  # noqa: SLF001
+            ceiling = RAISED_BUDGET_STORES.get(slug)
+            if ceiling is not None and cap > budget:
+                budget = min(cap, ceiling)
+                fx.stop_on_first_429.add(domain)
+            else:
+                budget = min(budget, cap)
         row = fetch_store(
             fx,
             STORE_REGISTRY[slug],
@@ -1026,6 +1039,8 @@ def run(
             lastmod_ratio,
         )
         row["http_429"] = rec.by_slug_status[slug].get("429", 0)
+        row["budget"] = budget
+        row["stop_on_first_429"] = domain in fx.stop_on_first_429
         stores.append(row)
     rates = request_rate_by_domain(rec.log)
     return {
@@ -1039,6 +1054,7 @@ def run(
         "http_status_counts": dict(rec.status_counts),
         "items_total": sum(s["items"] for s in stores),
         "elapsed_seconds": round(time.monotonic() - t0, 1),
+        **rate_extremes(rates),
         "rate_by_domain": rates,
         "stores": stores,
     }

@@ -11,7 +11,8 @@ Two steps, so the runner needs no catalogue file:
     # rollout dry run: sample the WOULD-BE index (the built index-state.npz, carried-over rows
     # included), not the served catalogue; --prev-state marks rows carried over unchanged
     python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
-        [--prev-state prev/index-state.npz] --out sample.json
+        [--prev-state prev/index-state.npz] [--carried-only] --out sample.json
+    # --carried-only: only rows with no verified in-stock refetch this run (seed content hash)
 
 ``check`` GETs each sampled product page (the stdlib client has no HEAD), https only, with the same
 identified User-Agent, robots.txt check and <= 1 request/s per domain as the feed fetcher. A 429 stops
@@ -60,6 +61,8 @@ def make_sample(catalogue: Path, n: int = MAX_URLS) -> list[dict[str, str]]:
 def _stratified(df: Any, n: int) -> list[dict[str, str]]:
     """Seeded sample of a frame (article_id, pdp_handle, store[, carried_over]): one row per store
     first (stores in name order), then random fill up to ``n``. Deterministic for a given frame."""
+    if df.empty:
+        return []
     first = df.groupby("store", group_keys=False).sample(n=1, random_state=SEED)
     first = first.sort_values("store").head(n)
     rest = df.drop(first.index)
@@ -76,7 +79,7 @@ def _stratified(df: Any, n: int) -> list[dict[str, str]]:
 
 
 def make_sample_from_state(
-    state: Path, prev_state: Path | None = None, n: int = MAX_URLS
+    state: Path, prev_state: Path | None = None, n: int = MAX_URLS, carried_only: bool = False
 ) -> list[dict[str, str]]:
     """Seeded sample of the would-be rollout index (a built ``index-state.npz``).
 
@@ -84,6 +87,19 @@ def make_sample_from_state(
     ``prev_state``, a row whose (store, article_id, content_hash) is also in the previous state is
     flagged ``carried_over``: it was not fetched or changed this run, so nothing this run has
     verified it. Only public refreshable stores are sampled; rows without a handle are skipped.
+
+    ``carried_only`` samples ONLY rows with no verified in-stock refetch this run: those still
+    carrying the seed sentinel ``SEED_CONTENT_HASH``. A row that was fetched, priced and in stock
+    (new, changed or unchanged) always gets a real Shopify content hash, so the sentinel is gone.
+    Not exactly "never fetched": the builder also RETAINS rows whose fetched product had no
+    availability signal (``availability_known=False``), unchanged from the seed, so they keep the
+    sentinel although the store answered for them; that errs on the side of sampling more, which is
+    conservative for dead-link risk. ``embedder == "seed"`` is not used because a changed row whose
+    search_text is identical reuses the seed vectors (keeping that marker) although it was
+    refetched; ``prev_state`` equality would also count unchanged rows this run DID fetch. Rows kept
+    by the builder's ``retained`` and whole-store ``carried_over`` paths are the same ``StateRow``
+    objects as the seed, so both carry the sentinel. With no such row (a branch run has no seed) the
+    sample is empty, not an error.
     """
     import pandas as pd  # noqa: PLC0415
 
@@ -91,12 +107,14 @@ def make_sample_from_state(
 
     rows = st.read_rows_light(state)
     prev_keys = {(a, b, c) for a, b, c, _ in st.read_rows_light(prev_state)} if prev_state else set()
+    if carried_only:
+        rows = [r for r in rows if r[2] == st.SEED_CONTENT_HASH]
     recs = [
         {
             "article_id": aid,
             "pdp_handle": row.get("pdp_handle"),
             "store": store.lower(),
-            "carried_over": (store, aid, h) in prev_keys,
+            "carried_over": carried_only or (store, aid, h) in prev_keys,
         }
         for store, aid, h, row in rows
     ]
@@ -116,6 +134,7 @@ def check(
     headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
     robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
     stopped: set[str] = set()
+    unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
     rows: list[dict[str, Any]] = []
 
     def get(url: str, domain: str) -> rf.HttpResponse | None:
@@ -140,11 +159,17 @@ def check(
                     p = urllib.robotparser.RobotFileParser()
                     p.parse(r.body.splitlines())
                     robots[domain] = p
+                elif r is None or r.status >= 500 or r.status in (401, 403):
+                    # fail closed like the main fetcher: unknown rules are not permission
+                    unreadable.add(domain)
+                    robots[domain] = None
                 else:
-                    robots[domain] = None  # no robots.txt: nothing disallowed
+                    robots[domain] = None  # 404 etc.: no robots.txt, nothing disallowed
             parser = robots[domain]
             if domain in stopped:
                 status = "skipped_after_429"
+            elif domain in unreadable:
+                status = "robots_unreadable"
             elif parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, item["url"]):
                 status = "robots_disallow"
             else:
@@ -181,6 +206,15 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     ms = sub.add_parser("make-from-state")
     ms.add_argument("--state", required=True, type=Path)
     ms.add_argument("--prev-state", type=Path, default=None)
+    ms.add_argument(
+        "--carried-only",
+        action="store_true",
+        help=(
+            "sample only rows with no verified in-stock refetch this run: those still carrying the "
+            "seed content hash (kept from the served index, incl. fetched rows with no "
+            "availability signal)"
+        ),
+    )
     ms.add_argument("--out", required=True, type=Path)
     c = sub.add_parser("check")
     c.add_argument("--sample", required=True, type=Path)
@@ -190,10 +224,12 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
         args.out.write_text(json.dumps(make_sample(args.catalogue), indent=1), encoding="utf-8")
         return 0
     if args.cmd == "make-from-state":
-        sample = make_sample_from_state(args.state, args.prev_state)
+        sample = make_sample_from_state(args.state, args.prev_state, carried_only=args.carried_only)
         args.out.write_text(json.dumps(sample, indent=1), encoding="utf-8")
         carried = sum(bool(x.get("carried_over")) for x in sample)
         print(f"sample from state: n={len(sample)} carried_over={carried}")
+        if args.carried_only and not sample:
+            print("no carried-over rows in the state (no seed): nothing to sample")
         return 0
     sample = json.loads(args.sample.read_text(encoding="utf-8"))
     report = check(sample, **({"http_get": get} if get else {}))
