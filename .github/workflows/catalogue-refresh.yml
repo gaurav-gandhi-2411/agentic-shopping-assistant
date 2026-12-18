@@ -351,6 +351,27 @@ jobs:
             echo "has_alerts=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Rehearsal reconciliation: the sitemap drops of THIS run (base = the seeded served index) per
+      # store against the Dec 14 measurement (16,833 of 89,407 served rows absent), with the
+      # pre-registered verdict (+-15% or every store explained). Report only: it never gates the
+      # publish (a HOLD shows as a failed step but the job and the publish gate are unchanged). On a
+      # run without a seed (branch, prev_run_id) it prints "no seed: reconciliation skipped".
+      - name: Drop reconciliation (Dec 14 baseline, report only)
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        env:
+          SEED_RESULT: ${{ needs.seed.result }}
+        run: |
+          SEED_ARG=""
+          if [ "$SEED_RESULT" = "success" ] && [ -f seed/index-state.npz ]; then SEED_ARG="--seed seed/index-state.npz"; fi
+          rc=0
+          python -X utf8 -I scripts/ops/drop_reconcile.py --report out/report.json \
+            --baseline reports/catalogue-refresh/sitemap_absent_baseline_2026-12-14.json \
+            $SEED_ARG --raw-dir raw \
+            --out-json out/drop_reconcile.json --out-md out/drop_reconcile.md || rc=$?
+          [ -f out/drop_reconcile.md ] && cat out/drop_reconcile.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
       # n=40 product pages (seed 42, one per store first) sampled from the BUILT index-state.npz:
       # the would-be rollout index, not the served catalogue. Same User-Agent, robots.txt check and
       # <= 1 request/s per domain; a 429 stops that domain. Informational (never gates).
@@ -376,6 +397,8 @@ jobs:
             out/report.json
             out/report.md
             out/time.txt
+            out/drop_reconcile.json
+            out/drop_reconcile.md
             dead_link_sample.json
             dead_links.json
             fetch.json

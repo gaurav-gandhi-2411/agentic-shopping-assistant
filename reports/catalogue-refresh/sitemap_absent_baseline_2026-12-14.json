@@ -1,0 +1,239 @@
+{
+ "measured_on": "2026-12-14",
+ "provenance": "First table of runF_sitemap_table.md (Dec 14 run F analysis): for each of the 38 refreshable stores, the SERVED catalogue rows whose pdp_handle is absent from the store's sitemap read in run F. served_rows = catalogue rows in the served index; absent_rows = served rows with an absent handle; sitemap_n / sitemap_complete = that run's sitemap read.",
+ "totals": {
+  "served_rows": 89407,
+  "absent_rows": 16833
+ },
+ "n_stores": 38,
+ "stores": {
+  "5-elements": {
+   "served_rows": 1530,
+   "absent_rows": 56,
+   "sitemap_n": 1739,
+   "sitemap_complete": true
+  },
+  "blissclub": {
+   "served_rows": 178,
+   "absent_rows": 4,
+   "sitemap_n": 253,
+   "sitemap_complete": true
+  },
+  "campusshoes": {
+   "served_rows": 2067,
+   "absent_rows": 144,
+   "sitemap_n": 3762,
+   "sitemap_complete": true
+  },
+  "chappers": {
+   "served_rows": 55,
+   "absent_rows": 22,
+   "sitemap_n": 185,
+   "sitemap_complete": true
+  },
+  "coralhaze": {
+   "served_rows": 266,
+   "absent_rows": 32,
+   "sitemap_n": 319,
+   "sitemap_complete": true
+  },
+  "daivik": {
+   "served_rows": 1188,
+   "absent_rows": 15,
+   "sitemap_n": 2648,
+   "sitemap_complete": true
+  },
+  "fashor": {
+   "served_rows": 2343,
+   "absent_rows": 0,
+   "sitemap_n": 4530,
+   "sitemap_complete": true
+  },
+  "fizzygoblet": {
+   "served_rows": 338,
+   "absent_rows": 54,
+   "sitemap_n": 370,
+   "sitemap_complete": true
+  },
+  "globalrepublic": {
+   "served_rows": 3740,
+   "absent_rows": 4,
+   "sitemap_n": 4483,
+   "sitemap_complete": true
+  },
+  "houseofvian": {
+   "served_rows": 380,
+   "absent_rows": 23,
+   "sitemap_n": 392,
+   "sitemap_complete": true
+  },
+  "irasoles": {
+   "served_rows": 254,
+   "absent_rows": 18,
+   "sitemap_n": 246,
+   "sitemap_complete": true
+  },
+  "ishhaara": {
+   "served_rows": 8742,
+   "absent_rows": 487,
+   "sitemap_n": 9556,
+   "sitemap_complete": true
+  },
+  "jadeblue": {
+   "served_rows": 8023,
+   "absent_rows": 4283,
+   "sitemap_n": 4626,
+   "sitemap_complete": true
+  },
+  "jompers": {
+   "served_rows": 2758,
+   "absent_rows": 4,
+   "sitemap_n": 5196,
+   "sitemap_complete": true
+  },
+  "juttichooindia": {
+   "served_rows": 38,
+   "absent_rows": 0,
+   "sitemap_n": 62,
+   "sitemap_complete": true
+  },
+  "kalapuri": {
+   "served_rows": 352,
+   "absent_rows": 216,
+   "sitemap_n": 463,
+   "sitemap_complete": true
+  },
+  "kalpraag": {
+   "served_rows": 637,
+   "absent_rows": 242,
+   "sitemap_n": 542,
+   "sitemap_complete": true
+  },
+  "kisah": {
+   "served_rows": 2709,
+   "absent_rows": 615,
+   "sitemap_n": 3074,
+   "sitemap_complete": true
+  },
+  "korakari": {
+   "served_rows": 129,
+   "absent_rows": 3,
+   "sitemap_n": 151,
+   "sitemap_complete": true
+  },
+  "kraftojodhpur": {
+   "served_rows": 96,
+   "absent_rows": 0,
+   "sitemap_n": 110,
+   "sitemap_complete": true
+  },
+  "libas": {
+   "served_rows": 14703,
+   "absent_rows": 5164,
+   "sitemap_n": 26134,
+   "sitemap_complete": true
+  },
+  "mohanlalsons": {
+   "served_rows": 1733,
+   "absent_rows": 1384,
+   "sitemap_n": 2257,
+   "sitemap_complete": true
+  },
+  "mortantra": {
+   "served_rows": 5213,
+   "absent_rows": 1770,
+   "sitemap_n": 4734,
+   "sitemap_complete": true
+  },
+  "powerlook": {
+   "served_rows": 963,
+   "absent_rows": 31,
+   "sitemap_n": 2217,
+   "sitemap_complete": true
+  },
+  "rathore": {
+   "served_rows": 1464,
+   "absent_rows": 51,
+   "sitemap_n": 1518,
+   "sitemap_complete": true
+  },
+  "shopkop": {
+   "served_rows": 32,
+   "absent_rows": 0,
+   "sitemap_n": 33,
+   "sitemap_complete": true
+  },
+  "silvertraq": {
+   "served_rows": 309,
+   "absent_rows": 27,
+   "sitemap_n": 430,
+   "sitemap_complete": true
+  },
+  "snitch": {
+   "served_rows": 7040,
+   "absent_rows": 344,
+   "sitemap_n": 23792,
+   "sitemap_complete": true
+  },
+  "southtemplejewellery": {
+   "served_rows": 431,
+   "absent_rows": 14,
+   "sitemap_n": 586,
+   "sitemap_complete": true
+  },
+  "sukkhi": {
+   "served_rows": 1073,
+   "absent_rows": 0,
+   "sitemap_n": 8963,
+   "sitemap_complete": true
+  },
+  "taurjuttis": {
+   "served_rows": 209,
+   "absent_rows": 3,
+   "sitemap_n": 247,
+   "sitemap_complete": true
+  },
+  "theamethyststore": {
+   "served_rows": 10085,
+   "absent_rows": 370,
+   "sitemap_n": 17779,
+   "sitemap_complete": true
+  },
+  "thejewelbox": {
+   "served_rows": 95,
+   "absent_rows": 22,
+   "sitemap_n": 343,
+   "sitemap_complete": true
+  },
+  "tjori": {
+   "served_rows": 2714,
+   "absent_rows": 742,
+   "sitemap_n": 2300,
+   "sitemap_complete": true
+  },
+  "vastramay": {
+   "served_rows": 2978,
+   "absent_rows": 670,
+   "sitemap_n": 4505,
+   "sitemap_complete": true
+  },
+  "vhaan": {
+   "served_rows": 92,
+   "absent_rows": 10,
+   "sitemap_n": 112,
+   "sitemap_complete": true
+  },
+  "virgio": {
+   "served_rows": 1615,
+   "absent_rows": 9,
+   "sitemap_n": 3419,
+   "sitemap_complete": true
+  },
+  "voylla": {
+   "served_rows": 2835,
+   "absent_rows": 0,
+   "sitemap_n": 12213,
+   "sitemap_complete": true
+  }
+ }
+}
