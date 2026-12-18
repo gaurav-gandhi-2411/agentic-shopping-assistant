@@ -387,6 +387,19 @@ jobs:
             --out dead_links.json | tee dead_links.md
           { echo "## Dead-link sample (would-be index)"; cat dead_links.md; } >> "$GITHUB_STEP_SUMMARY"
 
+      # n=40 again, but ONLY rows kept from the served index without a refetch (still carrying the
+      # seed content hash): they are the risk, nothing this run has verified them. Seed 42, one per
+      # store first. A branch run has no seed, so possibly no such row: that is printed, not a failure.
+      - name: Dead-link sample (carried-over rows only)
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
+            --carried-only --out dead_link_sample_carried.json | tee dead_links_carried.md
+          python scripts/ops/dead_link_sample.py check --sample dead_link_sample_carried.json \
+            --out dead_links_carried.json | tee -a dead_links_carried.md
+          { echo "## Dead-link sample (carried-over rows only)"; cat dead_links_carried.md; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload state and report (artifacts only)
         if: always()
         uses: actions/upload-artifact@v4
@@ -401,6 +414,8 @@ jobs:
             out/drop_reconcile.md
             dead_link_sample.json
             dead_links.json
+            dead_link_sample_carried.json
+            dead_links_carried.json
             fetch.json
             fetch-state.json.gz
             issue.json

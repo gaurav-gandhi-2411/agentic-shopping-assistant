@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 import dead_link_sample as dl  # noqa: E402
@@ -126,6 +128,42 @@ def test_sample_from_state_covers_carried_over_rows_and_flags_them(tmp_path: Pat
     assert out[0]["url"].startswith(f"https://{STORE_REGISTRY[out[0]['store']].domain}/products/h")
     nopref = dl.make_sample_from_state(tmp_path / "new.npz", None, n=4)
     assert not any(r["carried_over"] for r in nopref)
+
+
+def test_carried_only_samples_just_the_rows_kept_from_the_served_index(tmp_path: Path) -> None:
+    """Carried = still carrying the seed sentinel hash (never refetched), not merely unchanged."""
+    from src.refresh import state as st
+
+    a, b = sorted(public_stores() & refreshable_stores())[:2]
+    seed = st.SEED_CONTENT_HASH
+    rows = [(a, 1, seed), (a, 2, "real"), (a, 5, "real"), (b, 3, seed), (b, 4, seed)]
+    _state(tmp_path / "new.npz", rows)
+    # prev_state equal to the new state makes EVERY row "carried_over" by the old definition
+    new = tmp_path / "new.npz"
+    out = dl.make_sample_from_state(new, new, n=40, carried_only=True)
+    assert {r["article_id"] for r in out} == {"1", "3", "4"}
+    assert all(r["carried_over"] for r in out)
+    assert {r["store"] for r in out[:2]} == {a, b}  # one per store first
+    assert out == dl.make_sample_from_state(tmp_path / "new.npz", None, n=40, carried_only=True)
+    everything = dl.make_sample_from_state(tmp_path / "new.npz", None, n=40)
+    assert {r["article_id"] for r in everything} == {"1", "2", "3", "4", "5"}  # default unchanged
+
+
+def test_carried_only_with_no_seed_rows_is_empty_and_the_cli_does_not_fail(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a = sorted(public_stores() & refreshable_stores())[0]
+    _state(tmp_path / "new.npz", [(a, 1, "real"), (a, 2, "real")])
+    assert dl.make_sample_from_state(tmp_path / "new.npz", n=40, carried_only=True) == []
+    out = tmp_path / "s.json"
+    state = str(tmp_path / "new.npz")
+    rc = dl.main(["make-from-state", "--state", state, "--carried-only", "--out", str(out)])
+    assert rc == 0 and json.loads(out.read_text(encoding="utf-8")) == []
+    assert "no carried-over rows" in capsys.readouterr().out
+    # checking an empty sample is a no-op, not a failure
+    rep = tmp_path / "r.json"
+    assert dl.main(["check", "--sample", str(out), "--out", str(rep)]) == 0
+    assert json.loads(rep.read_text(encoding="utf-8"))["n"] == 0
 
 
 def test_check_reports_carried_over_split() -> None:
