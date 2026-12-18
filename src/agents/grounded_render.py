@@ -28,6 +28,7 @@ from src.agents.grounded_names import (
     name_parts,
     rival_fits_typed_better,
     short_name,
+    strip_connector_echo,
     strip_head_repeat,
     strip_tail_repeat,
     typed_phrase_names_item,
@@ -266,6 +267,12 @@ def _render_sentence(
                     segs[i], item, [o for k, o in by_id.items() if k != m.group("id")]
                 )
                 others = [o for k, o in by_id.items() if k != m.group("id")]
+                if out == before_strip:
+                    # "<full name> – the [item:A]": the name is typed, only a dash/article sits
+                    # between it and the token; keep the typed copy, drop connector + token name
+                    echo = strip_connector_echo(out, name, others)
+                    if echo is not None:
+                        out, deduped = echo, True
                 if rival_fits_typed_better(segs[i], item, others) or glued_rival_fragment(
                     strip_tail_repeat(segs[i], name, tag), item, others
                 ):
