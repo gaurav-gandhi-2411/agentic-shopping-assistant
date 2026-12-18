@@ -12,15 +12,17 @@ the 89,407 served rows of the 38 refreshable stores were absent from their sitem
 the PRE-REGISTERED verdict. A store is JUDGED when a complete sitemap was read and the large-drop rule
 ran or refused (build-report ``sitemap_note`` in applied / listed_below_floor / no_handle_overlap);
 every other store is INCOMPLETE (fetch failed or not attempted, child sitemap failed, empty, none).
-``incomplete_absent`` = the sum of the Dec 14 absent rows of the incomplete stores. Rules, in order:
+A store is UNTESTED when it is incomplete OR judged but ``rule_block`` (the rule refused, or the
+shrink guard carried it whole): either way the drop path did not run on it. ``untested_absent`` =
+the sum of the Dec 14 absent rows of the untested stores. Rules, in order:
 
-1. ``INCONCLUSIVE``  no store judged, or ``incomplete_absent`` > 15% of 16,833 (the run did not look
-                     at enough of the baseline for any verdict, band included);
+1. ``INCONCLUSIVE``  every store untested, or ``untested_absent`` > 15% of 16,833 (the run did not
+                     exercise the drop on enough of the baseline for any verdict, band included);
 2. ``HOLD``          the rule dropped rows from a store outside the 38 baseline stores;
 3. ``PROCEED``       total actual drop within +-15% of the Dec 14 figure;
 4. ``PROCEED (explained)``  outside that band, but no store is ``unexplained``. Because of rule 1, the
-                     explained differences come from judged stores plus at most a named minority of
-                     incomplete stores whose Dec 14 absent rows total <= 15% of 16,833;
+                     explained differences come from tested stores plus at most a named minority of
+                     untested stores whose Dec 14 absent rows total <= 15% of 16,833;
 5. ``HOLD``          otherwise.
 
 Per store (``diff`` = actual drop - Dec 14 absent rows). Explanation buckets, checked in this order
@@ -204,6 +206,13 @@ def reconcile(
     unexplained = [r["store"] for r in rows if r["bucket"] == UNEXPLAINED]
     incomplete = [r["store"] for r in rows if not r["judged"]]
     incomplete_absent = sum(r["dec14_absent"] for r in rows if not r["judged"])
+    # UNTESTED = the drop path did not run on the store: no complete sitemap, or a complete one
+    # whose drop the rule refused / the shrink guard carried whole. A judged-but-blocked store
+    # drops nothing, so it tests no more of the baseline than an incomplete one (round-2 review:
+    # a run with every store blocked otherwise read "PROCEED (explained)" with 0 rows dropped).
+    untested_rows = [r for r in rows if not r["judged"] or r["bucket"] == RULE_BLOCK]
+    untested = [r["store"] for r in untested_rows]
+    untested_absent = sum(r["dec14_absent"] for r in untested_rows)
     outside = [
         {"store": slug, "sitemap_dropped": p["sitemap_dropped"]}
         for slug, p in sorted(parts.items())
@@ -211,11 +220,12 @@ def reconcile(
     ]
     outside_total = sum(o["sitemap_dropped"] for o in outside)
     reasons: list[str] = []
-    if len(incomplete) == len(rows) or incomplete_absent * 100 > TOLERANCE_PERCENT * expected:
+    if len(untested) == len(rows) or untested_absent * 100 > TOLERANCE_PERCENT * expected:
         verdict = "INCONCLUSIVE"
         reasons.append(
-            f"{len(rows) - len(incomplete)} of {len(rows)} stores judged; incomplete stores hold "
-            f"{incomplete_absent} of {expected} Dec 14 absent rows (limit {TOLERANCE_PERCENT}%)"
+            f"{len(rows) - len(untested)} of {len(rows)} stores tested (rule ran); untested stores "
+            f"(incomplete or rule-blocked) hold {untested_absent} of {expected} Dec 14 absent "
+            f"rows (limit {TOLERANCE_PERCENT}%)"
         )
     elif outside_total:
         verdict = "HOLD"
@@ -239,6 +249,8 @@ def reconcile(
         "judged_stores": len(rows) - len(incomplete),
         "incomplete_stores": incomplete,
         "incomplete_dec14_absent": incomplete_absent,
+        "untested_stores": untested,
+        "untested_dec14_absent": untested_absent,
         "dropped_outside_baseline": outside_total,
         "dropped_outside_baseline_stores": outside,
         "base_rows_all_stores": base_all,
@@ -304,6 +316,11 @@ def to_markdown(result: dict[str, Any], seed_source: dict[str, Any] | None = Non
         f"- stores judged: {r['judged_stores']} of {n}; incomplete: {len(r['incomplete_stores'])} "
         f"({', '.join(r['incomplete_stores']) or 'none'}), holding {r['incomplete_dec14_absent']} "
         "Dec 14 absent rows"
+    )
+    lines.append(
+        f"- stores untested (incomplete or rule-blocked): {len(r['untested_stores'])} "
+        f"({', '.join(r['untested_stores']) or 'none'}), holding {r['untested_dec14_absent']} "
+        "Dec 14 absent rows (INCONCLUSIVE above 15% of the Dec 14 figure)"
     )
     lines.append(
         f"- dropped outside the baseline stores: {r['dropped_outside_baseline']} "

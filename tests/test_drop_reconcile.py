@@ -84,14 +84,22 @@ def test_total_within_15_percent_proceeds_and_the_edge_is_inclusive() -> None:
     assert below["verdict"] == "PROCEED" and below["deviation"] == -300
 
 
+def _relisted_a_and_blocked_b() -> tuple[dict, dict, dict, dict]:
+    """a: Dec 14 1000 absent, 500 absent now and 500 dropped (relisted since). b: 100 absent on
+    Dec 14, carried whole by the shrink guard (planned 90, discarded): rule_block, untested."""
+    seed = {"a": [f"a{i}" for i in range(1000)], "b": [f"b{i}" for i in range(100)]}
+    sitemap = {"a": frozenset(seed["a"][500:]), "b": frozenset(seed["b"][90:])}
+    rep = _report(_rep("a", 500), _rep("b", 90, carry_reason="shrink_guard"))
+    return rep, _baseline({"a": 1000, "b": 100}), seed, sitemap
+
+
 def test_outside_the_band_with_every_store_explained_is_proceed_explained() -> None:
-    base = _baseline({"a": 1000, "b": 1000})
-    # b is carried whole by the shrink guard (planned 900, discarded): rule_block; a matches.
-    rep = _report(_rep("a", 1000), _rep("b", 900, carry_reason="shrink_guard"))
-    res = dr.reconcile(rep, base)
-    assert res["actual_dropped_38"] == 1000  # the discarded planned drop is not counted
+    res = dr.reconcile(*_relisted_a_and_blocked_b())
+    assert res["actual_dropped_38"] == 500  # the discarded planned drop is not counted
+    assert abs(res["deviation"]) * 100 > 15 * res["expected_dec14_absent"]  # out of band
+    assert res["untested_dec14_absent"] == 100  # <= 15% of 1100: a named minority
     assert res["verdict"] == "PROCEED (explained)"
-    assert _buckets(res) == {"a": dr.MATCH, "b": dr.RULE_BLOCK}
+    assert _buckets(res) == {"a": dr.RELISTED, "b": dr.RULE_BLOCK}
 
 
 def test_outside_the_band_with_an_unexplained_store_holds() -> None:
@@ -214,6 +222,37 @@ def test_a_run_that_judged_no_sitemap_is_inconclusive_not_proceed() -> None:
     assert zero["verdict"] == "INCONCLUSIVE"
 
 
+def test_a_run_where_every_store_was_rule_blocked_is_inconclusive_not_proceed() -> None:
+    """Round-2 review: judged but blocked stores drop nothing, so they test nothing either."""
+    absent = {f"s{i}": 100 for i in range(10)}
+    floor = dr.reconcile(
+        _report(*[_rep(s, 0, sitemap_note="listed_below_floor") for s in absent]),
+        _baseline(absent),
+    )
+    assert floor["verdict"] == "INCONCLUSIVE" and floor["actual_dropped_38"] == 0
+    assert floor["judged_stores"] == 10 and len(floor["untested_stores"]) == 10
+    assert set(_buckets(floor).values()) == {dr.RULE_BLOCK}
+    guarded = dr.reconcile(
+        _report(*[_rep(s, 100, carry_reason="shrink_guard") for s in absent]), _baseline(absent)
+    )
+    assert guarded["verdict"] == "INCONCLUSIVE" and guarded["untested_dec14_absent"] == 1000
+
+
+def test_rule_blocked_stores_count_toward_the_15_percent_untested_limit() -> None:
+    # expected 2000 -> limit 300; b is judged (complete sitemap) but its drop was refused
+    at_limit = dr.reconcile(
+        _report(_rep("a", 1700), _rep("b", 0, sitemap_note="listed_below_floor")),
+        _baseline({"a": 1700, "b": 300}),
+    )
+    assert at_limit["untested_dec14_absent"] == 300 and at_limit["verdict"] == "PROCEED"
+    over = dr.reconcile(
+        _report(_rep("a", 1900), _rep("b", 0, sitemap_note="listed_below_floor")),
+        _baseline({"a": 1699, "b": 301}),
+    )
+    assert over["incomplete_stores"] == []  # every store judged, yet too little was tested
+    assert over["verdict"] == "INCONCLUSIVE"
+
+
 def test_incomplete_stores_limit_is_15_percent_of_the_dec14_figure_inclusive() -> None:
     # expected 2000 -> limit 300 absent rows held by incomplete stores
     at_limit = dr.reconcile(
@@ -234,11 +273,13 @@ def test_incomplete_stores_limit_is_15_percent_of_the_dec14_figure_inclusive() -
 
 
 def test_explained_needs_judged_stores_plus_a_small_incomplete_minority() -> None:
-    base = _baseline({"a": 1000, "b": 1000, "c": 100})  # expected 2100, limit 315
-    rep = _report(_rep("a", 1000), _rep("b", 900, carry_reason="shrink_guard"), _not_attempted("c"))
-    res = dr.reconcile(rep, base)
+    rep, _, seed, sitemap = _relisted_a_and_blocked_b()
+    rep["stores"].append(_not_attempted("c"))
+    base = _baseline({"a": 1000, "b": 100, "c": 60})  # expected 1160, untested limit 174
+    res = dr.reconcile(rep, base, seed, sitemap)
     assert res["incomplete_stores"] == ["c"] and res["judged_stores"] == 2
-    assert _buckets(res) == {"a": dr.MATCH, "b": dr.RULE_BLOCK, "c": dr.INCOMPLETE}
+    assert res["untested_stores"] == ["b", "c"] and res["untested_dec14_absent"] == 160
+    assert _buckets(res) == {"a": dr.RELISTED, "b": dr.RULE_BLOCK, "c": dr.INCOMPLETE}
     assert res["verdict"] == "PROCEED (explained)"
 
 
