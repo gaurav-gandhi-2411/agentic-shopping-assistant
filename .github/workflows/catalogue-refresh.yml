@@ -363,7 +363,10 @@ jobs:
           SEED_RESULT: ${{ needs.seed.result }}
         run: |
           SEED_ARG=""
-          if [ "$SEED_RESULT" = "success" ] && [ -f seed/index-state.npz ]; then SEED_ARG="--seed seed/index-state.npz"; fi
+          if [ "$SEED_RESULT" = "success" ]; then
+            [ -f seed/index-state.npz ] || { echo "::error::the seed job succeeded but seed/index-state.npz is missing: not skipping the reconciliation silently"; exit 1; }
+            SEED_ARG="--seed seed/index-state.npz"
+          fi
           rc=0
           python -X utf8 -I scripts/ops/drop_reconcile.py --report out/report.json \
             --baseline reports/catalogue-refresh/sitemap_absent_baseline_2026-12-14.json \
