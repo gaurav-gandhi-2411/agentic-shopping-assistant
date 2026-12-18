@@ -48,6 +48,11 @@ class BuildStore(Protocol):
         """Bytes of one object; refuses anything larger than ``max_bytes``."""
         ...
 
+    def read_key(self, key: str, max_bytes: int) -> bytes:
+        """Bytes of one object at a bucket-root-relative key (e.g. the legacy ``unified/...``
+        layout, outside ``builds/``); READ-ONLY, refuses anything larger than ``max_bytes``."""
+        ...
+
     def create_build(self, src_dir: Path, build_id: str) -> None:
         """Publish every file of ``src_dir`` under ``builds/<id>/``, create-only, manifest last."""
         ...
@@ -64,6 +69,15 @@ class BuildStore(Protocol):
 def _check_id(build_id: str) -> None:
     if not BUILD_ID_RE.fullmatch(build_id):
         raise StoreError(f"not a build id: {build_id!r}")
+
+
+_KEY_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*", re.ASCII)
+
+
+def _check_key(key: str) -> None:
+    """A plain relative object key: no empty, ``.``/``..`` or leading-dot segment, no backslash."""
+    if not _KEY_RE.fullmatch(key) or any(seg.startswith(".") for seg in key.split("/")):
+        raise StoreError(f"not a plain object key: {key!r}")
 
 
 def _upload_order(src_dir: Path) -> list[Path]:
@@ -103,6 +117,15 @@ class LocalBuildStore:
             raise StoreError(f"{build_id}/{name} not found")
         if path.stat().st_size > max_bytes:
             raise StoreError(f"{build_id}/{name} exceeds {max_bytes} bytes")
+        return path.read_bytes()
+
+    def read_key(self, key: str, max_bytes: int) -> bytes:
+        _check_key(key)
+        path = self.root.joinpath(*key.split("/"))
+        if not path.is_file():
+            raise StoreError(f"{key} not found")
+        if path.stat().st_size > max_bytes:
+            raise StoreError(f"{key} exceeds {max_bytes} bytes")
         return path.read_bytes()
 
     def create_build(self, src_dir: Path, build_id: str) -> None:
@@ -169,6 +192,15 @@ class GcsBuildStore:
             raise StoreError(f"{build_id}/{name} exceeds {max_bytes} bytes")
         return bytes(blob.download_as_bytes())
 
+    def read_key(self, key: str, max_bytes: int) -> bytes:
+        _check_key(key)
+        blob = self._bkt().get_blob(key)
+        if blob is None:
+            raise StoreError(f"{key} not found")
+        if int(blob.size or 0) > max_bytes:
+            raise StoreError(f"{key} exceeds {max_bytes} bytes")
+        return bytes(blob.download_as_bytes())
+
     def create_build(self, src_dir: Path, build_id: str) -> None:
         _check_id(build_id)
         if self.list_objects(build_id):
@@ -217,6 +249,9 @@ class ReadOnlyStore:
 
     def read_object(self, build_id: str, name: str, max_bytes: int) -> bytes:
         return self._inner.read_object(build_id, name, max_bytes)
+
+    def read_key(self, key: str, max_bytes: int) -> bytes:
+        return self._inner.read_key(key, max_bytes)
 
     def create_build(self, src_dir: Path, build_id: str) -> None:
         raise StoreError("read-only store (dry run): create_build refused")

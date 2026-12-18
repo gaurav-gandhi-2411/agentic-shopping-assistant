@@ -10,7 +10,14 @@ BEFORE it is used, then handed to ``seed_state_from_served.build_seed`` (the rol
 docs/ops/incremental-build-rules.md section 8). A build without CLIP files cannot seed the CLIP half
 of the state and is refused: seeding with fake CLIP vectors would put wrong vectors in the index.
 
-Exit 0 on success, 2 when there is no usable build or anything fails to line up (fail closed).
+When the bucket holds NO build with a manifest at all (before the first publish), prod still serves
+the LEGACY layout (``unified/`` + ``clip/unified/``); the five files are then read from there
+(``legacy-served``, no manifest to verify against: ``build_seed`` fails closed on any misalignment).
+A manifested build always wins, and a build that exists but is broken is an error, never a fallback.
+The source used and each file's size/sha256 are printed and written to ``seed_source.json`` next to
+``--out``.
+
+Exit 0 on success, 2 when there is no usable source or anything fails to line up (fail closed).
 It has no write path to the store: it never calls ``create_build`` / ``set_custom_time``.
 """
 
@@ -18,8 +25,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import sys
 from pathlib import Path
+from typing import Any
 
 _HERE = Path(__file__).resolve().parent
 for _p in (str(_HERE), str(_HERE.parents[1])):
@@ -40,10 +49,24 @@ NEEDED = (
     "clip_article_ids.npy",
 )
 MAX_FILE_BYTES = 2 * 1024**3  # a runner holds one file at a time; refuse anything absurd
+SOURCE_FILE = "seed_source.json"  # written next to --out
+LEGACY_SOURCE = "legacy-served"
+# What prod serves today (INDEX_STORE_URI=gs://<bucket>/unified/ and the CLIP index under clip/unified/).
+LEGACY_KEYS = {
+    "catalogue.parquet": "unified/catalogue.parquet",
+    "dense.faiss": "unified/dense.faiss",
+    "dense_article_ids.npy": "unified/dense_article_ids.npy",
+    "clip.faiss": "clip/unified/clip.faiss",
+    "clip_article_ids.npy": "clip/unified/clip_article_ids.npy",
+}
 
 
 class SeedFromBucketError(Exception):
     """No usable build, or a file does not match its manifest."""
+
+
+class NoManifestedBuildError(SeedFromBucketError):
+    """The bucket holds no build with a manifest (the only case that may fall back to legacy)."""
 
 
 def newest_build_with_manifest(store: rs.BuildStore) -> str:
@@ -51,7 +74,22 @@ def newest_build_with_manifest(store: rs.BuildStore) -> str:
     for build_id in reversed(store.list_build_ids()):
         if MANIFEST_NAME in store.list_objects(build_id):
             return build_id
-    raise SeedFromBucketError("the bucket holds no build with a manifest")
+    raise NoManifestedBuildError("the bucket holds no build with a manifest")
+
+
+def download_legacy_files(store: rs.BuildStore, dest: Path) -> dict[str, Path]:
+    """Copy the five served legacy objects into ``dest`` (read-only); returns name -> path."""
+    dest.mkdir(parents=True, exist_ok=True)
+    out: dict[str, Path] = {}
+    for name, key in LEGACY_KEYS.items():
+        try:
+            data = store.read_key(key, MAX_FILE_BYTES)
+        except rs.StoreError as exc:
+            raise SeedFromBucketError(f"cannot read legacy {key}: {str(exc)[:200]}") from exc
+        path = dest / name
+        path.write_bytes(data)
+        out[name] = path
+    return out
 
 
 def download_build_files(store: rs.BuildStore, build_id: str, dest: Path) -> dict[str, Path]:
@@ -84,12 +122,9 @@ def download_build_files(store: rs.BuildStore, build_id: str, dest: Path) -> dic
     return out
 
 
-def seed_from_store(store: rs.BuildStore, work_dir: Path) -> tuple[str, st.IndexState]:
-    """``(build id, state)`` for the newest build in ``store``."""
-    build_id = newest_build_with_manifest(store)
-    files = download_build_files(store, build_id, work_dir / build_id)
+def _build_state(files: dict[str, Path], label: str) -> st.IndexState:
     try:
-        state = seed.build_seed(
+        return seed.build_seed(
             files["catalogue.parquet"],
             files["dense.faiss"],
             files["dense_article_ids.npy"],
@@ -97,8 +132,47 @@ def seed_from_store(store: rs.BuildStore, work_dir: Path) -> tuple[str, st.Index
             files["clip_article_ids.npy"],
         )
     except (seed.SeedError, OSError, ValueError) as exc:
-        raise SeedFromBucketError(f"build {build_id} does not line up: {str(exc)[:200]}") from exc
-    return build_id, state
+        raise SeedFromBucketError(f"{label} does not line up: {str(exc)[:200]}") from exc
+
+
+def seed_from_store(store: rs.BuildStore, work_dir: Path) -> tuple[str, st.IndexState]:
+    """``(build id, state)`` for the newest build in ``store`` (no legacy fallback)."""
+    build_id = newest_build_with_manifest(store)
+    files = download_build_files(store, build_id, work_dir / build_id)
+    return build_id, _build_state(files, f"build {build_id}")
+
+
+def seed_with_fallback(
+    store: rs.BuildStore, work_dir: Path
+) -> tuple[dict[str, Any], st.IndexState]:
+    """``(source record, state)``: the newest manifested build, else the legacy served layout.
+
+    Only "no build with a manifest" falls back; a build that exists but fails its checks raises.
+    The record names the source (``builds/<id>`` or ``legacy-served``) and each file's size/sha256.
+    """
+    try:
+        build_id = newest_build_with_manifest(store)
+    except NoManifestedBuildError:
+        source = LEGACY_SOURCE
+        files = download_legacy_files(store, work_dir / LEGACY_SOURCE)
+    else:
+        source = f"builds/{build_id}"
+        files = download_build_files(store, build_id, work_dir / build_id)
+    state = _build_state(files, source)
+    record: dict[str, Any] = {
+        "source": source,
+        "files": {
+            n: {
+                "key": LEGACY_KEYS[n] if source == LEGACY_SOURCE else f"{source}/{n}",
+                "size_bytes": p.stat().st_size,
+                "sha256": hashlib.sha256(p.read_bytes()).hexdigest(),
+            }
+            for n, p in files.items()
+        },
+        "rows": len(state.rows),
+        "stores": len({r.store for r in state.rows}),
+    }
+    return record, state
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -115,14 +189,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     store = rs.ReadOnlyStore(inner)
     try:
-        build_id, state = seed_from_store(store, a.work_dir)
+        record, state = seed_with_fallback(store, a.work_dir)
     except (SeedFromBucketError, rs.StoreError) as exc:
         print(f"refusing to seed: {exc}", file=sys.stderr)
         return 2
     a.out.parent.mkdir(parents=True, exist_ok=True)
     st.write_state(state, a.out)
-    stores = len({r.store for r in state.rows})
-    print(f"seeded {len(state.rows)} rows, {stores} stores from build {build_id} -> {a.out}")
+    (a.out.parent / SOURCE_FILE).write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    for name, f in record["files"].items():
+        print(f"  {name}: {f['size_bytes']} bytes ({f['key']})")
+    print(
+        f"seeded {record['rows']} rows, {record['stores']} stores "
+        f"from {record['source']} -> {a.out}"
+    )
     return 0
 
 

@@ -131,15 +131,19 @@ jobs:
           echo "::error::Could not authenticate as ${PUBLISHER_SA}. That service account does not exist yet or its WIF binding is missing; GG must create it (see DEPLOY.md, 'One-time setup'). This workflow never falls back to another identity."
           exit 1
 
-      - name: Seed the previous state from the newest build (read-only)
+      - name: Seed the previous state from the newest build, else the served legacy layout (read-only)
         run: |
           python -X utf8 -I scripts/ops/seed_from_bucket.py --bucket "$BUCKET" \
             --work-dir "$RUNNER_TEMP/seed_dl" --out seed/index-state.npz
+          # which source seeded the run (builds/<id> or the legacy served layout) and each file's size
+          { echo "## Seed source"; echo '```json'; cat seed/seed_source.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: catalogue-refresh-seed
-          path: seed/index-state.npz
+          path: |
+            seed/index-state.npz
+            seed/seed_source.json
           retention-days: 3
 
   build:
