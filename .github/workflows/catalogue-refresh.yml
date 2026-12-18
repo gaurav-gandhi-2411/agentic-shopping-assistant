@@ -64,8 +64,8 @@ on:
         description: "Seconds between requests to one domain (>= 1.0; 2.0 after run F's 12 x 429 at 1.0 s)"
         default: "2.0"
       store_overrides:
-        description: "Gentler pacing per store, comma-separated SLUG=GAP_S:REQUESTS. Default: the 13 stores that answered 429 in runs D/F at 3.0 s / 40 requests"
-        default: "mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40"
+        description: "Gentler pacing per store, comma-separated SLUG=GAP_S:REQUESTS. Default: the 13 stores that answered 429 in runs D/F at 3.0 s / 40 requests; libas 2.0 s / 70 (the only store allowed above the run budget; stops on its first 429)"
+        default: "mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40,libas=2.0:70"
       prev_run_id:
         description: "Optional run id of a previous catalogue-refresh run: continues its crawl (cursors, state, raw pages). Empty on master = seed from the served build"
         default: ""

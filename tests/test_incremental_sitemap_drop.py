@@ -422,3 +422,89 @@ def test_store_override_widens_the_gap_and_lowers_the_budget(monkeypatch) -> Non
     assert min(sleeps[1:]) >= 2.99  # every gap after the first request is the widened 3 s
     with pytest.raises(ValueError):
         df.run([REC.slug], {}, None, http_get=net, store_overrides={REC.slug: (0.5, 10)})
+
+
+def _fake_clock_run(monkeypatch, net, override, requests_per_store=60, raised=None):
+    """df.run on REC (libas) with a fake clock; returns (row, sleeps)."""
+    sleeps: list[float] = []
+    clock = [0.0]
+
+    def sleep(s: float) -> None:
+        sleeps.append(s)
+        clock[0] += s
+
+    monkeypatch.setattr(
+        rf, "GLOBAL_THROTTLE", rf.DomainThrottle(clock=lambda: clock[0], sleep=sleep)
+    )
+    if raised is not None:
+        monkeypatch.setattr(df, "RAISED_BUDGET_STORES", raised)
+    out = df.run(
+        [REC.slug],
+        {REC.slug: _meta(30)},
+        None,
+        http_get=net,
+        requests_per_store=requests_per_store,
+        min_gap_s=1.0,
+        sleep=sleep,
+        product_requests_per_store=500,
+        store_overrides={REC.slug: override},
+    )
+    return out["stores"][0], sleeps
+
+
+def _many_new() -> dict[str, str]:
+    sm = {f"h{i}": "2026-11-01T00:00:00+00:00" for i in range(1, 31)}
+    sm.update({f"h{i}": "2026-11-01T00:00:00+00:00" for i in range(100, 300)})  # 200 new
+    return sm
+
+
+def test_libas_override_raises_the_budget_above_the_run_default(monkeypatch) -> None:
+    row, _ = _fake_clock_run(monkeypatch, Net(delta_handler(_many_new())), (2.0, 70))
+    # 70, not the run's 60, plus the uncounted robots.txt request
+    assert row["budget"] == 70 and row["requests"] == 71 and row["stop_on_first_429"]
+    assert row["status"] == df.PARTIAL
+
+
+def test_a_raised_budget_never_exceeds_the_store_ceiling(monkeypatch) -> None:
+    row, _ = _fake_clock_run(monkeypatch, Net(delta_handler(_many_new())), (2.0, 500))
+    assert row["budget"] == 70 and row["requests"] == 71
+
+
+def test_an_unlisted_store_override_still_cannot_raise_the_budget(monkeypatch) -> None:
+    row, _ = _fake_clock_run(
+        monkeypatch, Net(delta_handler(_many_new())), (2.0, 70), raised={}
+    )
+    assert row["budget"] == 60 and row["requests"] == 61 and not row["stop_on_first_429"]
+
+
+def test_a_raised_budget_store_stops_on_its_first_429_without_waiting(monkeypatch) -> None:
+    base = delta_handler(_many_new())
+
+    def handler(url: str) -> rf.HttpResponse:
+        if url.endswith("/products/h105.js"):  # a short Retry-After normally earns one retry
+            return rf.HttpResponse(429, {"retry-after": "5"}, "")
+        return base(url)
+
+    net = Net(handler)
+    row, sleeps = _fake_clock_run(monkeypatch, net, (2.0, 70))
+    assert row["status"] == df.PARTIAL and "429" in row["detail"]
+    assert net.count("/products/h105.js") == 1  # no retry
+    assert 5.0 not in sleeps  # no Retry-After wait
+    assert row["http_429"] == 1
+
+
+def test_a_lowered_budget_store_keeps_its_one_retry_after_wait(monkeypatch) -> None:
+    state = {"n": 0}
+    base = delta_handler(_many_new())
+
+    def handler(url: str) -> rf.HttpResponse:
+        if url.endswith("/products/h105.js"):
+            state["n"] += 1
+            if state["n"] == 1:
+                return rf.HttpResponse(429, {"retry-after": "5"}, "")
+        return base(url)
+
+    net = Net(handler)
+    row, sleeps = _fake_clock_run(monkeypatch, net, (2.0, 50))
+    assert not row["stop_on_first_429"] and row["budget"] == 50
+    assert net.count("/products/h105.js") == 2 and 5.0 in sleeps
