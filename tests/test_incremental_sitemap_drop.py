@@ -508,3 +508,14 @@ def test_a_lowered_budget_store_keeps_its_one_retry_after_wait(monkeypatch) -> N
     row, sleeps = _fake_clock_run(monkeypatch, net, (2.0, 50))
     assert not row["stop_on_first_429"] and row["budget"] == 50
     assert net.count("/products/h105.js") == 2 and 5.0 in sleeps
+
+
+def test_a_fetched_row_absent_from_the_sitemap_is_counted_not_dropped() -> None:
+    """A renamed handle: id 2 is fetched this run but its OLD handle h2 left the sitemap. The
+    builder keeps it (a fetched product is listed) and reports it as sitemap_absent_refetched."""
+    prev = _prev("s", range(1, 11))
+    res = _build(_partial(_handles(1, *range(3, 11)), products=[prod(2)]), prev)  # 9/10 listed
+    r = store_rep(res, "s")
+    assert r["sitemap_note"] == "applied"
+    assert (r["base_absent"], r["sitemap_dropped"], r["sitemap_absent_refetched"]) == (1, 0, 1)
+    assert {x.article_id for x in res.state.rows} == {str(n) for n in range(1, 11)}
