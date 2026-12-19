@@ -240,6 +240,7 @@ class StoreFetcher:
         # Domains whose first HTTP 429 stops the store (no Retry-After wait): stores allowed a
         # budget above the run default (delta_fetch.RAISED_BUDGET_STORES) get no second chance.
         self.stop_on_first_429: set[str] = set()
+        self._site = ""  # current store's domain without "www."; set by _check_robots
 
     def robots_allows(self, url: str) -> tuple[bool, str]:
         """Whether ``url`` may be fetched under its domain's robots.txt, and why not.
@@ -264,11 +265,11 @@ class StoreFetcher:
         self.requests_by_domain[domain] = self.requests_by_domain.get(domain, 0) + 1
         return self._get(url, self._headers, REQUEST_TIMEOUT_S)
 
-    def _check_robots(self, record: StoreRecord, result: FetchResult) -> bool:
-        """True when ``/products.json`` may be fetched; otherwise sets ``result`` and returns False."""
-        assert record.domain is not None
-        domain = record.domain
-        result.requests += 1
+    def _load_robots(self, domain: str, result: FetchResult) -> bool:
+        """Read and store ``domain``'s robots.txt; False (with ``result`` set) when the store must stop.
+
+        Does not touch ``result.requests``: the caller decides whether the request is budgeted.
+        """
         try:
             resp = self._fetch(f"https://{domain}/robots.txt")
         except NetworkError as exc:
@@ -284,9 +285,6 @@ class StoreFetcher:
         parser = urllib.robotparser.RobotFileParser()
         parser.parse(resp.body.splitlines())
         self._robots[domain] = parser
-        if not parser.can_fetch(ROBOTS_TOKEN, f"https://{domain}/products.json"):
-            result.status, result.detail = ROBOTS_DISALLOWED, "robots.txt disallows /products.json"
-            return False
         delay = parser.crawl_delay(ROBOTS_TOKEN)
         if delay is not None:
             if float(delay) > MAX_CRAWL_DELAY_S:
@@ -295,6 +293,39 @@ class StoreFetcher:
                 return False
             self._throttle.set_min_interval(domain, float(delay))
         return True
+
+    def _check_robots(self, record: StoreRecord, result: FetchResult) -> bool:
+        """True when ``/products.json`` may be fetched; otherwise sets ``result`` and returns False."""
+        assert record.domain is not None
+        domain = record.domain
+        self._site = domain.removeprefix("www.")
+        result.requests += 1
+        if not self._load_robots(domain, result):
+            return False
+        parser = self._robots[domain]
+        if parser is not None and not parser.can_fetch(
+            ROBOTS_TOKEN, f"https://{domain}/products.json"
+        ):
+            result.status, result.detail = ROBOTS_DISALLOWED, "robots.txt disallows /products.json"
+            return False
+        return True
+
+    def _ensure_robots(self, url: str, result: FetchResult) -> bool:
+        """Read robots.txt for the store's other same-site host (bare <-> www) on first use.
+
+        Sitemap indexes often list children on ``www.<domain>`` while the registry holds the bare
+        domain (dry run #3: 9 stores refused). Only that alias qualifies; any other host stays
+        unread, so ``robots_allows`` refuses it. The request is not added to ``result.requests``
+        (the store's own robots.txt is not budgeted either) but is throttled and counted in
+        ``requests_by_domain``. False means the store must stop (``result`` is set).
+        """
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if parts.path == "/robots.txt" or host in self._robots:
+            return True
+        if not self._site or host.removeprefix("www.") != self._site:
+            return True  # not this store's site: robots_allows refuses it, fail closed
+        return self._load_robots(host, result)
 
     def fetch_store(self, record: StoreRecord) -> FetchResult:
         """Fetch every page of one store's feed, or stop at the first etiquette problem."""
@@ -361,6 +392,8 @@ class StoreFetcher:
 
     def _page(self, url: str, result: FetchResult) -> HttpResponse | None:
         """One page with the 429 / 5xx policy; None (and ``result`` set) when the store must stop."""
+        if not self._ensure_robots(url, result):
+            return None
         allowed, why = self.robots_allows(url)
         if not allowed:  # checked before the request is counted or sent
             result.status, result.detail = ROBOTS_DISALLOWED, why
