@@ -5,6 +5,7 @@ HTTP and clock, a fake urllib handler for the client test, no network."""
 
 from __future__ import annotations
 
+import http.client
 import io
 import sys
 import urllib.request
@@ -467,3 +468,89 @@ def test_dead_link_check_redirect_loop_is_refused_at_the_hop_cap() -> None:
         }
     )
     assert out["status_counts"] == {"redirect_refused": 1}
+
+
+# --- unsendable URLs: quoted when followed, and never fatal for the run ----------------------------
+
+
+@pytest.mark.parametrize(
+    ("location", "expected"),
+    [
+        ("/a b", f"https://{DOM}/a%20b"),
+        (f"https://{DOM}/collections/caf\u00e9", f"https://{DOM}/collections/caf%C3%A9"),
+        ("/c?q=caf\u00e9 x", f"https://{DOM}/c?q=caf%C3%A9%20x"),
+        ("/already%C3%A9/ok", f"https://{DOM}/already%C3%A9/ok"),  # no double quoting
+    ],
+)
+def test_spaces_and_non_ascii_in_a_same_site_location_are_quoted_then_followed(
+    location: str, expected: str
+) -> None:
+    fx, net = world({f"https://{DOM}/x": redir(location)})
+    res = started(fx)
+    assert page(fx, f"https://{DOM}/x", res) is not None and res.status == rf.OK
+    assert net.urls[-1] == expected
+
+
+class _Boom(urllib.request.HTTPSHandler):
+    """Raises ``exc`` for URLs containing ``bad`` (a robots.txt always answers 200), else 200."""
+
+    def __init__(self, exc: Exception, bad: str) -> None:
+        super().__init__()
+        self.exc, self.bad = exc, bad
+
+    def https_open(self, req: urllib.request.Request) -> urllib.response.addinfourl:  # type: ignore[override]
+        url = req.full_url
+        if self.bad in url and not url.endswith("/robots.txt"):
+            raise self.exc
+        body = b"User-agent: *\nAllow: /\n" if url.endswith("/robots.txt") else b"{}"
+        resp = urllib.response.addinfourl(io.BytesIO(body), Message(), url, 200)
+        resp.msg = "OK"  # type: ignore[attr-defined]
+        return resp
+
+
+BOOMS = [
+    http.client.InvalidURL("nonnumeric port"),
+    UnicodeEncodeError("ascii", "\u00e9", 0, 1, "ordinal not in range"),
+    http.client.BadStatusLine("x"),
+]
+
+
+@pytest.mark.parametrize("exc", BOOMS, ids=lambda e: type(e).__name__)
+def test_urllib_get_maps_unsendable_url_errors_to_network_error(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception
+) -> None:
+    monkeypatch.setattr(
+        rf, "_OPENER", urllib.request.build_opener(rf._NoRedirect, _Boom(exc, "/x"))
+    )  # noqa: SLF001
+    with pytest.raises(rf.NetworkError):
+        rf.urllib_get(f"https://{DOM}/x", {}, 1.0)
+
+
+@pytest.mark.parametrize("exc", BOOMS, ids=lambda e: type(e).__name__)
+def test_one_unsendable_url_stops_one_store_and_the_run_continues(
+    monkeypatch: pytest.MonkeyPatch, exc: Exception
+) -> None:
+    monkeypatch.setattr(rf, "_OPENER", urllib.request.build_opener(rf._NoRedirect, _Boom(exc, DOM)))  # noqa: SLF001
+    clock = [0.0]
+    monkeypatch.setattr(
+        rf, "GLOBAL_THROTTLE", rf.DomainThrottle(clock=lambda: clock[0], sleep=lambda s: None)
+    )
+    out = df.run(["libas", "snitch"], {}, min_gap_s=1.0, sleep=lambda s: None)
+    first, second = out["stores"]
+    assert first["slug"] == "libas" and first["status"] == rf.NETWORK_ERROR
+    assert second["slug"] == "snitch" and second["requests"] > 0  # the run went on to it
+
+
+def test_dead_link_check_survives_an_unsendable_url_and_checks_the_next_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    boom = _Boom(http.client.InvalidURL("bad"), "/products/bad")
+    monkeypatch.setattr(rf, "_OPENER", urllib.request.build_opener(rf._NoRedirect, boom))  # noqa: SLF001
+    clock = [0.0]
+    th = rf.DomainThrottle(clock=lambda: clock[0], sleep=lambda s: None)
+    sample = [
+        {"store": "libas", "article_id": "1", "url": f"https://{DOM}/products/bad"},
+        {"store": "libas", "article_id": "2", "url": f"https://{DOM}/products/ok"},
+    ]
+    out = dl.check(sample, rf.urllib_get, th)
+    assert [r["status"] for r in out["rows"]] == ["network_error", "200"]

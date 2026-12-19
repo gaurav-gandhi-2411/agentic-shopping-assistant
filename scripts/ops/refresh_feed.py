@@ -27,8 +27,10 @@ no real request.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
+import string
 import threading
 import time
 import urllib.error
@@ -40,7 +42,7 @@ from datetime import datetime, timezone
 from email.message import Message
 from email.utils import parsedate_to_datetime
 from typing import IO, NamedTuple
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 from src.config.store_registry import (
     FEED_MAX_REQUESTS_PER_SECOND,
@@ -145,7 +147,13 @@ def urllib_get(url: str, headers: dict[str, str], timeout: float) -> HttpRespons
     except urllib.error.HTTPError as exc:
         body = exc.read(MAX_BODY_CHARS).decode("utf-8", "replace")
         return HttpResponse(exc.code, {k.lower(): v for k, v in exc.headers.items()}, body)
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+    except (
+        urllib.error.URLError,
+        TimeoutError,
+        OSError,
+        ValueError,  # incl. UnicodeEncodeError: a URL http.client cannot encode
+        http.client.HTTPException,  # incl. InvalidURL: one bad URL must stop one store, not the run
+    ) as exc:
         raise NetworkError(type(exc).__name__) from exc
 
 
@@ -181,7 +189,9 @@ def redirect_target(url: str, location: str | None, site: str) -> tuple[str, str
         or parts.username is not None  # user@host tricks: never send, never trust
     ):
         return "", f"{src} -> {host or target[:60]}: not the store's domain or its www alias"
-    return target, ""
+    # Quote spaces / non-ASCII like urllib's own redirect handler did (already-quoted %XX and URL
+    # punctuation stay): http.client refuses to send an unquoted one. The host was validated above.
+    return quote(target, safe=string.punctuation), ""
 
 
 class DomainThrottle:
