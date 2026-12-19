@@ -1,6 +1,7 @@
-"""Backlog rule: a store whose per-handle queue (new + changed) is longer than the number of bulk
-``/products.json`` pages that cover its sitemap is refreshed in page mode, whatever the lastmod says
-(virgio: ~846 changed handles vs ~14 pages). Hermetic: fake HTTP and clock, no network."""
+"""Backlog rule: a store is refreshed in page mode, whatever the lastmod says, when the bulk
+``/products.json`` pages that cover its sitemap are at most 80% of its per-handle queue
+(new + changed): ceil(listed / 250) <= 0.8 x backlog (virgio: ~846 changed handles vs 14 pages).
+Hermetic: fake HTTP and clock, no network."""
 
 from __future__ import annotations
 
@@ -71,7 +72,7 @@ def run_store(total: int, new: int, **kw):
 
 
 def test_backlog_above_the_pages_needed_switches_to_page_mode_with_reason_and_numbers() -> None:
-    row, net = run_store(100, 3)  # 100 listed = 1 page; 3 new > 1
+    row, net = run_store(100, 3)  # 100 listed = 1 page; 1 <= 0.8 x 3
     assert row["page_mode_reason"] == "backlog"
     assert (row["backlog"], row["pages_needed"], row["est_requests_saved"]) == (3, 1, 2)
     assert "lastmod_unusable" not in row  # the lastmod was fine: only the backlog fired
@@ -82,16 +83,20 @@ def test_backlog_above_the_pages_needed_switches_to_page_mode_with_reason_and_nu
 @pytest.mark.parametrize(
     ("listed", "new", "page_mode"),
     [
-        (100, 1, False),  # backlog 1 == 1 page
-        (600, 2, False),  # backlog 2 < 3 pages
-        (500, 2, False),  # exactly two full pages: 2 == 2
-        (500, 3, True),  # 3 > 2
-        (501, 3, False),  # one past the multiple needs a third page: 3 == 3
-        (501, 4, True),
+        # page mode iff pages <= 0.8 x backlog, i.e. 5 x pages <= 4 x backlog
+        (100, 1, False),  # 1 page vs backlog 1: 1 > 0.8
+        (100, 2, True),  # 1 <= 1.6
+        (600, 2, False),  # 3 pages vs 2
+        (500, 2, False),  # exactly two full pages: 2 > 1.6
+        (500, 3, True),  # 2 <= 2.4 (3 requests: the empty page too, so it saves 0)
+        (501, 3, False),  # one past the multiple needs a third page: 3 > 2.4
+        (501, 4, True),  # 3 <= 3.2
         (250, 1, False),  # one full page
         (250, 2, True),
-        (251, 2, False),  # 251 -> 2 pages
+        (251, 2, False),  # 251 -> 2 pages: 2 > 1.6
         (251, 3, True),
+        (1000, 4, False),  # 4 pages: 4 > 3.2
+        (1000, 5, True),  # exact boundary: 4 <= 4.0
     ],
 )
 def test_boundary_at_exact_multiples_of_the_page_size(
@@ -200,3 +205,35 @@ def test_exact_multiple_costs_one_more_request_than_pages_needed_and_saves_nothi
         1,
     )
     assert net2.count("/products.json") == 2
+
+
+def test_hysteresis_9000_listed_with_a_backlog_of_37_stays_per_handle() -> None:
+    row, net = run_store(9000, 37)  # 36 pages > 0.8 x 37 = 29.6: not clearly cheaper
+    assert "page_mode_reason" not in row and "backlog_rule_skipped" not in row
+    assert net.count("/products.json") == 0 and net.count("/products/") == 37
+
+
+def test_a_backlog_above_the_per_handle_cap_goes_to_page_mode() -> None:
+    # 2,500 listed = 10 pages; 100 handles would need 3 runs at 40 a run; 10 <= 80
+    row, net = run_store(2500, 100, product_requests=40)
+    assert row["page_mode_reason"] == "backlog" and net.count("/products/") == 0
+    assert (row["pages_needed"], row["est_page_requests"]) == (10, 11)
+    assert net.count("/products.json") == 11 and row["est_requests_saved"] == 100 - 11
+    assert (row["status"], row["items"]) == (rf.OK, 2500)
+
+
+def test_virgio_like_store_pages_the_whole_catalogue_in_14_requests() -> None:
+    row, net = run_store(3419, 846)  # virgio: ceil(3,419 / 250) = 14 pages vs 846 handles
+    assert row["page_mode_reason"] == "backlog"
+    assert (row["backlog"], row["pages_needed"], row["est_page_requests"]) == (846, 14, 14)
+    assert net.count("/products.json") == 14 and net.count("/products/") == 0
+    assert row["est_requests_saved"] == 846 - 14 and row["status"] == rf.OK
+
+
+def test_an_empty_sitemap_and_no_known_handles_never_pages() -> None:
+    # backlog 0 and pages 0: "0 <= 0.8 x 0" must not count as a win (it never fired before the ratio)
+    net = Net(site(0))
+    row = df.fetch_store(fetcher(net), REC, meta_known(0), 80, None)
+    assert not {"page_mode_reason", "backlog", "backlog_rule_skipped"} & set(row)
+    assert net.count("/products.json") == 0 and net.count("/products/") == 0
+    assert row["status"] == rf.OK and row["items"] == 0
