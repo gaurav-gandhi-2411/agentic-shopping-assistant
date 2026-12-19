@@ -31,9 +31,9 @@ Written before the implementation; the tests and mutation checks are judged agai
   `--update-env-vars DISABLE_API_DOCS=true`. `--update-env-vars` adds/changes only that variable
   and keeps the rest of the inherited env and secrets.
 - Parity: the step "Assert new revision kept prod config" runs
-  `scripts/ops/api_docs_switch.py parity rev-prev.json rev-new.json`. It compares env, limits,
+  `scripts/ops/check_parity.py rev-prev.json rev-new.json`. It compares env, limits,
   concurrency, timeout, service account and maxScale with the serving revision. The only tolerated
-  difference is the env **name** `DISABLE_API_DOCS` (`PARITY_ALLOWLIST`, a deliberate one-name
+  difference is the env **name** `DISABLE_API_DOCS` (`FLAG_ENV`, with `INDEX_BUILD_ID` the only two excluded names; a deliberate
   hole: its value is not compared, but is asserted separately). The new revision must carry it as
   literal `true` exactly once. Every other env difference still fails the deploy before any traffic
   shift. Adding a second allowlisted name means editing that constant and its tests.

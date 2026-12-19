@@ -1,0 +1,99 @@
+"""Render the prod-alert issue for stores whose sitemap drop was REFUSED (large-drop rule).
+
+Input: the build report's ``sitemap_alerts`` (src/refresh/incremental.py ``alert_entry``). Pure
+text: no network and no ``gh`` call, so it is testable offline.
+
+    python -X utf8 -m src.refresh.sitemap_alert --report out/report.json --out issue.json
+
+writes ``{"title": ..., "body": ...}`` (nothing when there are no alerts, exit 0). Run it without
+``-I``: isolated mode drops the working directory, so ``-m src....`` cannot import.
+
+The issue itself is opened by ``.github/workflows/catalogue-refresh.yml`` (alert job, publish runs
+only) through ``scripts/ops/refresh_alert.py --issue-json issue.json``, which reuses the V3c prod-alert
+lifecycle and refuses any title other than ``TITLE``: one stable title, so one open issue is updated,
+never duplicated.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Any
+
+TITLE = "prod-alert: catalogue refresh refused the sitemap drop"
+REASONS = {
+    "sitemap_not_complete": "the sitemap read was not flagged complete",
+    "sitemap_child_failed": "a child sitemap was not fetched, not HTTP 200 or did not parse",
+    "sitemap_empty": "the sitemap lists no products",
+    "listed_below_floor": "the sitemap lists fewer than 80% of the previous known products",
+    "no_handle_overlap": "no stored handle appears in the sitemap (key mismatch?)",
+}
+
+
+def _children(children: list[dict[str, Any]]) -> str:
+    if not children:
+        return "no child evidence"
+    bad = [
+        c
+        for c in children
+        if c.get("verdict") == "ok" and not (c.get("status") == 200 and c.get("parsed"))
+    ]
+    total = sum(1 for c in children if c.get("verdict") == "ok")
+    if not bad:
+        return f"{total}/{total} product children 200"
+    shown = ", ".join(f"{c.get('path')} -> {c.get('status')}" for c in bad[:5])
+    return f"{total - len(bad)}/{total} product children 200; failing: {shown}" + (
+        f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
+    )
+
+
+def render_alert_issue(alerts: list[dict[str, Any]], run_url: str = "") -> tuple[str, str] | None:
+    """``(title, markdown body)`` for the refusals, or None when there are none.
+
+    The title is constant so a workflow can find and update one open issue. Every row carries the
+    numbers: listed, previous known (and whether it is the seeded served count), ratio, floor, and
+    the child sitemap statuses.
+    """
+    if not alerts:
+        return None
+    lines = [
+        f"{len(alerts)} store(s) kept their rows because the sitemap drop was refused "
+        "(rule pre-registered 2026-12-16: drop only when every child sitemap is HTTP 200 and parsed "
+        "AND listed >= 0.8 x previous known).",
+        "",
+    ]
+    if run_url:
+        lines += [f"Run: {run_url}", ""]
+    lines += [
+        "| store | reason | listed | previous known | source | ratio | children |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for a in sorted(alerts, key=lambda x: x["slug"]):
+        ratio = "n/a" if a.get("ratio") is None else f"{a['ratio']:.3f}"
+        lines.append(
+            f"| {a['slug']} | {a['reason']} | {a['listed']} | {a['previous_known']} | "
+            f"{a.get('previous_known_source', 'state')} | {ratio} | {_children(a.get('children') or [])} |"
+        )
+    lines += ["", "Reasons:"]
+    lines += [f"- `{k}`: {v}" for k, v in REASONS.items() if any(a["reason"] == k for a in alerts)]
+    return TITLE, "\n".join(lines) + "\n"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI: report.json -> issue.json (``title``, ``body``); writes nothing without alerts."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--report", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--run-url", default="")
+    a = ap.parse_args(argv)
+    report = json.loads(a.report.read_text(encoding="utf-8"))
+    rendered = render_alert_issue(report.get("sitemap_alerts") or [], a.run_url)
+    if rendered is None:
+        return 0
+    a.out.write_text(json.dumps({"title": rendered[0], "body": rendered[1]}), encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

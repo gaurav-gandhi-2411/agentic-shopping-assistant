@@ -23,7 +23,29 @@ def test_request_rate_by_domain_uses_the_smallest_start_to_start_gap() -> None:
     ]
     rates = fp.request_rate_by_domain(log)
     assert rates["a.example"] == {"requests": 3, "min_gap_s": 1.0, "max_rate_per_s": 1.0}
-    assert rates["b.example"]["requests"] == 1  # one request: no gap to measure
+    # one request: no gap to measure, reported as null (dry run #2 printed Infinity/NaN here)
+    assert rates["b.example"] == {"requests": 1, "min_gap_s": None, "max_rate_per_s": None}
+    assert json.loads(json.dumps(rates, allow_nan=False))["b.example"]["max_rate_per_s"] is None
+
+
+def test_rate_extremes_ignore_single_request_domains_and_keep_a_zero_gap_loud() -> None:
+    log = [
+        {"t": 0.0, "domain": "a.example"},
+        {"t": 2.0, "domain": "a.example"},
+        {"t": 0.5, "domain": "single.example"},
+    ]
+    assert fp.rate_extremes(fp.request_rate_by_domain(log)) == {
+        "max_rate_per_s_any_domain": 0.5,
+        "min_gap_s_any_domain": 2.0,
+    }
+    assert fp.rate_extremes(fp.request_rate_by_domain(log[2:])) == {
+        "max_rate_per_s_any_domain": None,
+        "min_gap_s_any_domain": None,
+    }
+    burst = [{"t": 1.0, "domain": "c.example"}, {"t": 1.0, "domain": "c.example"}]
+    assert fp.rate_extremes(fp.request_rate_by_domain(burst))["max_rate_per_s_any_domain"] == float(
+        "inf"
+    )
 
 
 def test_run_summarises_one_store_saves_raw_pages_and_respects_the_limiter(

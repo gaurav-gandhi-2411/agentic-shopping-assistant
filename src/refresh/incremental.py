@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -26,11 +27,25 @@ from src.refresh.gender_hygiene import (
     HYPHENATED_REASON,
     resolve_gender,
 )
-from src.refresh.state import IndexState, StateRow
+from src.refresh.state import SEED_CONTENT_HASH, IndexState, StateRow
 
 OK = "ok"
+PARTIAL = "partial"  # incremental fetch stopped early (budget / 429): progress kept, cursor saved
 SHRINK_GUARD_RATIO = 0.5  # an "ok" store below this share of its previous rows is carried over
 SHRINK_GUARD_MIN_PREVIOUS = 20  # ... but only when it had at least this many rows
+# LARGE-DROP RULE (architect decision, pre-registered 2026-12-16 in docs/ops/incremental-build-rules.md
+# section 8, before the first gated rollout). For every store with an incremental feed (partial AND
+# ok) the BASE rows whose handle is absent from the store's CURRENT sitemap are dropped ONLY when
+#   (a) the sitemap read is complete: every child sitemap answered HTTP 200 and parsed, and
+#   (b) listed >= 0.8 x previous known, where listed = handles in the sitemap and previous known =
+#       the store's row count in the previous state (the BASE). On the first rollout run the base is
+#       the state seeded from the served catalogue (rows carry content_hash SEED_CONTENT_HASH), so
+#       previous known = the SEEDED SERVED row count of the store.
+# Otherwise nothing is dropped for that store, its rows are kept, and the refusal (reason, listed,
+# previous known, ratio, child statuses) goes to the report's ``sitemap_alerts`` for a prod-alert issue.
+SITEMAP_LISTED_FLOOR_PERCENT = 80  # integer compare: listed * 100 >= previous * 80, no float edge
+
+log = logging.getLogger(__name__)
 
 
 class Embedder(Protocol):
@@ -57,6 +72,28 @@ class FeedStore:
     slug: str
     status: str
     products: list[dict] = field(default_factory=list)
+    # Change-driven fetch (scripts/ops/delta_fetch.py): ``products`` holds only this run's new or
+    # changed items, so previous rows that were not fetched are RETAINED, not dropped.
+    # ``known_ids`` (when not None) is the complete set of ids the store still lists; retained rows
+    # outside it are gone. ``meta`` is the new fetch cursor/handles to persist in the state.
+    incremental: bool = False
+    known_ids: set[str] | None = None
+    meta: dict[str, Any] | None = None
+    # When set, called once for this store instead of reading ``products`` (keeps the raw JSON of
+    # all stores from sitting in memory at once; ``products`` is then empty).
+    loader: Callable[[], list[dict]] | None = None
+    # Handles of the store's CURRENT full sitemap (every product sitemap read this run) and whether
+    # that read is affirmed complete. An incremental store drops base rows absent from it; ``None``,
+    # an empty set or ``sitemap_complete=False`` means "could not verify": nothing is dropped.
+    sitemap_handles: frozenset[str] | None = None
+    sitemap_complete: bool = False
+    # Per-child-sitemap evidence from the fetch (path, verdict, status, parsed, handles); None when
+    # the fetch recorded none. The large-drop rule needs it: no evidence is an incomplete sitemap.
+    sitemap_children: list[dict[str, Any]] | None = None
+    # True when this run read the store's WHOLE feed (a complete page-mode pass): ``known_ids`` is
+    # then authoritative even where the sitemap rule applies. Otherwise ``known_ids`` (handles
+    # fetched in earlier runs) is ignored whenever the sitemap rule applies: it can lag the sitemap.
+    known_authoritative: bool = False
 
 
 @dataclass
@@ -95,7 +132,10 @@ def item_view(p: dict) -> dict[str, Any]:
         "id": str(p.get("id", "")),
         "title": str(p.get("title", "")).strip(),
         "price": price,
-        "available": any(v.get("available") for v in variants),
+        "available": any(v.get("available") is True for v in variants),
+        # No variant says anything about availability (e.g. a single-product ``/products/<h>.json``
+        # body): unknown is NOT available. Such a product is excluded, never assumed in stock.
+        "availability_known": any(isinstance(v.get("available"), bool) for v in variants),
         "image_url": (images[0].get("src") if images else None),
         "tags": _tags(p),
         "product_type": str(p.get("product_type", "")).strip(),
@@ -131,6 +171,115 @@ def _clean_row(row: dict) -> dict:
     return {str(k): _jsonable(v) for k, v in row.items()}
 
 
+APPLIED = "applied"  # sitemap_note: the drop rule ran and nothing unusual happened
+
+
+@dataclass
+class SitemapPlan:
+    """Verdict of the large-drop rule for one store (see ``SITEMAP_LISTED_FLOOR_PERCENT``)."""
+
+    drop: set[str]
+    note: str
+    matched: int = 0  # base rows whose handle is in the sitemap
+    absent: int = 0  # base rows with a handle that is not
+    listed: int = 0  # handles in the sitemap
+    previous_known: int = 0  # the store's row count in the base (seeded served count on run one)
+    ratio: float | None = None  # listed / previous_known
+
+    @property
+    def refused(self) -> bool:
+        """True when the rule could not be applied (everything but ``applied`` / ``no_sitemap``)."""
+        return self.note not in (APPLIED, "no_sitemap")
+
+
+def children_complete(children: list[dict[str, Any]] | None) -> bool:
+    """True when the fetch evidence shows every product child sitemap answered 200 and parsed.
+
+    ``None`` / no product child at all / a child with another status, not parsed or never requested
+    (status None) is incomplete: fail closed.
+    """
+    if not children:
+        return False
+    product = [c for c in children if c.get("verdict") == "ok"]
+    return bool(product) and all(
+        c.get("status") == 200 and c.get("parsed") is True for c in product
+    )
+
+
+def plan_sitemap_drop(
+    prev_rows: dict[str, StateRow],
+    handles: frozenset[str] | None,
+    complete: bool,
+    children: list[dict[str, Any]] | None = None,
+) -> SitemapPlan:
+    """The large-drop rule: which base rows to drop for ``handles`` (the current sitemap), or why not.
+
+    Drops base rows whose ``pdp_handle`` is absent from the sitemap only when the read is complete
+    (``complete`` AND ``children_complete(children)``) and listed >= 80% of the previous known count
+    (``len(prev_rows)``). Rows without a handle cannot be checked and are kept. Notes, in the order
+    checked: ``no_sitemap``, ``sitemap_not_complete`` (flag false), ``sitemap_child_failed`` (a child
+    not 200 / not parsed / not requested, or no per-child evidence), ``sitemap_empty``,
+    ``listed_below_floor`` (count collapse: listed < 0.8 x previous known), ``no_handle_overlap``
+    (handles never match: likely a key mismatch) and ``applied``.
+    """
+    previous = len(prev_rows)
+    listed = len(handles) if handles else 0
+    ratio = round(listed / previous, 4) if previous else None
+    plan = SitemapPlan(set(), "no_sitemap", 0, 0, listed, previous, ratio)
+    if handles is None:
+        return plan
+    if not complete:
+        plan.note = "sitemap_not_complete"
+        return plan
+    if not children_complete(children):
+        plan.note = "sitemap_child_failed"
+        return plan
+    if not handles:
+        plan.note = "sitemap_empty"
+        return plan
+    if listed * 100 < previous * SITEMAP_LISTED_FLOOR_PERCENT:
+        plan.note = "listed_below_floor"
+        return plan
+    absent: set[str] = set()
+    for aid, r in prev_rows.items():
+        h = r.row.get("pdp_handle")
+        if not isinstance(h, str) or not h:
+            continue
+        if h in handles:
+            plan.matched += 1
+        else:
+            absent.add(aid)
+    plan.absent = len(absent)
+    if previous >= SHRINK_GUARD_MIN_PREVIOUS and plan.matched == 0:
+        plan.note = "no_handle_overlap"
+        return plan
+    plan.drop, plan.note = absent, APPLIED
+    return plan
+
+
+def previous_known_source(prev_rows: dict[str, StateRow]) -> str:
+    """``seeded_served`` when every base row is a served-seed row, else ``state``."""
+    if prev_rows and all(r.content_hash == SEED_CONTENT_HASH for r in prev_rows.values()):
+        return "seeded_served"
+    return "state"
+
+
+def alert_entry(
+    slug: str, plan: SitemapPlan, prev_rows: dict[str, StateRow], children: list[dict] | None
+) -> dict[str, Any]:
+    """One ``sitemap_alerts`` record: the refusal with the numbers the prod-alert issue quotes."""
+    return {
+        "slug": slug,
+        "reason": plan.note,
+        "listed": plan.listed,
+        "previous_known": plan.previous_known,
+        "previous_known_source": previous_known_source(prev_rows),
+        "ratio": plan.ratio,
+        "floor_percent": SITEMAP_LISTED_FLOOR_PERCENT,
+        "children": children or [],
+    }
+
+
 def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
     return {
         "slug": slug,
@@ -143,6 +292,23 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "dropped": 0,
         "carried_over": 0,
         "carry_reason": "",
+        "availability_unknown": 0,  # fetched products with no availability signal: excluded
+        "retained": 0,  # incremental fetch: previous rows not re-fetched this run, kept as they were
+        "state_rows": 0,  # rows the previous state (the base) held for this store
+        # Sitemap-drop rule, every incremental store: base rows with a handle in / not in the
+        # current full sitemap (0/0 when the sitemap was unavailable), and rows dropped for it.
+        "base_rows": 0,
+        "base_matched": 0,
+        "base_absent": 0,
+        "sitemap_dropped": 0,
+        # base rows whose handle is absent from the sitemap but whose id was fetched this run: never
+        # dropped (a fetched product is by definition listed), e.g. a renamed handle
+        "sitemap_absent_refetched": 0,
+        "sitemap_listed": 0,  # handles in the current sitemap
+        "previous_known": 0,  # rows in the base: the count the 0.8 floor is measured against
+        "previous_known_source": "state",  # seeded_served on the first rollout run
+        "sitemap_ratio": None,  # listed / previous_known
+        "sitemap_note": "not_evaluated",  # applied / the refusal reason / not_evaluated (carried)
         "gender_corrected": 0,
         "gender_ambiguous": 0,
         "gender_ambiguous_hyphenated": 0,
@@ -172,12 +338,15 @@ def build_incremental(
     status: dict[str, str] = {}
     stores: list[dict[str, Any]] = []
     corrections: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    alerts: list[dict[str, Any]] = []
 
     for slug in slugs:
         feed = feed_by_slug.get(slug)
         st_status = feed.status if feed else "not_attempted"
         rep = _empty_store_report(slug, st_status)
         prev_rows = prev_by_store.get(slug, {})
+        rep["state_rows"] = len(prev_rows)
         stores.append(rep)
         status[slug] = st_status
 
@@ -187,15 +356,28 @@ def build_incremental(
             rep["carry_reason"] = reason
             out_rows.extend(prev_rows[k] for k in sorted(prev_rows))
 
-        if feed is None or feed.status != OK:
+        if feed is None or feed.status not in (OK, PARTIAL):
+            # A stopped store is carried whole; a failed child sitemap is still an alert (numbers).
+            if (
+                feed is not None
+                and feed.sitemap_children
+                and not children_complete(feed.sitemap_children)
+            ):
+                plan = SitemapPlan(set(), "sitemap_child_failed", 0, 0, 0, len(prev_rows), None)
+                rep["sitemap_note"] = plan.note
+                alerts.append(alert_entry(slug, plan, prev_rows, feed.sitemap_children))
             carry(st_status)
             continue
 
+        products = feed.loader() if feed.loader is not None else feed.products
         items: dict[str, dict[str, Any]] = {}
-        for p in feed.products:
+        for p in products:
             it = item_view(p)
             items.setdefault(it["id"], it)
         rep["fetched"] = len(items)
+        rep["availability_unknown"] = sum(
+            1 for it in items.values() if not it["availability_known"]
+        )
         candidates = {i: it for i, it in items.items() if it["available"] and it["price"]}
         hashes = {i: content_hash(it) for i, it in candidates.items()}
         unchanged = {
@@ -203,13 +385,65 @@ def build_incremental(
         }
         todo = [
             p
-            for p in feed.products
+            for p in products
             if str(p.get("id", "")) in candidates and str(p.get("id", "")) not in unchanged
         ]
+        del products  # one store's raw JSON at a time: the rest of the build keeps only item views
         prepared = {str(r["article_id"]): _clean_row(r) for r in prepare(slug, todo)}
-        kept_ids = unchanged | set(prepared)
+        del todo
+        retained: set[str] = set()
+        sitemap_dropped: set[str] = set()
+        if feed.incremental:
+            plan = plan_sitemap_drop(
+                prev_rows, feed.sitemap_handles, feed.sitemap_complete, feed.sitemap_children
+            )
+            note = plan.note
+            sitemap_dropped = plan.drop - set(items)  # a fetched product is by definition listed
+            rep.update(
+                sitemap_note=note,
+                base_rows=len(prev_rows),
+                base_matched=plan.matched,
+                base_absent=plan.absent,
+                sitemap_listed=plan.listed,
+                previous_known=plan.previous_known,
+                previous_known_source=previous_known_source(prev_rows),
+                sitemap_ratio=plan.ratio,
+            )
+            if plan.refused:
+                msg = (
+                    f"{slug}: sitemap drop REFUSED ({note}): listed={plan.listed} "
+                    f"previous_known={plan.previous_known} ratio={plan.ratio}; base rows kept"
+                )
+                warnings.append(msg)
+                log.warning(msg)
+                alerts.append(alert_entry(slug, plan, prev_rows, feed.sitemap_children))
+            # Where the rule applied it is the verdict on base rows: ``known_ids`` (handles fetched
+            # in earlier runs) lags the sitemap and would drop listed products. A REFUSED rule keeps
+            # the base rows too, so ``known_ids`` drops only when it is the sole check (no sitemap
+            # at all) or this run read the whole feed (complete page-mode pass).
+            use_known = feed.known_ids is not None and (
+                feed.known_authoritative or note == "no_sitemap"
+            )
+            # Fetched without any availability signal: neither in nor out of stock is known, so a
+            # base row for it is carried, never dropped (run F: 400 rows read as "shrink").
+            unknown = {i for i, it in items.items() if not it["availability_known"]}
+            retained = {
+                i
+                for i in prev_rows
+                if (i not in items or i in unknown)
+                and i not in sitemap_dropped
+                and (not use_known or i in feed.known_ids)  # type: ignore[operator]
+            }
+            rep["retained"] = len(retained)
+            rep["sitemap_dropped"] = len(sitemap_dropped)
+            rep["sitemap_absent_refetched"] = len(plan.drop & set(items))
+        else:
+            rep["sitemap_note"] = "no_sitemap"  # whole-feed fetch: absent ids drop by themselves
+        kept_ids = unchanged | set(prepared) | retained
+        # Rows dropped because the full sitemap no longer lists them are verified removals, not a
+        # suspicious shrink: they must not trip the guard (mohanlalsons: ~94% of its rows are gone).
         if len(prev_rows) >= SHRINK_GUARD_MIN_PREVIOUS and (
-            len(kept_ids) < SHRINK_GUARD_RATIO * len(prev_rows)
+            len(kept_ids) + len(sitemap_dropped) < SHRINK_GUARD_RATIO * len(prev_rows)
         ):
             carry("shrink_guard")
             continue
@@ -269,15 +503,17 @@ def build_incremental(
 
         store_rows: dict[str, StateRow] = {}
         for aid in kept_ids:
-            if aid in unchanged:
+            if aid in unchanged or aid in retained:
                 store_rows[aid] = prev_rows[aid]
                 continue
             old = prev_rows.get(aid)
             if aid in text_vecs:
                 tv, cv = text_vecs[aid], clip_vecs[aid]
+                kind = getattr(embedder, "kind", "unknown")  # fresh vectors: this run's embedder
             else:  # search_text unchanged: ``old`` exists by construction of _same_text
                 assert old is not None  # noqa: S101 - narrows Optional for mypy
                 tv, cv = old.text_vec, old.clip_vec
+                kind = old.embedder  # reused vectors keep the marker of the row they came from
             store_rows[aid] = StateRow(
                 store=slug,
                 article_id=aid,
@@ -285,6 +521,7 @@ def build_incremental(
                 row=prepared[aid],
                 text_vec=np.asarray(tv, dtype=np.float32),
                 clip_vec=np.asarray(cv, dtype=np.float32),
+                embedder=kind,
             )
         out_rows.extend(store_rows[k] for k in sorted(store_rows))
 
@@ -296,6 +533,12 @@ def build_incremental(
         "changed",
         "dropped",
         "carried_over",
+        "retained",
+        "availability_unknown",
+        "state_rows",
+        "base_matched",
+        "base_absent",
+        "sitemap_dropped",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",
@@ -307,26 +550,44 @@ def build_incremental(
         "totals": {k: sum(s[k] for s in stores) for k in keys},
         "carried_over_stores": {s["slug"]: s["carry_reason"] for s in stores if s["carry_reason"]},
         "stores": stores,
+        "warnings": warnings,
+        "sitemap_alerts": alerts,
         "gender_corrections": corrections,
     }
     built_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    return BuildResult(IndexState(out_rows, status, built_at), report)
+    # The fetch cursor only advances for stores whose rows were actually taken (not carried over).
+    carried = {s["slug"] for s in stores if s["carry_reason"]}
+    store_meta = dict(prev.store_meta)
+    for f in feeds:
+        if f.meta is not None and f.status in (OK, PARTIAL) and f.slug not in carried:
+            store_meta[f.slug] = f.meta
+    model = str(getattr(embedder, "model", "")) or prev.embedder_model
+    return BuildResult(
+        IndexState(out_rows, status, built_at, store_meta, embedder_model=model), report
+    )
 
 
 def to_markdown(report: dict[str, Any]) -> str:
     """Human-readable report: per-store table, totals, carry-overs, first gender corrections."""
     cols = (
+        "state_rows",
         "fetched",
         "kept",
         "new",
         "changed",
         "dropped",
+        "base_matched",
+        "base_absent",
+        "sitemap_dropped",
+        "availability_unknown",
         "carried_over",
+        "retained",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",
         "texts_embedded",
         "vectors_reused",
+        "sitemap_note",
     )
     lines = [
         "# Incremental build report",
@@ -344,6 +605,9 @@ def to_markdown(report: dict[str, Any]) -> str:
     if report["carried_over_stores"]:
         lines += ["", "## Carried over untouched", ""]
         lines += [f"- {k}: {v}" for k, v in report["carried_over_stores"].items()]
+    if report.get("warnings"):
+        lines += ["", "## Sitemap-drop warnings", ""]
+        lines += [f"- {w}" for w in report["warnings"]]
     lines += ["", f"## Gender corrections ({len(report['gender_corrections'])}; first 20)", ""]
     for c in report["gender_corrections"][:20]:
         lines.append(
