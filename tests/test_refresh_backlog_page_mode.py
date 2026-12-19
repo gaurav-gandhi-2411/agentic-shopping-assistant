@@ -228,3 +228,12 @@ def test_virgio_like_store_pages_the_whole_catalogue_in_14_requests() -> None:
     assert (row["backlog"], row["pages_needed"], row["est_page_requests"]) == (846, 14, 14)
     assert net.count("/products.json") == 14 and net.count("/products/") == 0
     assert row["est_requests_saved"] == 846 - 14 and row["status"] == rf.OK
+
+
+def test_an_empty_sitemap_and_no_known_handles_never_pages() -> None:
+    # backlog 0 and pages 0: "0 <= 0.8 x 0" must not count as a win (it never fired before the ratio)
+    net = Net(site(0))
+    row = df.fetch_store(fetcher(net), REC, meta_known(0), 80, None)
+    assert not {"page_mode_reason", "backlog", "backlog_rule_skipped"} & set(row)
+    assert net.count("/products.json") == 0 and net.count("/products/") == 0
+    assert row["status"] == rf.OK and row["items"] == 0

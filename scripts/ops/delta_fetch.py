@@ -586,7 +586,8 @@ def delta_store(
     # handles vs ~14 pages). The same guards as above keep page mode possible at all.
     backlog = len(new) + len(changed)
     pages_needed = -(-len(sitemap) // rf.FEED_PAGE_SIZE)  # ceil: the trigger's page count
-    backlog_pages_win = pages_needed <= BACKLOG_PAGE_RATIO * backlog  # exact (Fraction), no floats
+    # Exact (Fraction), no floats; an empty queue never pages (0 <= 0.8 x 0 would say yes).
+    backlog_pages_win = backlog > 0 and pages_needed <= BACKLOG_PAGE_RATIO * backlog
     # A page pass ends only on a short page, so an exact multiple costs one extra (empty) request.
     est_page_requests = len(sitemap) // rf.FEED_PAGE_SIZE + 1
     if not collections_first and len(sitemap) <= PAGE_CAP_ITEMS:
