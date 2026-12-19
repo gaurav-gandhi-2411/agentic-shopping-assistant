@@ -391,6 +391,7 @@ def test_store_override_parsing_and_validation() -> None:
             df.parse_store_overrides([bad])
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_store_override_widens_the_gap_and_lowers_the_budget(monkeypatch) -> None:
     sm = {f"h{i}": "2026-11-01T00:00:00+00:00" for i in range(1, 31)}
     sm.update({f"h{i}": "2026-11-01T00:00:00+00:00" for i in range(100, 160)})  # 60 new
@@ -458,6 +459,7 @@ def _many_new() -> dict[str, str]:
     return sm
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_libas_override_raises_the_budget_above_the_run_default(monkeypatch) -> None:
     row, _ = _fake_clock_run(monkeypatch, Net(delta_handler(_many_new())), (2.0, 70))
     # 70, not the run's 60, plus the uncounted robots.txt request
@@ -465,11 +467,13 @@ def test_libas_override_raises_the_budget_above_the_run_default(monkeypatch) -> 
     assert row["status"] == df.PARTIAL
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_a_raised_budget_never_exceeds_the_store_ceiling(monkeypatch) -> None:
     row, _ = _fake_clock_run(monkeypatch, Net(delta_handler(_many_new())), (2.0, 500))
     assert row["budget"] == 70 and row["requests"] == 71
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_an_unlisted_store_override_still_cannot_raise_the_budget(monkeypatch) -> None:
     row, _ = _fake_clock_run(
         monkeypatch, Net(delta_handler(_many_new())), (2.0, 70), raised={}
@@ -477,6 +481,7 @@ def test_an_unlisted_store_override_still_cannot_raise_the_budget(monkeypatch) -
     assert row["budget"] == 60 and row["requests"] == 61 and not row["stop_on_first_429"]
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_a_raised_budget_store_stops_on_its_first_429_without_waiting(monkeypatch) -> None:
     base = delta_handler(_many_new())
 
@@ -493,6 +498,7 @@ def test_a_raised_budget_store_stops_on_its_first_429_without_waiting(monkeypatc
     assert row["http_429"] == 1
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_a_lowered_budget_store_keeps_its_one_retry_after_wait(monkeypatch) -> None:
     state = {"n": 0}
     base = delta_handler(_many_new())

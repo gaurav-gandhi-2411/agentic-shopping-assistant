@@ -21,6 +21,21 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
         )
 
 
+@pytest.fixture
+def per_handle_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep delta_fetch's backlog rule (new + changed > pages the sitemap needs) from firing.
+
+    Tiny fixture sitemaps always fit one 250-item page, so any backlog of two or more would switch
+    the store to page mode; tests of the per-handle queue need a page size at which pages == handles.
+    """
+    import sys  # noqa: PLC0415
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
+    import refresh_feed as rf  # noqa: PLC0415
+
+    monkeypatch.setattr(rf, "FEED_PAGE_SIZE", 1)
+
+
 @pytest.fixture(autouse=True)
 def _reset_demo_fallback_limiter() -> None:
     """Clear the process-global demo fallback limiter + DB-health state between tests."""

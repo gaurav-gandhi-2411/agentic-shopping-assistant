@@ -16,9 +16,11 @@ Two steps, so the runner needs no catalogue file:
 
 ``check`` GETs each sampled product page (the stdlib client has no HEAD), https only, with the same
 identified User-Agent, robots.txt check and <= 1 request/s per domain as the feed fetcher. A 429 stops
-that domain for the run (no retry, no probing). Output: status counts per store. A redirect is
-followed by the client and shows as the final status, so a product that redirects to a live page counts
-as 200; only 404/410 (and network errors) are reported as dead.
+that domain for the run (no retry, no probing). Output: status counts per store. The client does not
+follow redirects; ``check`` follows one only to the store's own site (bare host or www alias, https)
+once that host's robots.txt is read and allows the target, at most ``rf.MAX_REDIRECTS`` hops, and
+shows the final status, so a product that redirects to a live page counts as 200. Any other redirect
+is ``redirect_refused`` (not dead); only 404/410 (and network errors) are reported as dead.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -144,27 +147,72 @@ def check(
         except rf.NetworkError:
             return None
 
+    def read_robots(domain: str, site: str) -> None:
+        """Read ``domain``'s robots.txt once. A redirect of it is followed only within ``site``."""
+        if domain in robots:
+            return
+        url = f"https://{domain}/robots.txt"
+        r = get(url, domain)
+        for _ in range(rf.MAX_REDIRECTS):
+            if r is None or r.status not in rf.REDIRECT_STATUSES:
+                break
+            url, _why = rf.redirect_target(url, r.headers.get("location"), site)
+            if not url or urlsplit(url).path != "/robots.txt":
+                r, url = None, ""  # foreign or odd redirect: unknown rules, fail closed
+                break
+            r = get(url, urlsplit(url).hostname or domain)
+        if r is not None and r.status in rf.REDIRECT_STATUSES:
+            r = None  # still redirecting after MAX_REDIRECTS hops: fail closed
+        if r is not None and r.status == 429:
+            stopped.add(domain)
+            robots[domain] = None
+        elif r is not None and r.status == 200:
+            p = urllib.robotparser.RobotFileParser()
+            p.parse(r.body.splitlines())
+            robots[domain] = p
+        elif r is None or r.status >= 500 or r.status in (401, 403):
+            # fail closed like the main fetcher: unknown rules are not permission
+            unreadable.add(domain)
+            robots[domain] = None
+        else:
+            robots[domain] = None  # 404 etc.: no robots.txt, nothing disallowed
+
+    def fetch_status(url: str, domain: str) -> str:
+        """GET ``url``. ``urllib_get`` no longer follows redirects, so each hop is checked here: it
+        must stay on the store's site (bare host or www alias), https, and its host's robots.txt
+        must be read and allow it; otherwise ``redirect_refused`` (not counted as dead)."""
+        site = rf.site_key(domain)
+        for _ in range(rf.MAX_REDIRECTS + 1):
+            host = urlsplit(url).hostname or domain
+            resp = get(url, host)
+            if resp is None:
+                return "network_error"
+            if resp.status == 429:
+                stopped.update((domain, host))  # stop this site politely, never re-probe
+                return "429"
+            if resp.status not in rf.REDIRECT_STATUSES:
+                return str(resp.status)
+            url, _why = rf.redirect_target(url, resp.headers.get("location"), site)
+            if not url:
+                return "redirect_refused"
+            host = urlsplit(url).hostname or domain
+            read_robots(host, site)
+            parser = robots[host]
+            if (
+                host in stopped
+                or host in unreadable
+                or (parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, url))
+            ):
+                return "redirect_refused"
+        return "redirect_refused"  # more than MAX_REDIRECTS hops
+
     for item in sample[:MAX_URLS]:
         domain = item["url"].split("/")[2]
         status: str
         if domain in stopped:
             status = "skipped_after_429"
         else:
-            if domain not in robots:
-                r = get(f"https://{domain}/robots.txt", domain)
-                if r is not None and r.status == 429:
-                    stopped.add(domain)
-                    robots[domain] = None
-                elif r is not None and r.status == 200:
-                    p = urllib.robotparser.RobotFileParser()
-                    p.parse(r.body.splitlines())
-                    robots[domain] = p
-                elif r is None or r.status >= 500 or r.status in (401, 403):
-                    # fail closed like the main fetcher: unknown rules are not permission
-                    unreadable.add(domain)
-                    robots[domain] = None
-                else:
-                    robots[domain] = None  # 404 etc.: no robots.txt, nothing disallowed
+            read_robots(domain, rf.site_key(domain))
             parser = robots[domain]
             if domain in stopped:
                 status = "skipped_after_429"
@@ -173,13 +221,7 @@ def check(
             elif parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, item["url"]):
                 status = "robots_disallow"
             else:
-                resp = get(item["url"], domain)
-                if resp is None:
-                    status = "network_error"
-                else:
-                    status = str(resp.status)
-                    if resp.status == 429:
-                        stopped.add(domain)  # stop this domain politely, never re-probe
+                status = fetch_status(item["url"], domain)
         rows.append({**item, "status": status})
     per_store: dict[str, dict[str, int]] = {}
     for row in rows:
