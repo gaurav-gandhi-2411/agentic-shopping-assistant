@@ -272,6 +272,7 @@ def delta_handler(sitemap: dict[str, str], product_404: set[str] = frozenset(), 
     return handler
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_delta_fetches_only_new_and_changed_products_and_drops_gone_handles() -> None:
     sm = {h: v[2] for h, v in KNOWN.items()}
     sm["h2"] = "2026-12-01T00:00:00+00:00"  # changed
@@ -295,6 +296,7 @@ def test_delta_with_nothing_new_costs_only_the_sitemap_requests() -> None:
     assert row["status"] == rf.OK and row["items"] == 0 and net.count("/products/") == 0
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_delta_budget_leaves_the_rest_for_the_next_run_and_a_404_is_remembered() -> None:
     sm = {h: v[2] for h, v in KNOWN.items()}
     sm.update({"h91": "2026-12-02T00:00:00Z", "h92": "2026-12-02T00:00:00Z", "h93": "2026-12-02T00:00:00Z"})
@@ -314,6 +316,7 @@ def test_delta_budget_too_small_for_the_sitemap_changes_nothing() -> None:
     assert "budget of 1" in row["detail"] and net.count("sitemap_products_1.xml") == 0
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_delta_429_mid_run_keeps_what_was_fetched_and_stops() -> None:
     sm = {h: v[2] for h, v in KNOWN.items()}
     sm.update({"h91": "2026-12-02T00:00:00Z", "h92": "2026-12-02T00:00:00Z"})

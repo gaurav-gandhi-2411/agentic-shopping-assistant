@@ -107,7 +107,10 @@ def test_store_with_usable_lastmod_stays_per_handle() -> None:
     assert net.count("/products/") == 1 and row["changed"] == 1
 
 
-def test_small_store_without_enough_baseline_gets_no_verdict() -> None:
+def test_small_store_without_enough_baseline_gets_no_verdict(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(rf, "FEED_PAGE_SIZE", 1)  # backlog 10 == 10 pages: the backlog rule is off
     net = Net(site(10))  # 10 < LASTMOD_MIN_KNOWN handles with a stored lastmod
     row = df.fetch_store(fetcher(net), REC, meta_for(10), 80, None)
     assert "lastmod_unusable" not in row and net.count("/products.json") == 0

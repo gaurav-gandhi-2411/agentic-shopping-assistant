@@ -13,6 +13,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 sys.path.insert(0, str(Path(__file__).parent))
 import delta_fetch as df  # noqa: E402
@@ -84,6 +86,7 @@ def _site(js_body):
     return handler
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_js_products_are_fetched_with_availability_and_recorded(tmp_path: Path) -> None:
     def body(handle: str, ext: str) -> rf.HttpResponse:
         assert ext == "js"  # nothing falls back when .js is a product
@@ -98,6 +101,7 @@ def test_js_products_are_fetched_with_availability_and_recorded(tmp_path: Path) 
     assert set(row["meta"]["handles"]) == {f"h{i}" for i in range(1, 9)}
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_non_json_js_falls_back_to_json_marks_unknown_and_is_not_recorded(tmp_path: Path) -> None:
     def body(handle: str, ext: str) -> rf.HttpResponse:
         if ext == "js":
@@ -115,6 +119,7 @@ def test_non_json_js_falls_back_to_json_marks_unknown_and_is_not_recorded(tmp_pa
     assert set(row["meta"]["handles"]) == {"h1"}  # not recorded: retried next run, never assumed
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_per_handle_cap_is_separate_from_the_shared_budget(tmp_path: Path) -> None:
     def body(handle: str, ext: str) -> rf.HttpResponse:
         n = int(handle[1:])
@@ -135,6 +140,7 @@ def _prepare(slug: str, products: list[dict]) -> list[dict]:
     ]
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_regression_run_f_fetched_products_with_availability_reach_the_index(tmp_path: Path) -> None:
     """Pipeline, not unit: fetch -> raw pages -> load_feeds -> build. Run F had fetched=2657 and
     new=0, changed=0 because availability was missing. Products that are available must be in

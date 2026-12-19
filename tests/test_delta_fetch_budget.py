@@ -84,6 +84,7 @@ def test_crawl_budget_counts_requests_not_pages() -> None:
     assert net.count("page=") == 5 and row["status"] == df.PARTIAL and row["items"] == 5 * feed
 
 
+@pytest.mark.usefixtures("per_handle_only")
 def test_one_budget_is_shared_by_sitemap_and_product_requests() -> None:
     sm = {f"h{i}": LASTMOD for i in range(1, 31)}
     sm.update({f"h{i}": LASTMOD for i in range(91, 101)})  # 10 new handles
