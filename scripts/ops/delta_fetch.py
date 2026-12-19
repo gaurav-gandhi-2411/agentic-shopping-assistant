@@ -38,6 +38,7 @@ import urllib.robotparser
 from collections import Counter
 from collections.abc import Callable
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -108,6 +109,10 @@ DEFAULT_PRODUCT_REQUESTS = 40
 # degenerates to a full re-crawl at 40 requests a day. When more than this share of the handles that
 # have a stored lastmod moved, the store is ``lastmod_unusable`` and is refreshed in pages.
 DEFAULT_LASTMOD_UNUSABLE_RATIO = 0.5
+# Backlog trigger: page mode only when its page count is at most this share of the per-handle queue.
+# It must save about 20% of the requests to justify rewriting the whole handle map (a Fraction so the
+# boundary is exact: 9,000 listed = 36 pages vs backlog 37 stays per-handle, 36 > 29.6).
+BACKLOG_PAGE_RATIO = Fraction(4, 5)
 LASTMOD_MIN_KNOWN = 20  # fewer handles with a stored lastmod: no verdict (too small to judge)
 DEFAULT_MIN_GAP_S = 2.0  # run default; MIN_GAP_S (1.0) stays the etiquette floor
 # Collection pass (page-capped stores): stop when each of the last COLL_STALL_PASSES collections
@@ -576,11 +581,12 @@ def delta_store(
         handles[h] = [handles[h][0], handles[h][1], sitemap[h]]
     # Is the sitemap lastmod a usable change signal? Share of handles with a stored lastmod that
     # moved. Above ``lastmod_ratio`` (or while a page pass is resuming) refresh in bulk pages.
-    # Second trigger, backlog: when the per-handle queue (new + changed) is longer than the number of
-    # bulk pages that cover the whole sitemap, pages are cheaper whatever the lastmod says (virgio:
-    # ~846 handles vs ~14 pages). The same guards as above keep page mode possible at all.
+    # Second trigger, backlog: when ceil(listed / page size) <= BACKLOG_PAGE_RATIO x the per-handle
+    # queue (new + changed), bulk pages are clearly cheaper whatever the lastmod says (virgio: ~846
+    # handles vs ~14 pages). The same guards as above keep page mode possible at all.
     backlog = len(new) + len(changed)
     pages_needed = -(-len(sitemap) // rf.FEED_PAGE_SIZE)  # ceil: the trigger's page count
+    backlog_pages_win = pages_needed <= BACKLOG_PAGE_RATIO * backlog  # exact (Fraction), no floats
     # A page pass ends only on a short page, so an exact multiple costs one extra (empty) request.
     est_page_requests = len(sitemap) // rf.FEED_PAGE_SIZE + 1
     if not collections_first and len(sitemap) <= PAGE_CAP_ITEMS:
@@ -593,7 +599,7 @@ def delta_store(
             reason = "resuming"
         elif stored >= LASTMOD_MIN_KNOWN and ratio > lastmod_ratio:
             reason = "lastmod_unusable"
-        elif backlog > pages_needed:
+        elif backlog_pages_win:
             reason = "backlog"
         if reason:
             if reason != "backlog":
@@ -606,7 +612,7 @@ def delta_store(
             return page_refresh(
                 fx, record, handles, sitemap, gone, start, res, budget, products, info
             )
-    elif backlog > pages_needed:  # the backlog rule would apply but page mode is not possible here
+    elif backlog_pages_win:  # the backlog rule would apply but page mode is not possible here
         info["backlog_rule_skipped"] = (
             "collections_first"
             if collections_first
