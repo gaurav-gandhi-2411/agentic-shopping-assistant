@@ -115,6 +115,11 @@ def urllib_get(url: str, headers: dict[str, str], timeout: float) -> HttpRespons
         raise NetworkError(type(exc).__name__) from exc
 
 
+def site_key(host: str) -> str:
+    """``www.x`` and ``x`` are one site (sitemaps often live on the alias): one key for both."""
+    return host.removeprefix("www.")
+
+
 class DomainThrottle:
     """Enforces a minimum interval between requests to the same domain (monotonic clock)."""
 
@@ -136,7 +141,7 @@ class DomainThrottle:
 
     def set_min_interval(self, domain: str, seconds: float) -> None:
         """Raise (never lower) the interval for ``domain`` (robots Crawl-delay)."""
-        domain = domain.removeprefix("www.")
+        domain = site_key(domain)
         self._interval[domain] = max(self._interval.get(domain, 0.0), seconds)
 
     def wait(self, domain: str) -> None:
@@ -145,7 +150,7 @@ class DomainThrottle:
         ``www.x`` and ``x`` share one budget: they are the same site (a sitemap may live on the
         alias), so the 1 request/s ceiling must hold across both.
         """
-        domain = domain.removeprefix("www.")
+        domain = site_key(domain)
         with self._lock:
             interval = max(self.min_interval, self._interval.get(domain, 0.0))
             last = self._last.get(domain)
@@ -298,7 +303,7 @@ class StoreFetcher:
         """True when ``/products.json`` may be fetched; otherwise sets ``result`` and returns False."""
         assert record.domain is not None
         domain = record.domain
-        self._site = domain.removeprefix("www.")
+        self._site = site_key(domain)
         result.requests += 1
         if not self._load_robots(domain, result):
             return False
@@ -323,7 +328,7 @@ class StoreFetcher:
         host = parts.hostname or ""
         if parts.path == "/robots.txt" or host in self._robots:
             return True
-        if not self._site or host.removeprefix("www.") != self._site:
+        if not self._site or site_key(host) != self._site:
             return True  # not this store's site: robots_allows refuses it, fail closed
         return self._load_robots(host, result)
 
@@ -399,7 +404,9 @@ class StoreFetcher:
             result.status, result.detail = ROBOTS_DISALLOWED, why
             return None
         server_retries = 0
-        max_429_waits = 0 if (urlsplit(url).hostname or "") in self.stop_on_first_429 else 1
+        # By site, not exact host: libas's sitemap children are on www.libas.in.
+        stop_sites = {site_key(d) for d in self.stop_on_first_429}
+        max_429_waits = 0 if site_key(urlsplit(url).hostname or "") in stop_sites else 1
         while True:
             result.requests += 1
             try:
