@@ -580,7 +580,9 @@ def delta_store(
     # bulk pages that cover the whole sitemap, pages are cheaper whatever the lastmod says (virgio:
     # ~846 handles vs ~14 pages). The same guards as above keep page mode possible at all.
     backlog = len(new) + len(changed)
-    pages_needed = -(-len(sitemap) // rf.FEED_PAGE_SIZE)  # ceil
+    pages_needed = -(-len(sitemap) // rf.FEED_PAGE_SIZE)  # ceil: the trigger's page count
+    # A page pass ends only on a short page, so an exact multiple costs one extra (empty) request.
+    est_page_requests = len(sitemap) // rf.FEED_PAGE_SIZE + 1
     if not collections_first and len(sitemap) <= PAGE_CAP_ITEMS:
         stored = sum(1 for h in known if h in sitemap and len(known[h]) > 2 and known[h][2])
         ratio = len(changed) / stored if stored else 0.0
@@ -597,8 +599,9 @@ def delta_store(
             if reason != "backlog":
                 info["lastmod_unusable"] = True
             info.update(page_mode_reason=reason, backlog=backlog, pages_needed=pages_needed)
+            info["est_page_requests"] = est_page_requests
             if reason != "resuming":  # a resumed pass has no meaningful backlog left to compare
-                info["est_requests_saved"] = backlog - pages_needed  # estimate; signed
+                info["est_requests_saved"] = backlog - est_page_requests  # estimate; signed
             start = int(meta.get("page_next") or 1) if resuming else 1
             return page_refresh(
                 fx, record, handles, sitemap, gone, start, res, budget, products, info
@@ -1104,9 +1107,9 @@ def to_markdown(summary: dict[str, Any]) -> str:
     """Per-store table (counts and the stop detail, e.g. ``HTTP 422 on page 101: ...``)."""
     lines = [
         "| store | status | mode | pages | requests | items | new | changed | gone | baseline "
-        "| sitemap_product_count | page_mode_reason | backlog | pages_needed | est_requests_saved "
-        "| 429 | seconds | detail |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| sitemap_product_count | page_mode_reason | backlog | pages_needed | est_page_requests "
+        "| est_requests_saved | 429 | seconds | detail |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for s in summary["stores"]:
         detail = str(s.get("detail", "")).replace("|", "/")
@@ -1115,11 +1118,12 @@ def to_markdown(summary: dict[str, Any]) -> str:
             f"| {s['items']} | {s.get('new', '')} | {s.get('changed', '')} | {s.get('gone', '')} "
             f"| {s.get('baseline', '')} | {s.get('sitemap_product_count', '')} "
             f"| {s.get('page_mode_reason', '')} | {s.get('backlog', '')} "
-            f"| {s.get('pages_needed', '')} | {s.get('est_requests_saved', '')} "
+            f"| {s.get('pages_needed', '')} | {s.get('est_page_requests', '')} "
+            f"| {s.get('est_requests_saved', '')} "
             f"| {s['http_429']} | {s['seconds']} | {detail} |"
         )
     saved = sum(s.get("est_requests_saved", 0) for s in summary["stores"])
-    lines += ["", f"Estimated requests saved by page mode (backlog - pages needed): {saved}"]
+    lines += ["", f"Estimated requests saved by page mode (backlog - est. page requests): {saved}"]
     return "\n".join(lines) + "\n"
 
 

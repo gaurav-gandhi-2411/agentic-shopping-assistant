@@ -100,6 +100,10 @@ def test_boundary_at_exact_multiples_of_the_page_size(
     row, net = run_store(listed, new)
     if page_mode:
         assert row["pages_needed"] == -(-listed // PAGE)
+        # a pass ends on a short page: an exact multiple costs one extra, empty, request
+        requests = listed // PAGE + 1
+        assert net.count("/products.json") == requests == row["est_page_requests"]
+        assert row["est_requests_saved"] == new - requests
     assert (row.get("page_mode_reason") == "backlog") is page_mode
     assert (net.count("/products.json") > 0) is page_mode
     assert (net.count("/products/") == 0) is page_mode
@@ -114,6 +118,7 @@ def test_a_lastmod_unusable_store_reports_that_reason_even_when_the_backlog_also
     row = df.fetch_store(fetcher(net), REC, stale, 80, None)  # all 100 moved: 100% > 50%
     assert row["page_mode_reason"] == "lastmod_unusable" and row["lastmod_unusable"] is True
     assert (row["backlog"], row["pages_needed"], row["est_requests_saved"]) == (100, 1, 99)
+    assert row["est_page_requests"] == 1
 
 
 def test_a_store_in_collections_first_mode_is_not_switched_and_says_why() -> None:
@@ -177,7 +182,21 @@ def test_run_summary_and_markdown_report_requests_saved_per_store_and_in_total(
     assert (row["backlog"], row["pages_needed"], row["est_requests_saved"]) == (10, 1, 9)
     assert out["est_requests_saved_total"] == 9
     md = df.to_markdown(out)
-    assert "| backlog | 10 | 1 | 9 |" in md
-    assert "requests saved by page mode (backlog - pages needed): 9" in md
+    assert "| backlog | 10 | 1 | 1 | 9 |" in md
+    assert "requests saved by page mode (backlog - est. page requests): 9" in md
     header, sep = md.splitlines()[:2]
     assert header.count("|") == sep.count("|")
+
+
+def test_exact_multiple_costs_one_more_request_than_pages_needed_and_saves_nothing() -> None:
+    row, net = run_store(500, 3)  # 500 listed = 2 pages by the trigger, 3 requests in practice
+    assert (row["backlog"], row["pages_needed"], row["est_page_requests"]) == (3, 2, 3)
+    assert row["page_mode_reason"] == "backlog" and row["est_requests_saved"] == 0
+    assert net.count("/products.json") == 3 and net.count("/products/") == 0
+    short, net2 = run_store(499, 3)  # not a multiple: 2 pages, the second one short
+    assert (short["pages_needed"], short["est_page_requests"], short["est_requests_saved"]) == (
+        2,
+        2,
+        1,
+    )
+    assert net2.count("/products.json") == 2
