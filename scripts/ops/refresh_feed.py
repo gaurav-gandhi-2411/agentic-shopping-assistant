@@ -16,6 +16,9 @@ Etiquette (architect decision; the numbers live in ``src/config/store_registry.p
   ``scripts/download_shopify.py`` there is NO curl TLS-fingerprint fallback here: evading a block is
   not polite. A stopped store is reported, never retried, and the orchestrator carries its rows over
   from the previous build;
+* redirects are never followed by the HTTP client. ``StoreFetcher`` follows a 3xx only to https on
+  the store's own domain or its ``www.`` alias, only when that host's robots.txt was read and allows
+  the target, at most ``MAX_REDIRECTS`` hops; anything else stops the store (``redirect_refused``);
 * stores with ``refresh_enabled=False`` (the per-store opt-out) are never contacted.
 
 Pure stdlib. All network access goes through an injected ``http_get`` so tests use fixtures and make
@@ -34,9 +37,10 @@ import urllib.robotparser
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from email.message import Message
 from email.utils import parsedate_to_datetime
-from typing import NamedTuple
-from urllib.parse import urlsplit
+from typing import IO, NamedTuple
+from urllib.parse import urljoin, urlsplit
 
 from src.config.store_registry import (
     FEED_MAX_REQUESTS_PER_SECOND,
@@ -82,6 +86,10 @@ CAPPED = "capped"
 NOT_SHOPIFY = "not_shopify"
 EMPTY = "empty"
 NETWORK_ERROR = "network_error"
+REDIRECT_REFUSED = "redirect_refused"
+
+REDIRECT_STATUSES = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 3  # hops one request may follow; the next one stops the store
 
 
 class HttpResponse(NamedTuple):
@@ -99,13 +107,39 @@ class NetworkError(Exception):
     """The request could not be made (DNS, TLS, timeout). HTTP error statuses are NOT raised."""
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow a redirect: the 3xx comes back to the caller with its ``Location`` header.
+
+    urllib would otherwise land on any host, whose robots.txt was never read and whose etiquette
+    (rate, Crawl-delay) the fetcher cannot enforce. ``StoreFetcher`` decides whether to follow.
+    """
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> None:
+        # None: urllib raises HTTPError for the 3xx, which urllib_get returns as a status
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
 def urllib_get(url: str, headers: dict[str, str], timeout: float) -> HttpResponse:
-    """The real ``http_get``: stdlib urllib, https only, never raises on an HTTP status."""
+    """The real ``http_get``: stdlib urllib, https only, never raises on an HTTP status.
+
+    Redirects are NOT followed: a 3xx is returned as is (see ``_NoRedirect``).
+    """
     if not url.startswith("https://"):
         raise NetworkError("only https URLs are fetched")
     req = urllib.request.Request(url, headers=headers, method="GET")  # noqa: S310 - https checked
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        with _OPENER.open(req, timeout=timeout) as resp:
             body = resp.read(MAX_BODY_CHARS).decode("utf-8", "replace")
             return HttpResponse(resp.status, {k.lower(): v for k, v in resp.headers.items()}, body)
     except urllib.error.HTTPError as exc:
@@ -118,6 +152,36 @@ def urllib_get(url: str, headers: dict[str, str], timeout: float) -> HttpRespons
 def site_key(host: str) -> str:
     """``www.x`` and ``x`` are one site (sitemaps often live on the alias): one key for both."""
     return host.removeprefix("www.")
+
+
+def redirect_target(url: str, location: str | None, site: str) -> tuple[str, str]:
+    """Resolve a redirect's ``Location`` against ``url``: ``(target, "")`` or ``("", why refused)``.
+
+    Only https, default-port targets on the store's own site (``site`` = domain without ``www.``,
+    so the bare host or its ``www.`` alias) qualify; whether the target's robots.txt allows it is
+    the caller's check. Look-alikes (``wwwlibas.in``, ``libas.in.evil.com``, ``libas.in.``) differ
+    from ``site`` after ``site_key`` and are refused, as in ``StoreFetcher.robots_allows``.
+    """
+    src = urlsplit(url).hostname or ""
+    if not location or not location.strip():
+        return "", f"{src} -> ?: redirect without a Location header"
+    target = urljoin(url, location.strip())
+    parts = urlsplit(target)
+    host = parts.hostname or ""
+    try:
+        port = parts.port
+    except ValueError:
+        port = -1
+    if parts.scheme != "https":
+        return "", f"{src} -> {host or target[:60]}: target is not https"
+    if (
+        not host
+        or site_key(host) != site
+        or port not in (None, 443)
+        or parts.username is not None  # user@host tricks: never send, never trust
+    ):
+        return "", f"{src} -> {host or target[:60]}: not the store's domain or its www alias"
+    return target, ""
 
 
 class DomainThrottle:
@@ -283,9 +347,30 @@ class StoreFetcher:
         """Read and store ``domain``'s robots.txt; False (with ``result`` set) when the store must stop.
 
         Does not touch ``result.requests``: the caller decides whether the request is budgeted.
+        A redirect of robots.txt to the same site (bare <-> www, same path, at most MAX_REDIRECTS
+        hops) is followed and its answer is the rules of ``domain``. A redirect anywhere else is
+        ``redirect_refused`` (not ``robots_unreachable``: the host answered, the redirect is what
+        was refused, and that is the status an operator greps for); the store stops, fail closed.
         """
+        url = f"https://{domain}/robots.txt"
         try:
-            resp = self._fetch(f"https://{domain}/robots.txt")
+            resp = self._fetch(url)
+            hops = 0
+            while resp.status in REDIRECT_STATUSES:
+                target, why = redirect_target(url, resp.headers.get("location"), self._site)
+                if target and urlsplit(target).path != "/robots.txt":
+                    why = (
+                        f"{domain} -> {urlsplit(target).hostname}: robots.txt moved to another path"
+                    )
+                elif target and hops >= MAX_REDIRECTS:
+                    why = f"{domain} -> {urlsplit(target).hostname}: more than {MAX_REDIRECTS} redirects"
+                if why:
+                    result.status = REDIRECT_REFUSED
+                    result.detail = f"robots.txt redirect refused: {why}"
+                    return False
+                hops += 1
+                url = target
+                resp = self._fetch(url)
         except NetworkError as exc:
             result.status, result.detail = ROBOTS_UNREACHABLE, f"robots.txt: {exc}"
             return False
@@ -407,6 +492,31 @@ class StoreFetcher:
             result.products = []  # a partial store is never used: carry over instead
         return result
 
+    def _redirect_target(
+        self, url: str, resp: HttpResponse, hops: int, result: FetchResult
+    ) -> str | None:
+        """The URL a 3xx may be followed to, or None with ``result`` set to ``redirect_refused``.
+
+        Refused: no Location, not https, a host other than the store's domain or its www alias,
+        more than MAX_REDIRECTS hops, or a target whose robots.txt cannot be read or disallows it.
+        Nothing is sent to a refused target, and its robots.txt is read only for the www alias.
+        """
+        target, why = redirect_target(url, resp.headers.get("location"), self._site)
+        if target and hops >= MAX_REDIRECTS:
+            why = f"{urlsplit(url).hostname} -> {urlsplit(target).hostname}: more than {MAX_REDIRECTS} redirects"
+        elif target:
+            src, dst = urlsplit(url).hostname, urlsplit(target).hostname
+            if not self._ensure_robots(target, result):  # sets robots_* status: re-label it
+                why = f"{src} -> {dst}: {result.detail}"
+            else:
+                allowed, reason = self.robots_allows(target)
+                if not allowed:
+                    why = f"{src} -> {dst}: {reason}"
+        if why:
+            result.status, result.detail = REDIRECT_REFUSED, f"redirect refused: {why}"
+            return None
+        return target
+
     def _page(self, url: str, result: FetchResult) -> HttpResponse | None:
         """One page with the 429 / 5xx policy; None (and ``result`` set) when the store must stop."""
         if not self._ensure_robots(url, result):
@@ -416,6 +526,7 @@ class StoreFetcher:
             result.status, result.detail = ROBOTS_DISALLOWED, why
             return None
         server_retries = 0
+        hops = 0
         # By site, not exact host: libas's sitemap children are on www.libas.in.
         stop_sites = {site_key(d) for d in self.stop_on_first_429}
         max_429_waits = 0 if site_key(urlsplit(url).hostname or "") in stop_sites else 1
@@ -426,6 +537,15 @@ class StoreFetcher:
             except NetworkError as exc:
                 result.status, result.detail = NETWORK_ERROR, str(exc)
                 return None
+            if resp.status in REDIRECT_STATUSES:
+                # urllib_get does not follow: every hop is checked, then sent as a new counted
+                # request through the same throttle and 429 / 5xx policy.
+                target = self._redirect_target(url, resp, hops, result)
+                if target is None:
+                    return None
+                hops += 1
+                url = target
+                continue
             if resp.status == 429:
                 header = resp.headers.get("retry-after")
                 wait = parse_retry_after(header, now=self._now())
