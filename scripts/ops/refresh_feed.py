@@ -246,6 +246,7 @@ class StoreFetcher:
         # budget above the run default (delta_fetch.RAISED_BUDGET_STORES) get no second chance.
         self.stop_on_first_429: set[str] = set()
         self._site = ""  # current store's domain without "www."; set by _check_robots
+        self._refused: dict[str, str] = {}  # host -> why its robots.txt refused the crawl
 
     def robots_allows(self, url: str) -> tuple[bool, str]:
         """Whether ``url`` may be fetched under its domain's robots.txt, and why not.
@@ -257,6 +258,14 @@ class StoreFetcher:
         if parts.path == "/robots.txt":
             return True, ""
         domain = parts.hostname or ""
+        # The cache outlives a store (one fetcher serves them all), so a cached host is only
+        # usable by the store whose site it belongs to.
+        if not self._site:  # no store started yet: nothing was read
+            return False, f"robots.txt was not read for {domain}"
+        if site_key(domain) != self._site:
+            return False, f"{domain} is not part of the current store's site"
+        if domain in self._refused:
+            return False, self._refused[domain]
         if domain not in self._robots:
             return False, f"robots.txt was not read for {domain}"
         parser = self._robots[domain]
@@ -289,14 +298,17 @@ class StoreFetcher:
             return True
         parser = urllib.robotparser.RobotFileParser()
         parser.parse(resp.body.splitlines())
-        self._robots[domain] = parser
         delay = parser.crawl_delay(ROBOTS_TOKEN)
+        if delay is not None and float(delay) > MAX_CRAWL_DELAY_S:
+            # Never cache the parser of a refused host: a later request would skip the re-read and
+            # pass without the delay. The refusal is cached instead and sticks for this fetcher.
+            why = f"robots.txt Crawl-delay {delay}s exceeds {MAX_CRAWL_DELAY_S}s"
+            self._refused[domain] = why
+            result.status, result.detail = ROBOTS_DISALLOWED, why
+            return False
         if delay is not None:
-            if float(delay) > MAX_CRAWL_DELAY_S:
-                result.status = ROBOTS_DISALLOWED
-                result.detail = f"robots.txt Crawl-delay {delay}s exceeds {MAX_CRAWL_DELAY_S}s"
-                return False
             self._throttle.set_min_interval(domain, float(delay))
+        self._robots[domain] = parser
         return True
 
     def _check_robots(self, record: StoreRecord, result: FetchResult) -> bool:
@@ -326,7 +338,7 @@ class StoreFetcher:
         """
         parts = urlsplit(url)
         host = parts.hostname or ""
-        if parts.path == "/robots.txt" or host in self._robots:
+        if parts.path == "/robots.txt" or host in self._robots or host in self._refused:
             return True
         if not self._site or site_key(host) != self._site:
             return True  # not this store's site: robots_allows refuses it, fail closed
