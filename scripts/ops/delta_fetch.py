@@ -1092,6 +1092,8 @@ def run(
         "requests_total": len(rec.log),
         "http_status_counts": dict(rec.status_counts),
         "items_total": sum(s["items"] for s in stores),
+        "est_requests_saved_by_reason": saved_by_reason(stores),
+        # kept for compatibility: exactly the sum of est_requests_saved_by_reason (it mixes reasons)
         "est_requests_saved_total": sum(s.get("est_requests_saved", 0) for s in stores),
         "elapsed_seconds": round(time.monotonic() - t0, 1),
         **rate_extremes(rates),
@@ -1116,6 +1118,17 @@ def parse_store_overrides(specs: list[str]) -> dict[str, tuple[float, int]]:
     return out
 
 
+def saved_by_reason(stores: list[dict[str, Any]]) -> dict[str, int]:
+    """Estimated requests saved per ``page_mode_reason`` (signed sums; a reason seen with no
+    estimate, e.g. ``resuming``, appears with 0). Stores not in page mode contribute nothing."""
+    out: dict[str, int] = {}
+    for s in stores:
+        reason = s.get("page_mode_reason")
+        if reason:
+            out[reason] = out.get(reason, 0) + int(s.get("est_requests_saved", 0))
+    return out
+
+
 def to_markdown(summary: dict[str, Any]) -> str:
     """Per-store table (counts and the stop detail, e.g. ``HTTP 422 on page 101: ...``)."""
     lines = [
@@ -1135,8 +1148,12 @@ def to_markdown(summary: dict[str, Any]) -> str:
             f"| {s.get('est_requests_saved', '')} "
             f"| {s['http_429']} | {s['seconds']} | {detail} |"
         )
-    saved = sum(s.get("est_requests_saved", 0) for s in summary["stores"])
-    lines += ["", f"Estimated requests saved by page mode (backlog - est. page requests): {saved}"]
+    by_reason = saved_by_reason(summary["stores"])
+    split = ", ".join(f"{k}={v}" for k, v in sorted(by_reason.items())) or "none"
+    lines += [
+        "",
+        f"Estimated requests saved by page mode, by reason (backlog - est. page requests): {split}",
+    ]
     return "\n".join(lines) + "\n"
 
 
