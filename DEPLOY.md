@@ -1149,9 +1149,26 @@ cannot be detected; the backstops are the traffic/tag check, the template check 
 delay (asserted by a test). Bucket soft delete stays OFF (zero-cost rule, architect decision
 2026-12-20): this rule plus the 1-day delay is the protection. A build
 is marked only once (re-marking daily pushed its deletion back forever; found by the simulation test,
-now a regression test). Known gap: a marked build cannot be un-marked, so a manual rollback to a
-revision older than the 3 newest builds is not supported once the 1 day passes. A refresh that fails
-for 10 days sets nothing and deletes nothing: serving build and the 3 newest survive (simulation).
+now a regression test). A marked build cannot be un-marked (GCS lets customTime only increase), so a
+manual rollback to a revision older than the 3 newest builds is not supported once the 1 day passes.
+A refresh that fails for 10 days sets nothing and deletes nothing: serving build and the 3 newest
+survive (simulation).
+
+**Marked-build gap (verifier MED-2), closed.** Retention never re-examines a build that already
+carries a customTime, so rolling out such a build (`deploy.yml` by hand, or `index_build_id` from
+`catalogue-refresh.yml`) would pin a revision whose build the lifecycle rule deletes within a day.
+Two layers now: (1) `deploy.yml`'s `index-preflight` job (index rollout mode, both triggers; the
+deploy job `needs` it, so it runs before any deployer auth or Cloud Run command) runs
+`scripts/ops/check_build_usable.py` as the read-only CI index reader (`WIF_PROVIDER` /
+`WIF_SERVICE_ACCOUNT`, `roles/storage.objectViewer`, passed explicitly by `catalogue-refresh.yml`)
+and refuses a build that is missing, has no `build_manifest.json`, or has a customTime on ANY
+object; any read or auth error, an empty listing or a missing reader secret also fails (nothing is
+deployed). (2) Safety net in `expire_builds.py`: a referenced build that already carries a
+customTime (snapshot or fresh read) is reported in `marked_but_referenced` and, with `--apply`,
+rescued by moving its customTime forward to 2100-01-01 (the only direction GCS allows), and the run
+exits 5 so the `alert` job opens an issue. A rescued build is kept until an owner removes it by
+hand (it is not reported again). Soft delete stays OFF (zero-cost rule); this rule plus the
+1-day customTime delay is the protection.
 
 **Revisions and Artifact Registry.** No workflow deletes a Cloud Run revision: deletion is a manual GG step.
 `deploy.yml`'s `revision-count` job (after a successful deploy or rollout) runs a read-only `gcloud run revisions list`

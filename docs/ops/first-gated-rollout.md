@@ -68,4 +68,8 @@ section 4. They do not repeat the launch gate in section 3.
   Cloud Run revision (serving or not, tagged or not, any container) or the service template references,
   nor the 3 newest, re-checked against Cloud Run immediately before each marking; and (b) the 1-day
   `customTime` delay before the bucket lifecycle rule deletes. A failed or empty re-check marks nothing.
+- **Marked-build refusal** (verifier MED-2; not a threshold change). Before any Cloud Run change,
+  `deploy.yml`'s `index-preflight` job refuses a build that is missing, has no manifest, or carries a
+  `customTime` on any object (read-only CI reader; fails closed). If retention ever finds a marked build
+  that a revision references, it moves its `customTime` to 2100 and fails the job (alert issue).
 - **After a successful first rollout:** the daily schedule is enabled in a separate, reviewed change.
