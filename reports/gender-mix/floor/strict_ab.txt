@@ -1,0 +1,10 @@
+n queries = 100 (all state a gender; part B cannot change them by construction)
+master_nomix  nDCG@5 0.7682  P@5 0.8341
+floor030      nDCG@5 0.7682  P@5 0.8341
+floor020      nDCG@5 0.7682  P@5 0.8341
+floor030 nDCG@5  diff vs master(GENDER_MIX=0) +0.0000 CI95 [+0.0000, +0.0000] n=100
+floor030 P@5     diff vs master(GENDER_MIX=0) +0.0000 CI95 [+0.0000, +0.0000] n=100
+floor020 nDCG@5  diff vs master(GENDER_MIX=0) +0.0000 CI95 [+0.0000, +0.0000] n=100
+floor020 P@5     diff vs master(GENDER_MIX=0) +0.0000 CI95 [+0.0000, +0.0000] n=100
+per-query counts identical 0.20 vs 0.30: True
+per-query counts identical mix vs master: True

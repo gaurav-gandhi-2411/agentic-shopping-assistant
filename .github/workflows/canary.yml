@@ -17,7 +17,10 @@ name: Canary
 # capped at 3 runs/day, so it is not a continuous monitor; this workflow is the daily WS-path proof.
 #
 # CAVEAT: GitHub's scheduled cron is best-effort (the old */15 uptime cron's median gap was
-# 246 min), so the daily run may fire late. 21:23 UTC (02:53 IST) is an off-peak, off-:00 slot.
+# 246 min), so the daily run may fire late. Measured for this workflow: the 13 scheduled runs
+# Dec 4-16 2026 of the old 21:23 UTC cron started a median 12.1 h late (range 5.1-18.1 h), i.e.
+# usually mid-morning UTC, inside the eval/live-check window. Moved to 15:47 UTC (21:17 IST,
+# off-:00) on 2026-12-16 (architect decision); the one-run-per-UTC-day cap is unchanged.
 #
 # Failure -> one GitHub issue labelled `prod-alert` (opened, or commented on if already open).
 # Recovery -> the next passing run closes it. Uses only the job GITHUB_TOKEN; no other secrets.
@@ -33,7 +36,7 @@ name: Canary
 
 on:
   schedule:
-    - cron: "23 21 * * *"
+    - cron: "47 15 * * *"
   workflow_dispatch:
     inputs:
       force_fail:

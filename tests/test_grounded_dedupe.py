@@ -233,6 +233,63 @@ def test_equal_fit_for_a_rival_does_not_fail_closed() -> None:
     assert result.text == "Take the Off White Sherwani Set at ₹100."
 
 
+# ---- live check 2026-12-17: full typed name, then a dash / article, then the token ----
+
+KURTA_NAME = "Aquamarine Blue Self Textured Cotton Blend Kurta"
+
+
+def test_live_shape_typed_name_dash_article_token_prints_name_once() -> None:
+    raw = (
+        f"The cheapest option is the {KURTA_NAME} – the [item:A] at [price:A] offers a relaxed "
+        "fit. Pick one and I can build a look."
+    )
+    result = ground_reply(raw, KURTA)
+    assert result.text == (
+        f"The cheapest option is the {KURTA_NAME} at ₹787 offers a relaxed fit. "
+        "Pick one and I can build a look."
+    )
+    assert result.text.count("Aquamarine") == 1
+
+
+@pytest.mark.parametrize(
+    "connector",
+    [" – the ", " — the ", " - the ", ": the ", ", the ", " – ", ": ", ", ", " – a ", " – this "],
+)
+def test_typed_name_connector_token_prints_name_once(connector: str) -> None:
+    raw = f"Go for the {KURTA_NAME}{connector}[item:A] at [price:A] today."
+    out = ground_reply(raw, KURTA).text
+    assert out == f"Go for the {KURTA_NAME} at ₹787 today."
+
+
+def test_typed_name_connector_token_without_price_token_keeps_catalogue_price() -> None:
+    raw = f"Go for the {KURTA_NAME} – the [item:A] today."
+    out = ground_reply(raw, KURTA).text
+    assert out.count("Aquamarine") == 1
+    assert "₹787" in out
+
+
+def test_different_item_after_the_dash_keeps_both_names() -> None:
+    raw = f"Compare the {KURTA_NAME} – the [item:B] at [price:B] is pricier."
+    out = ground_reply(raw, KURTA).text
+    assert KURTA_NAME in out
+    assert "Men Blue Floral Kurta" in out
+
+
+def test_partial_typed_name_matching_a_rival_keeps_the_token_name() -> None:
+    items = [
+        _item("A", "Kurta | Azania", 100.0),
+        _item("B", "Embroidered Kurta | TULA", 200.0),
+    ]
+    out = ground_reply("Take the Embroidered Kurta – the [item:A] at [price:A].", items).text
+    assert out.count("Kurta") == 2  # typed rival name stays; A is not silently merged into it
+
+
+def test_name_in_a_previous_sentence_is_not_a_double() -> None:
+    raw = f"I like the {KURTA_NAME}. The [item:A] at [price:A] is cheap."
+    out = ground_reply(raw, KURTA).text
+    assert out.count(KURTA_NAME) == 2
+
+
 # ---- the repo checker already treats a disclaimer as no claim (user_text set) ----
 
 

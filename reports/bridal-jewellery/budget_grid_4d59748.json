@@ -1,0 +1,697 @@
+{
+ "header": {
+  "head": "4d59748",
+  "script": "scripts/outfit_budget_grid.py run_grid (offline; no LLM, no network; ENCODER_BACKEND=torch, HF offline)",
+  "index_dir": "C:\\Users\\gaura\\ml-projects\\agentic-shopping-assistant\\data\\processed\\unified",
+  "cells": 36,
+  "cells_ge3_cards": 30,
+  "cells_over_budget": 0,
+  "joint_to_greedy_fallbacks": 0,
+  "cells_ids_changed_vs_earlier_scratch_grid": 10,
+  "runtime_s_incl_index_load": 70.0
+ },
+ "rows": [
+  {
+   "gender": "women",
+   "occasion": "sangeet",
+   "budget": 1000,
+   "cards": 2,
+   "seed_price": 399.0,
+   "total": 998.0,
+   "slots": [
+    "footwear"
+   ],
+   "empty_slots": [
+    "accessory"
+   ],
+   "ids": [
+    "8373770682590",
+    "9533128114407"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "sangeet",
+   "budget": 1500,
+   "cards": 3,
+   "seed_price": 499.0,
+   "total": 1497.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8595169968278",
+    "7102972264491",
+    "3895045226530"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "sangeet",
+   "budget": 2000,
+   "cards": 3,
+   "seed_price": 499.0,
+   "total": 1958.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8595169968278",
+    "15198885707942",
+    "2111850053699"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "sangeet",
+   "budget": 3000,
+   "cards": 3,
+   "seed_price": 1069.0,
+   "total": 2438.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "7798322856158",
+    "15198885675174",
+    "2111850053699"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "sangeet",
+   "budget": 5000,
+   "cards": 3,
+   "seed_price": 1698.0,
+   "total": 4687.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8460822577374",
+    "9300241907970",
+    "8995049865495"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "sangeet",
+   "budget": 8000,
+   "cards": 3,
+   "seed_price": 2399.0,
+   "total": 7808.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "7810273673302",
+    "15198885675174",
+    "7449438322749"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "wedding_guest",
+   "budget": 1000,
+   "cards": 2,
+   "seed_price": 399.0,
+   "total": 998.0,
+   "slots": [
+    "footwear"
+   ],
+   "empty_slots": [
+    "accessory"
+   ],
+   "ids": [
+    "8373770682590",
+    "9533128114407"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "wedding_guest",
+   "budget": 1500,
+   "cards": 3,
+   "seed_price": 499.0,
+   "total": 1497.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8595169968278",
+    "8238068138149",
+    "9533128114407"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "wedding_guest",
+   "budget": 2000,
+   "cards": 3,
+   "seed_price": 499.0,
+   "total": 1958.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8595169968278",
+    "15198885707942",
+    "2111850053699"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "wedding_guest",
+   "budget": 3000,
+   "cards": 3,
+   "seed_price": 920.0,
+   "total": 2289.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "7797987967198",
+    "15198885675174",
+    "2111850053699"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "wedding_guest",
+   "budget": 5000,
+   "cards": 3,
+   "seed_price": 1659.0,
+   "total": 4448.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8598656811158",
+    "15399583285414",
+    "8995049865495"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "wedding_guest",
+   "budget": 8000,
+   "cards": 3,
+   "seed_price": 2219.0,
+   "total": 5998.0,
+   "slots": [
+    "accessory",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8619422122134",
+    "8369236869286",
+    "8995049865495"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "office",
+   "budget": 1000,
+   "cards": 2,
+   "seed_price": 399.0,
+   "total": 968.0,
+   "slots": [
+    "bottom"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8616943354006",
+    "8428233195742"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "office",
+   "budget": 1500,
+   "cards": 3,
+   "seed_price": 489.0,
+   "total": 1457.0,
+   "slots": [
+    "bottom",
+    "outerwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8595168755862",
+    "8428233195742",
+    "9473534918953"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "office",
+   "budget": 2000,
+   "cards": 4,
+   "seed_price": 629.0,
+   "total": 1969.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "7663123103966",
+    "8428233195742",
+    "9473534918953",
+    "7628260016205"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "office",
+   "budget": 3000,
+   "cards": 4,
+   "seed_price": 1049.0,
+   "total": 2846.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "7599232516318",
+    "7037946200158",
+    "9473534918953",
+    "7398928220326"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "office",
+   "budget": 5000,
+   "cards": 5,
+   "seed_price": 1329.0,
+   "total": 4946.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8428301484254",
+    "8428233195742",
+    "9473534918953",
+    "9935525904663",
+    "8603454668966"
+   ]
+  },
+  {
+   "gender": "women",
+   "occasion": "office",
+   "budget": 8000,
+   "cards": 5,
+   "seed_price": 1329.0,
+   "total": 7656.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8428301484254",
+    "7037946200158",
+    "9473534918953",
+    "9491615088919",
+    "8603455291558"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "sangeet",
+   "budget": 1000,
+   "cards": 2,
+   "seed_price": 391.0,
+   "total": 900.0,
+   "slots": [
+    "bottom"
+   ],
+   "empty_slots": [
+    "footwear"
+   ],
+   "ids": [
+    "7968079380704",
+    "8782078542048"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "sangeet",
+   "budget": 1500,
+   "cards": 3,
+   "seed_price": 489.0,
+   "total": 1347.0,
+   "slots": [
+    "bottom",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8972233507074",
+    "8782078542048",
+    "630999154722"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "sangeet",
+   "budget": 2000,
+   "cards": 3,
+   "seed_price": 779.0,
+   "total": 1987.0,
+   "slots": [
+    "bottom",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8144039313666",
+    "8782078542048",
+    "625776394274"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "sangeet",
+   "budget": 3000,
+   "cards": 4,
+   "seed_price": 799.0,
+   "total": 2876.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "7598634467480",
+    "8782078542048",
+    "7698168054018",
+    "625776394274"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "sangeet",
+   "budget": 5000,
+   "cards": 4,
+   "seed_price": 1799.0,
+   "total": 4986.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8989411311768",
+    "6664027177155",
+    "7657702523138",
+    "625776394274"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "sangeet",
+   "budget": 8000,
+   "cards": 4,
+   "seed_price": 1499.0,
+   "total": 7455.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8989414490264",
+    "4777793781857",
+    "10034686099762",
+    "9477713002791"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "wedding_guest",
+   "budget": 1000,
+   "cards": 2,
+   "seed_price": 391.0,
+   "total": 775.0,
+   "slots": [
+    "bottom"
+   ],
+   "empty_slots": [
+    "footwear"
+   ],
+   "ids": [
+    "7968079380704",
+    "4521892905057"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "wedding_guest",
+   "budget": 1500,
+   "cards": 3,
+   "seed_price": 521.0,
+   "total": 1454.0,
+   "slots": [
+    "bottom",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "9195373854944",
+    "4521892905057",
+    "625734189090"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "wedding_guest",
+   "budget": 2000,
+   "cards": 4,
+   "seed_price": 609.0,
+   "total": 1980.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "9072839622914",
+    "8782078542048",
+    "8561988534434",
+    "631002267682"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "wedding_guest",
+   "budget": 3000,
+   "cards": 4,
+   "seed_price": 748.0,
+   "total": 2700.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "10092845433138",
+    "4521892905057",
+    "7698168054018",
+    "625776394274"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "wedding_guest",
+   "budget": 5000,
+   "cards": 4,
+   "seed_price": 1499.0,
+   "total": 4321.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "9935062434098",
+    "4521892905057",
+    "7657702523138",
+    "625776394274"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "wedding_guest",
+   "budget": 8000,
+   "cards": 4,
+   "seed_price": 2599.0,
+   "total": 7264.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8921519882392",
+    "4777793781857",
+    "10034686099762",
+    "625776394274"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "office",
+   "budget": 1000,
+   "cards": 2,
+   "seed_price": 399.0,
+   "total": 962.0,
+   "slots": [
+    "bottom"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "9002767384826",
+    "8736894091426"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "office",
+   "budget": 1500,
+   "cards": 3,
+   "seed_price": 499.0,
+   "total": 1465.0,
+   "slots": [
+    "bottom",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8578466807970",
+    "9711327576370",
+    "628883488802"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "office",
+   "budget": 2000,
+   "cards": 4,
+   "seed_price": 703.0,
+   "total": 1980.0,
+   "slots": [
+    "bottom",
+    "footwear",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "9883312947506",
+    "8776746729634",
+    "630999154722",
+    "628883488802"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "office",
+   "budget": 3000,
+   "cards": 4,
+   "seed_price": 1172.0,
+   "total": 2999.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8840021279026",
+    "8769690370210",
+    "8895073714426",
+    "628883488802"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "office",
+   "budget": 5000,
+   "cards": 5,
+   "seed_price": 1172.0,
+   "total": 4998.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8840021279026",
+    "8769690370210",
+    "8895073714426",
+    "8569225314466",
+    "628883488802"
+   ]
+  },
+  {
+   "gender": "men",
+   "occasion": "office",
+   "budget": 8000,
+   "cards": 5,
+   "seed_price": 1172.0,
+   "total": 6788.0,
+   "slots": [
+    "bottom",
+    "outerwear",
+    "footwear",
+    "accessory"
+   ],
+   "empty_slots": [],
+   "ids": [
+    "8840021279026",
+    "8697066356898",
+    "8769689976994",
+    "8569225314466",
+    "8907977883810"
+   ]
+  }
+ ]
+}

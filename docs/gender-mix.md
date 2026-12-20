@@ -69,6 +69,29 @@ At 0.30 "Haldi kurta set" still shows 4 men and 1 woman: the pool's other women'
 black (removed by the existing haldi colour gate) or score below the floor. The knob is
 `MIX_FLOOR_RATIO` in `src/agents/search_postprocess.py`.
 
+**Floor decision (architect, recorded 2026-12-17): `MIX_FLOOR_RATIO` stays 0.30.** The 0.20 variant was measured
+on branch `fix/gender-mix-floor` (commit 0e40ec3) and not adopted; its code change (f8ab8af) is not in
+this repo. Re-measured on the 22 both-gender queries of the 36 (`reports/gender-mix/floor/sweep.txt`,
+ENCODER_BACKEND=torch, LLM stubbed so the reranker falls back to retrieval order):
+
+| floor | queries with >=2 of each gender (n=22) | mean minority-gender cards (n=36) |
+|---|---|---|
+| GENDER_MIX=0 | 14/22 | 0.83 |
+| 0.30 (kept) | 18/22 | 1.06 |
+| 0.25 | 18/22 | 1.08 |
+| 0.20 | 19/22 | 1.11 |
+
+- nDCG@5 0.7682 and P@5 0.8341 on the 100 strict-gold queries are identical at GENDER_MIX=0, 0.30 and
+  0.20 (paired diff +0.0000, CI95 [0.0000, 0.0000], n=100; `reports/gender-mix/floor/strict_ab.txt`).
+  This is uninformative, not reassuring: all 100 queries state a gender, so Part B cannot change them.
+- Relevance was therefore hand-checked on 66 gender-free queries (the 36 + 30 more;
+  `reports/gender-mix/floor/run_output.txt`): 0.20 and 0.30 differ on 3 queries, by 1 card each. The
+  0.20 cards are a women's mustard kurta set on "Haldi kurta set" and a women's sleeveless cotton shirt
+  on "casual shirt under Rs 1,000" (both on-topic), and a men's printed formal shirt on "analog watch"
+  (clearly irrelevant; 0.30 shows a watch bracelet there). So 0.20 would add one clearly irrelevant
+  pulled card over 66 queries, for one more both-gender query (19/22 vs 18/22).
+- The hand relevance judgements come from the source branch; no consensus label is recorded for them.
+
 **Kill switch.** `GENDER_MIX=0` (also `false`/`off`/`no`), read on every search.
 
 ## Known side effects (independent verifier, 2026-12-06, head 29a0e96)
