@@ -30,6 +30,9 @@ name: Deploy
 # code deploys NEVER pass INDEX_BUILD_ID: they inherit it from the template, and check_parity.py
 # asserts it is unchanged. The bucket-side preflight (previous build still present) runs in
 # catalogue-refresh.yml before this workflow is called (the deployer has no bucket access).
+# The `index-preflight` job below runs BEFORE the deploy job whenever `index_build_id` is set (both
+# triggers): it refuses a build that is missing, incomplete or already carries a customTime
+# (retention marks it, the lifecycle rule deletes it a day later), as the read-only CI reader.
 on:
   workflow_run:
     workflows: ["CI"]
@@ -56,6 +59,12 @@ on:
         required: false
       GCP_DEPLOY_SERVICE_ACCOUNT:
         required: false
+      # The READ-ONLY CI index reader (roles/storage.objectViewer on the index bucket), used only
+      # by the `index-preflight` job; the deployer never reads the bucket.
+      WIF_PROVIDER:
+        required: false
+      WIF_SERVICE_ACCOUNT:
+        required: false
 
 # Serialise prod deploys; never cancel one halfway (a cancelled run could strand traffic).
 concurrency:
@@ -77,8 +86,69 @@ env:
   LIVE_PATH: /api/brand
 
 jobs:
-  deploy:
+  # Index rollout only (skipped for ordinary code deploys). Own job so the reader's credentials
+  # never coexist with the deployer's: this job holds no Cloud Run rights and makes no Cloud Run call.
+  index-preflight:
     if: >-
+      github.repository == 'gaurav-gandhi-2411/agentic-shopping-assistant' &&
+      inputs.index_build_id != '' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write   # WIF auth (read-only reader) only
+    steps:
+      - name: Validate the build id format
+        env:
+          INDEX_ID: ${{ inputs.index_build_id }}
+        run: |
+          # [[ =~ ]] matches the WHOLE string (a multi-line value cannot smuggle a valid first line).
+          [[ "$INDEX_ID" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] \
+            || { echo "::error::index_build_id is not a build id (YYYYMMDDTHHMMSSZ)"; exit 1; }
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: python -m pip install --quiet "google-cloud-storage>=2.14.0"
+
+      # Fail-closed: a missing reader secret fails the rollout, it never skips the check.
+      - name: Check reader secrets (fail closed)
+        env:
+          WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
+          WIF_SA: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$WIF_PROVIDER" ] || [ -z "$WIF_SA" ]; then
+            echo "::error::WIF_PROVIDER / WIF_SERVICE_ACCOUNT (read-only index reader) not available to this run; cannot verify the build, refusing to roll out."
+            exit 1
+          fi
+
+      - name: Authenticate to GCP (read-only CI index reader)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Refuse a missing, incomplete or already-marked build
+        env:
+          INDEX_ID: ${{ inputs.index_build_id }}
+          BUCKET: asa-demo-indices-stylemaitri-prod
+        run: python scripts/ops/check_build_usable.py --bucket "$BUCKET" --build-id "$INDEX_ID"
+
+  deploy:
+    needs: index-preflight
+    # `!cancelled()` lets the job run when the preflight was skipped; a skipped preflight is accepted
+    # ONLY for an ordinary code deploy (no build id). A failed preflight, or a skipped one with an
+    # id, never deploys.
+    if: >-
+      ${{ !cancelled() &&
+      (needs.index-preflight.result == 'success' ||
+      (needs.index-preflight.result == 'skipped' && inputs.index_build_id == '')) &&
       github.repository == 'gaurav-gandhi-2411/agentic-shopping-assistant' &&
       (
         (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
@@ -88,13 +158,13 @@ jobs:
          github.event.workflow_run.event == 'push' &&
          github.event.workflow_run.head_branch == 'master' &&
          github.event.workflow_run.head_repository.full_name == github.repository)
-      )
+      ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
       actions: read     # list CI runs for the target SHA
-      id-token: write   # WIF auth only; this is the only job in the workflow
+      id-token: write   # deployer WIF auth only (the reader auths in index-preflight)
 
     steps:
       - name: Resolve commit to deploy

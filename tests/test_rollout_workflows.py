@@ -317,11 +317,89 @@ def test_rollout_caller_grants_issues_write_for_the_called_count_job(
     assert refresh["jobs"]["rollout"]["permissions"]["issues"] == "write"
 
 
-def test_rollout_passes_only_the_two_deploy_secrets_explicitly(
+def test_rollout_passes_only_the_deploy_and_reader_secrets_explicitly(
     deploy: dict[str, Any], refresh: dict[str, Any]
 ) -> None:
-    names = ("GCP_DEPLOY_WIF_PROVIDER", "GCP_DEPLOY_SERVICE_ACCOUNT")
+    # the two deployer secrets + the two read-only CI index-reader secrets (preflight job, MED-2)
+    names = ("GCP_DEPLOY_WIF_PROVIDER", "GCP_DEPLOY_SERVICE_ACCOUNT", "WIF_PROVIDER", "WIF_SERVICE_ACCOUNT")
     assert refresh["jobs"]["rollout"]["secrets"] == {n: "${{ secrets.%s }}" % n for n in names}
     declared = deploy["on"]["workflow_call"]["secrets"]
     assert set(declared) == set(names) and all(v["required"] is False for v in declared.values())
     assert "inherit" not in REFRESH.read_text(encoding="utf-8")
+
+
+# --- MED-2: refuse to roll out a build that retention already marked ------------------------
+
+PRE = "index-preflight"
+
+
+def test_index_preflight_job_runs_only_in_rollout_mode_with_minimal_permissions(
+    deploy: dict[str, Any],
+) -> None:
+    job = deploy["jobs"][PRE]
+    cond = " ".join(job["if"].split())
+    assert "inputs.index_build_id != ''" in cond and "github.ref == 'refs/heads/master'" in cond
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    assert "needs" not in job  # nothing else can run before it; it gates `deploy` instead
+
+
+def test_deploy_needs_the_preflight_and_a_skipped_preflight_only_passes_a_code_deploy(
+    deploy: dict[str, Any],
+) -> None:
+    job = deploy["jobs"]["deploy"]
+    assert job["needs"] == PRE
+    cond = " ".join(job["if"].split())
+    assert "needs.index-preflight.result == 'success'" in cond
+    # skipped is acceptable ONLY when no build id was given (ordinary code deploy)
+    assert "needs.index-preflight.result == 'skipped' && inputs.index_build_id == ''" in cond
+    assert "failure" not in cond and "always()" not in cond
+
+
+def test_preflight_uses_the_read_only_reader_never_the_deployer(deploy: dict[str, Any]) -> None:
+    job = deploy["jobs"][PRE]
+    auths = [s for s in job["steps"] if "auth@" in s.get("uses", "")]
+    assert len(auths) == 1
+    assert auths[0]["with"] == {
+        "workload_identity_provider": "${{ secrets.WIF_PROVIDER }}",
+        "service_account": "${{ secrets.WIF_SERVICE_ACCOUNT }}",
+    }
+    text = yaml.safe_dump(job)
+    assert "GCP_DEPLOY" not in text and "gcloud" not in text
+    for step in job["steps"]:
+        run = step.get("run", "")
+        assert "${{" not in run and "inputs." not in run and "github.event." not in run
+    # and the deploy job never sees the reader's secrets
+    assert "secrets.WIF_" not in yaml.safe_dump(deploy["jobs"]["deploy"])
+
+
+def test_preflight_runs_the_checker_after_auth_with_values_through_env(
+    deploy: dict[str, Any],
+) -> None:
+    steps = deploy["jobs"][PRE]["steps"]
+    names = [s.get("name", "") for s in steps]
+    check = next(s for s in steps if "check_build_usable.py" in s.get("run", ""))
+    assert steps.index(check) > max(i for i, s in enumerate(steps) if "auth@" in s.get("uses", ""))
+    assert '--build-id "$INDEX_ID"' in check["run"] and '--bucket "$BUCKET"' in check["run"]
+    assert check["env"]["INDEX_ID"] == "${{ inputs.index_build_id }}"
+    # the id format check stays, in the preflight and in the deploy job
+    assert any("build id" in n.lower() for n in names)
+    assert "[[ \"$INDEX_ID\" =~ ^[0-9]{8}T[0-9]{6}Z$ ]]" in "".join(s.get("run", "") for s in steps)
+    # a missing reader secret fails the job (never a silent skip)
+    gate = next(s for s in steps if "WIF_PROVIDER" in (s.get("env") or {}))
+    assert "exit 1" in gate["run"] and "if" not in gate
+
+
+def test_no_gcloud_run_command_or_deployer_auth_can_precede_the_preflight(
+    deploy: dict[str, Any],
+) -> None:
+    # jobs: the only way to reach `deploy` is through its `needs`; nothing in the preflight job
+    # touches Cloud Run, and the deployer secrets appear only in the deploy job.
+    assert deploy["jobs"]["deploy"]["needs"] == PRE
+    assert "GCP_DEPLOY" in yaml.safe_dump(deploy["jobs"]["deploy"])
+    assert "run services" not in yaml.safe_dump(deploy["jobs"][PRE])
+
+
+def test_catalogue_refresh_rollout_job_passes_the_reader_secrets(refresh: dict[str, Any]) -> None:
+    sec = refresh["jobs"]["rollout"]["secrets"]
+    assert sec["WIF_PROVIDER"] == "${{ secrets.WIF_PROVIDER }}"
+    assert sec["WIF_SERVICE_ACCOUNT"] == "${{ secrets.WIF_SERVICE_ACCOUNT }}"
