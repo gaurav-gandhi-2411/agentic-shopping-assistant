@@ -122,3 +122,158 @@ a labelled set of query photos with known-good catalogue items, recall@k and pre
 image->text (current) against image->image (catalogue images embedded offline) and a blend, with n
 and a noise floor stated, on a held-out query set. Only if image->image wins by a pre-registered
 margin would a separate, capped image-embedding stage be reintroduced (with its own rules section).
+
+## 7. Change-driven, resumable fetch (R3 6e, architect decision 2026-12-07)
+
+`fetch_pass.py` re-crawled every feed page of every store per run and hit HTTP 429 at ~100 requests
+on the large stores (run 47774869490). `scripts/ops/delta_fetch.py` replaces it for the dry run; logic in
+`src/refresh/delta.py`, state meta in `IndexState.store_meta` (state-file header, additive: the schema
+version stays 2 and older files read as `{}`).
+
+- Etiquette is unchanged and is NOT relaxed to get data: the identified User-Agent, robots.txt, at
+  most 1 request/s per domain (`--min-gap` may only widen it), `Retry-After` honoured once when
+  <= 60 s, then the store STOPS for the run (cursor and progress kept, status `partial`). No change
+  of network, IP, User-Agent or TLS stack, ever.
+- Crawl mode (no completed crawl in the state): `/products.json` pages from the persisted cursor
+  `next_page`, within the shared per-store request budget (7d; superseded the earlier 60-page default);
+  `crawl: complete` on a short or empty page. An empty first page is `empty`, never a complete crawl.
+- Delta mode (crawl complete): `sitemap.xml` -> `sitemap_products_*.xml` (same site only, https;
+  regex-parsed, DOCTYPE/ENTITY rejected). NEW handles and handles whose sitemap `lastmod` is later than
+  the stored sitemap lastmod (7d) are fetched one by one (`/products/<handle>.json`) within the shared
+  budget; leftovers stay queued. GONE = known handle absent from the sitemap. An empty sitemap, or one
+  that drops more than half of >= 20 known handles, fails closed (status `sitemap_empty` /
+  `sitemap_shrink`, store carried over, meta unchanged).
+- Builder: a `delta_fetch` store is incremental. Previous rows that were not fetched are RETAINED;
+  once the crawl is complete `known_ids` (ids in the handle map) is authoritative and rows outside it
+  are dropped; a fetched item that is sold out or unpriced is dropped as before. The shrink guard
+  still applies; a carried-over store does not advance its cursor.
+- Embedders: `RealEmbedder` calls the production loaders (`dense_search.load_text_encoder`,
+  `get_clip_encoder`: ONNX by default), pinned by `tests/test_incremental_embedder_parity.py`
+  (cosine >= 0.9999 on 100 fixed texts, and against the stored production vectors).
+- ONNX files for `embedder=real`: produced only by `scripts/export_onnx.py` (needs torch), which the
+  dry run does not install. The workflow restores them from the Actions cache key
+  `onnx-models-<hash of export_onnx.py + requirements-export.txt>`. Nothing saves that key yet.
+  Smallest way to seed it: a `workflow_dispatch` export job (pip install CPU torch +
+  requirements-export.txt, `python scripts/export_onnx.py --out-dir onnx_models`, then
+  `actions/cache/save@v6` with that key and path), run once on the dry-run branch.
+
+### 7b. Progress, page cap and memory (after dry run 47779081212)
+
+- Crawl progress is independent of the build: `delta_fetch` writes `fetch-state.json.gz` (cursors and
+  handle maps for every store, untouched stores included) right after the fetch, and the workflow
+  uploads `catalogue-refresh-fetch` (fetch.json, fetch-state, raw pages) BEFORE the build. The
+  final artifact is uploaded with `if: always()`. `prev_run_id` restores the cursors, the previous
+  `index-state.npz` when that build finished, and that run raw pages when it did not (they are built
+  now). A store that stops on 429/network with no new progress keeps its cursor and is `partial`.
+- Page cap (ASSUMPTION, not verified live): page-based `/products.json` ends near 100 pages x 250
+  items. Evidence: libas stopped at page 99 (429) and at page ~101 (non-429 `http_error`) at about
+  25,000 items. A non-429, non-challenge error (`http_error` or 404) with >= 24,000 handles known
+  switches the store to sitemap-driven fetching (`crawl: sitemap`): the sitemap handles not yet known
+  are fetched one by one within the shared request budget (7d), the rest queued in the persisted
+  handle map. While queued, `known_ids` is not authoritative (nothing is
+  dropped); when the queue is empty the crawl becomes `complete`. Same etiquette as everywhere.
+- State schema 3: the row JSON is one utf-8 blob plus offsets. The v2 fixed-width unicode column
+  cost 4 bytes x the longest row x rows and a full copy for the checksum. v2 files stay readable.
+  The builder loads one store raw pages at a time (`FeedStore.loader`).
+- Memory (synthetic 109,975 products, 38 stores, embedder=fake, cold start, Windows peak working set
+  of the build process): 5,145 MB before, 2,140 MB after; warm start from the 105,740-row state
+  2,066 MB. The workflow logs `free -m` and `/usr/bin/time -v` peak RSS around the build.
+
+### 7c. Page cap confirmed, collections fallback, comparison (after dry runs A 47783323634 and B 47785291618)
+
+- The page cap is CONFIRMED: libas page 101 answered `HTTP 400 {"errors":"Page * Limit exceeds the 25000 limit."}`.
+- An empty sitemap now records (fetch.json `sitemap_diag`, one line in the detail): the HTTP status, content type
+  and entry counts of `sitemap.xml`; per child sitemap its path, verdict (`ok`, `foreign_host`, `not_https`,
+  `not_product`), status and `<url>` / product-url counts; whether robots.txt disallows them. Possible causes
+  from the code alone (live site unknown): a child on another host (apex vs www) is skipped by the same-host
+  rule; `http://` children are skipped; a child without `product` in its path is skipped; a gzip child is
+  decoded as text and matches nothing; namespaced tags (`ns:loc`) or CDATA do not match the regexes; a product
+  `<loc>` without `/products/<ascii handle>` is skipped. The diagnostics tell which one it is.
+- Collections fallback (sitemap yields nothing): `/collections.json?limit=250&page=N` discovery, then
+  `/collections/<handle>/products.json` page by page (each collection is under the cap), `all` and `frontpage`
+  skipped by `META_COLLECTIONS`, deduped by handle, a product is emitted when unknown or its `updated_at` is
+  newer, shared request budget (7d), cursor `coll` (names, idx, page) persisted, a finished
+  pass restarts next run. Nothing is marked gone in collection mode (a product outside every collection must
+  not be dropped), so removals need a working sitemap or another source.
+- `scripts/ops/compare_served_vs_state.py` compares a state with the served catalogue offline (join key
+  `article_id`, cross-check `pdp_handle`, public stores only); output in `reports/6e-dry-run/`.
+- Vector comparison for a real-embedder run: for items whose `search_text` is unchanged, cosine between the
+  state vectors and the served `dense.faiss` / `clip.faiss` vectors (reconstruct by article_id), threshold
+  min >= 0.9999 for MiniLM; CLIP text vectors in the served index come from pre-cleaning `search_text` for
+  ~27% of rows (measured 2026-12-07), so compare CLIP only where the served and rebuilt `search_text` are
+  identical. A fake-embedder state holds hash vectors: that comparison is meaningless.
+
+### 7d. Hosts, lastmod baseline, one request budget, collection order (after dry run C 47794261985)
+
+- Hosts: a child sitemap is followed when its host is the registered domain or its `www.`/apex alias
+  (`libas.in` <-> `www.libas.in`), https only; any other host stays `foreign_host`. The throttle keys
+  the alias pair as one domain, so the 1 request/s ceiling holds across both. Evidence: libas
+  `sitemap.xml` listed 48 children, all on `www.libas.in`; all were rejected.
+- lastmod baseline: each handle entry is `[id, product updated_at, sitemap lastmod]`. The two clocks are
+  never compared. `changed` = sitemap lastmod later than the stored SITEMAP lastmod. A known handle with
+  no stored lastmod (every handle after a crawl, and every handle in a state written before this
+  change) gets the lastmod RECORDED and is not refetched (`baseline` count); only handles new to the
+  state are fetched on that first delta run. Evidence: run C compared lastmod with `updated_at` and
+  nearly every product looked changed (daivik 2,644 of ~2,645).
+- ONE request budget per store per run (`--requests-per-store`, workflow input `requests_per_store`,
+  default 60) shared by feed pages, collection pages, sitemap requests and per-product requests;
+  retries count; robots.txt is not counted. A 429 still stops the store for the run. Evidence: run C
+  made ~115-121 requests per store and got HTTP 429 on 19 of 37 delta stores; runs A/B made ~60-61 with
+  none. Practical burst tolerance is about 100 requests per domain; do not probe for the limit again. The
+  sitemap is diffed only when read completely (<= 1 + 60 requests); with a smaller budget the store
+  reports `partial` and nothing changes (no cursor for a half-read sitemap: a partial map would read as
+  mass removal).
+- `sitemap_product_count` (product `<loc>` entries over all `sitemap_products_*.xml`) is recorded per
+  store in fetch.json and the table whenever the sitemap is read.
+- Page-capped stores (`crawl: sitemap`), per run, in this order: sitemap read (count, lastmod baseline,
+  unknown handles) -> collection pass with the remaining budget -> per-product requests for handles
+  still unknown (last resort). Collections are read biggest `products_count` first, zero-count ones are
+  skipped, `all`/`frontpage` skipped; with a sitemap only handles it lists are tracked. The pass stops
+  (`coll_done`, `coll_stalled`) when each of the last `COLL_STALL_PASSES` (3) collections added fewer
+  than `COLL_STALL_MIN_NEW` (5) unknown products; later runs skip the pass and use the sitemap path.
+
+## 8. Rollout base and the large-drop rule (architect decision; PRE-REGISTERED 2026-12-16, before the first gated rollout)
+
+Pre-registered before the first gated rollout, so the thresholds below are not tuned on its outcome.
+Any change to them needs a dated amendment here, before the run it would affect.
+
+- **Base.** The rollout's previous state IS the served catalogue: `scripts/ops/seed_state_from_served.py`
+  reads `catalogue.parquet` + `dense.faiss` + `clip.faiss` (read-only) into the state schema (existing
+  vectors, `pdp_handle` as the handle, `content_hash` = `served-seed`, `state.SEED_CONTENT_HASH`).
+  It exits 2 when counts, id order or dims disagree.
+- **Rule.** For every store with an incremental feed (partial AND ok), base rows whose handle is absent
+  from the store's current sitemap are dropped ONLY when BOTH hold:
+  (a) the sitemap read is complete: every product child sitemap answered HTTP 200 and parsed
+  (`delta_fetch` records `sitemap_children`: path, verdict, http status, parsed, handle count; a child
+  not requested, non-200, unparsed, or no evidence at all is incomplete); and
+  (b) listed >= 0.8 x previous known, where listed = handles in the sitemap and **previous known = the
+  store's row count in the previous state (the base)**. On the first run the base is the seeded state,
+  so previous known is the **seeded served row count** of the store (the report labels it
+  `previous_known_source: seeded_served`; later runs say `state`). The comparison is integer
+  (`listed * 100 >= previous * 80`), so exactly 0.8 applies and 79 of 100 does not.
+- **Otherwise** nothing is dropped for that store: its rows are kept (a refused store also stops using
+  `known_ids` to drop rows), and the report records the refusal. Reasons, in the order checked:
+  `no_sitemap` (not an alert), `sitemap_not_complete`, `sitemap_child_failed`, `sitemap_empty`,
+  `listed_below_floor`, `no_handle_overlap` (listed >= 0.8 x previous but no stored handle matches:
+  likely a key mismatch). Per store the report carries `sitemap_note`, `sitemap_listed`,
+  `previous_known`, `previous_known_source`, `sitemap_ratio`, `base_rows`, `base_matched`,
+  `base_absent`, `sitemap_dropped`; every refusal is also an entry of `sitemap_alerts` (reason, listed,
+  previous known, ratio, floor percent, child statuses). A stopped store (HTTP error, sitemap child
+  failing) is carried whole and still raises an alert when its child evidence shows a failure.
+- **Alert.** `src/refresh/sitemap_alert.py` renders the prod-alert issue (stable title, one row per
+  store with the numbers above) from `sitemap_alerts`; `python -X utf8 -I -m src.refresh.sitemap_alert
+  --report out/report.json --out issue.json` (without `-I`: isolated mode drops the working
+  directory, so `-m src....` would not import). In `catalogue-refresh.yml` the build job renders it;
+  on `publish=true` runs the alert job opens or updates exactly ONE open issue with that stable title
+  through `scripts/ops/refresh_alert.py --issue-json` (the V3c prod-alert lifecycle: create, comment
+  while open, close on the first publish run with no refused drop). A `publish=false` run only shows
+  the table in the step summary, since a rehearsal is not a production event.
+- **Replaces** the earlier 0.6 `large_drop` path (apply a drop above 60% of the base when the sitemap
+  was complete). Unchanged fail-closed conditions: no sitemap, empty sitemap, no handle overlap.
+- **Offline dry run when this was written (2026-12-16; run F sitemaps, 38 stores, vs the served
+  catalogue as the base):** applied for 37 stores (12,550 rows dropped), refused for 1: jadeblue,
+  `listed_below_floor`, listed 4,626 vs previous known 8,023 (ratio 0.577); the old rule would have
+  dropped 4,283 of its rows. Closest applied stores: tjori 0.848 and kalpraag 0.851. mohanlalsons: listed
+  2,257 vs 1,733 (1.302), 1,384 rows dropped. Run F predates the child evidence (`sitemap_children`),
+  so (a) was taken from run F's `sitemap_complete: true`, which `load_sitemap` only sets after every
+  followed child answered 200 and parsed; the first gated run records the children for real.

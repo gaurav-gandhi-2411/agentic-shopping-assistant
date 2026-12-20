@@ -12,6 +12,7 @@ docs/ops/incremental-build-rules.md section 4.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 from dataclasses import dataclass, field
@@ -19,18 +20,24 @@ from pathlib import Path
 
 import numpy as np
 
-SCHEMA_VERSION = 2  # v1 carried image vectors; v2 carries CLIP text vectors instead
+# v1 carried image vectors; v2 carries CLIP text vectors instead; v3 stores the row JSON as one
+# utf-8 byte blob + offsets (v2's fixed-width unicode array cost 4 bytes x the LONGEST row x rows:
+# ~1.2 GB for 105K rows, twice over with the checksum copy). v2 files are still readable.
+SCHEMA_VERSION = 3
+READABLE_VERSIONS = (2, 3)
+# content_hash of every row of a state seeded from the SERVED catalogue (scripts/ops/
+# seed_state_from_served.py): the served index has no Shopify hash. The builder reads it to label the
+# large-drop rule's "previous known" count as the seeded served count on the first rollout run.
+SEED_CONTENT_HASH = "served-seed"
 TEXT_DIM = 384  # MiniLM, same as src/retrieval/build_manifest.DENSE_DIM
 CLIP_DIM = 512  # CLIP ViT-B/32 text space, same as build_manifest.CLIP_DIM
 
-_ARRAYS = (
-    "store",
-    "article_id",
-    "content_hash",
-    "row_json",
-    "text_vec",
-    "clip_vec",
-)
+_COMMON = ("store", "article_id", "content_hash", "text_vec", "clip_vec")
+_ARRAYS_V2 = (*_COMMON, "row_json")
+_ARRAYS_V3 = (*_COMMON, "row_blob", "row_off")
+
+
+EMBEDDER_KINDS = ("real", "fake", "seed", "unknown")  # seed = vectors copied from the served index
 
 
 class StateError(Exception):
@@ -47,6 +54,10 @@ class StateRow:
     row: dict
     text_vec: np.ndarray
     clip_vec: np.ndarray
+    # Which embedder produced the two vectors: one of EMBEDDER_KINDS. A row that reuses an old
+    # row's vectors keeps that row's marker. Files written before the marker existed read as
+    # "unknown" (publish_blockers decides what that is worth).
+    embedder: str = "unknown"
 
 
 @dataclass
@@ -56,6 +67,11 @@ class IndexState:
     rows: list[StateRow] = field(default_factory=list)
     store_status: dict[str, str] = field(default_factory=dict)
     built_at: str = ""
+    # Per store: fetch cursor + handle -> [id, lastmod] (scripts/ops/delta_fetch.py). Lives in the
+    # header only (additive: older files read as {}), so the schema version is unchanged.
+    store_meta: dict[str, dict] = field(default_factory=dict)
+    # Model ids of the embedder that built the newest rows (header only; informational).
+    embedder_model: str = ""
 
     def by_store(self) -> dict[str, dict[str, StateRow]]:
         """Rows grouped ``store -> article_id -> row``."""
@@ -71,7 +87,7 @@ def _checksum(arrays: dict[str, np.ndarray]) -> str:
     for name in sorted(arrays):
         a = np.ascontiguousarray(arrays[name])
         h.update(f"{name}|{a.dtype.str}|{a.shape}|".encode())
-        h.update(a.tobytes())
+        h.update(a.reshape(-1).view(np.uint8).data)  # memoryview: same bytes as tobytes(), no copy
     return h.hexdigest()
 
 
@@ -82,17 +98,43 @@ def _to_arrays(state: IndexState) -> dict[str, np.ndarray]:
     for i, r in enumerate(state.rows):
         text[i] = r.text_vec
         clip[i] = r.clip_vec
+    encoded = [
+        json.dumps(r.row, sort_keys=True, ensure_ascii=False).encode("utf-8") for r in state.rows
+    ]
+    offsets = np.zeros(n + 1, dtype=np.int64)
+    np.cumsum([len(b) for b in encoded], out=offsets[1:])
+    blob = np.frombuffer(b"".join(encoded), dtype=np.uint8)
     return {
         "store": np.array([r.store for r in state.rows], dtype=np.str_),
         "article_id": np.array([r.article_id for r in state.rows], dtype=np.str_),
         "content_hash": np.array([r.content_hash for r in state.rows], dtype=np.str_),
-        "row_json": np.array(
-            [json.dumps(r.row, sort_keys=True, ensure_ascii=False) for r in state.rows],
-            dtype=np.str_,
-        ),
+        "row_blob": blob,
+        "row_off": offsets,
         "text_vec": text,
         "clip_vec": clip,
+        "embedder": np.array([r.embedder for r in state.rows], dtype=np.str_),
     }
+
+
+def publish_blockers(state: IndexState) -> list[str]:
+    """Reasons this state must not feed a publishable build (empty list = fine).
+
+    Fail closed: a row embedded by the fake embedder, or a row with no marker that is not a seed row
+    (the served-seed content hash identifies those even in files from before the marker), can never
+    reach the served index.
+    """
+    fake = sum(1 for r in state.rows if r.embedder == "fake")
+    unmarked = sum(
+        1
+        for r in state.rows
+        if r.embedder not in EMBEDDER_KINDS[:3] and r.content_hash != SEED_CONTENT_HASH
+    )
+    out = []
+    if fake:
+        out.append(f"{fake} row(s) were embedded by the fake embedder")
+    if unmarked:
+        out.append(f"{unmarked} row(s) have no embedder marker on a non-seed state")
+    return out
 
 
 def write_state(state: IndexState, path: Path) -> str:
@@ -105,6 +147,8 @@ def write_state(state: IndexState, path: Path) -> str:
         "rows": len(state.rows),
         "dims": {"text": TEXT_DIM, "clip": CLIP_DIM},
         "store_status": state.store_status,
+        "store_meta": state.store_meta,
+        "embedder_model": state.embedder_model,
         "checksum": checksum,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -121,14 +165,27 @@ def read_state(path: Path) -> IndexState:
     try:
         with np.load(path, allow_pickle=False) as z:
             header = json.loads(str(z["header"]))
-            arrays = {name: z[name] for name in _ARRAYS}
+            version = header.get("schema_version")
+            if version not in READABLE_VERSIONS:
+                raise StateError(
+                    f"unsupported state schema_version {version!r}; "
+                    f"this reader handles {READABLE_VERSIONS}"
+                )
+            arrays = {name: z[name] for name in (_ARRAYS_V3 if version == 3 else _ARRAYS_V2)}
+            if "embedder" in z.files:  # absent in files written before the marker existed
+                arrays["embedder"] = z["embedder"]
     except (OSError, ValueError, KeyError) as exc:
         raise StateError(f"cannot read state file {path}: {exc}") from exc
-    if header.get("schema_version") != SCHEMA_VERSION:
-        raise StateError(
-            f"unsupported state schema_version {header.get('schema_version')!r}; "
-            f"this reader handles {SCHEMA_VERSION}"
-        )
+    if version == 3:
+        blob, off = arrays["row_blob"], arrays["row_off"]
+
+        def row_json(i: int) -> str:
+            return bytes(blob[off[i] : off[i + 1]]).decode("utf-8")
+    else:
+
+        def row_json(i: int) -> str:
+            return str(arrays["row_json"][i])
+
     dims = header.get("dims") or {}
     if dims.get("text") != TEXT_DIM or dims.get("clip") != CLIP_DIM:
         raise StateError(f"state dims {dims} do not match {TEXT_DIM}/{CLIP_DIM}")
@@ -139,9 +196,10 @@ def read_state(path: Path) -> IndexState:
             store=str(arrays["store"][i]),
             article_id=str(arrays["article_id"][i]),
             content_hash=str(arrays["content_hash"][i]),
-            row=json.loads(str(arrays["row_json"][i])),
+            row=json.loads(row_json(i)),
             text_vec=arrays["text_vec"][i].copy(),
             clip_vec=arrays["clip_vec"][i].copy(),
+            embedder=str(arrays["embedder"][i]) if "embedder" in arrays else "unknown",
         )
         for i in range(len(arrays["article_id"]))
     ]
@@ -149,4 +207,80 @@ def read_state(path: Path) -> IndexState:
         rows=rows,
         store_status=dict(header.get("store_status") or {}),
         built_at=str(header.get("built_at", "")),
+        store_meta=dict(header.get("store_meta") or {}),
+        embedder_model=str(header.get("embedder_model", "")),
     )
+
+
+def read_store_meta(path: Path) -> dict[str, dict]:
+    """Only the per-store fetch meta of a state file (header read; no vectors are loaded).
+
+    The checksum covers the payload arrays, which are not read here; the build reads and verifies
+    the whole file before anything is written. Raises ``StateError`` when the header is unreadable
+    or from another schema.
+    """
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            header = json.loads(str(z["header"]))
+    except (OSError, ValueError, KeyError) as exc:
+        raise StateError(f"cannot read state file {path}: {exc}") from exc
+    if header.get("schema_version") not in READABLE_VERSIONS:
+        raise StateError(f"unsupported state schema_version {header.get('schema_version')!r}")
+    return dict(header.get("store_meta") or {})
+
+
+def read_rows_light(path: Path) -> list[tuple[str, str, str, dict]]:
+    """``(store, article_id, content_hash, row)`` of every row, WITHOUT loading the vectors.
+
+    For samplers and reports that only need the catalogue rows. Skips the payload checksum (it
+    covers the vectors); use ``read_state`` wherever integrity matters. Raises ``StateError``.
+    """
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            header = json.loads(str(z["header"]))
+            version = header.get("schema_version")
+            if version not in READABLE_VERSIONS:
+                raise StateError(f"unsupported state schema_version {version!r}")
+            store, aid, chash = z["store"], z["article_id"], z["content_hash"]
+            if version == 3:
+                blob, off = z["row_blob"], z["row_off"]
+                rows = [
+                    json.loads(bytes(blob[off[i] : off[i + 1]]).decode("utf-8"))
+                    for i in range(len(aid))
+                ]
+            else:
+                rows = [json.loads(str(x)) for x in z["row_json"]]
+    except (OSError, ValueError, KeyError) as exc:
+        raise StateError(f"cannot read state file {path}: {exc}") from exc
+    return [(str(store[i]), str(aid[i]), str(chash[i]), rows[i]) for i in range(len(aid))]
+
+
+FETCH_STATE_VERSION = 1
+
+
+def write_fetch_state(stores: dict[str, dict], path: Path) -> None:
+    """Write the per-store fetch meta (cursors, handle maps) as ``fetch-state.json.gz``.
+
+    Written by ``delta_fetch`` right after the fetch, so crawl progress survives a failed build.
+    """
+    payload = {"version": FETCH_STATE_VERSION, "stores": stores}
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_bytes(gzip.compress(json.dumps(payload, sort_keys=True).encode("utf-8")))
+    tmp.replace(path)
+
+
+def read_fetch_state(path: Path) -> dict[str, dict]:
+    """Per-store fetch meta from ``fetch-state.json.gz``. Raises ``StateError`` when unreadable."""
+    try:
+        payload = json.loads(gzip.decompress(path.read_bytes()))
+        version = payload["version"]
+        if version != FETCH_STATE_VERSION:
+            raise StateError(f"unsupported fetch-state version {version!r}")
+        return dict(payload["stores"])
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise StateError(f"cannot read fetch state {path}: {exc}") from exc
+
+
+def read_any_store_meta(path: Path) -> dict[str, dict]:
+    """Store meta from a state ``.npz`` or a ``fetch-state.json.gz`` (chosen by suffix)."""
+    return read_fetch_state(path) if path.suffix == ".gz" else read_store_meta(path)

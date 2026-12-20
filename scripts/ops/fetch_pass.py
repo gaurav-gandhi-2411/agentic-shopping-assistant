@@ -70,22 +70,39 @@ class Recorder:
         return resp
 
 
-def request_rate_by_domain(log: list[dict]) -> dict[str, dict[str, float]]:
+def request_rate_by_domain(log: list[dict]) -> dict[str, dict[str, float | None]]:
     """Per domain: request count, minimum gap between consecutive request STARTS (s), and the
     maximum observed rate = 1 / min gap (requests per second)."""
     times: dict[str, list[float]] = defaultdict(list)
     for e in log:
         times[e["domain"]].append(e["t"])
-    out: dict[str, dict[str, float]] = {}
+    out: dict[str, dict[str, float | None]] = {}
     for dom, ts in times.items():
         gaps = [b - a for a, b in zip(ts, ts[1:], strict=False)]
-        min_gap = min(gaps) if gaps else float("inf")
+        if not gaps:
+            # One request: there is no gap and no rate to measure. None (JSON null), not NaN/inf:
+            # inf read as "infinitely fast" in dry run #2 (silvertraq, thejewelbox) and would fail
+            # any rate check, and NaN/Infinity are not valid JSON for jq or strict parsers.
+            out[dom] = {"requests": len(ts), "min_gap_s": None, "max_rate_per_s": None}
+            continue
+        min_gap = min(gaps)
         out[dom] = {
             "requests": len(ts),
-            "min_gap_s": round(min_gap, 3) if gaps else float("nan"),
-            "max_rate_per_s": round(1.0 / min_gap, 3) if gaps and min_gap > 0 else float("inf"),
+            "min_gap_s": round(min_gap, 3),
+            # two requests starting at the same instant are a real pacing failure: keep it loud
+            "max_rate_per_s": round(1.0 / min_gap, 3) if min_gap > 0 else float("inf"),
         }
     return out
+
+
+def rate_extremes(rates: dict[str, dict[str, float | None]]) -> dict[str, float | None]:
+    """Fastest observed rate and smallest gap over every domain that made 2+ requests."""
+    max_rates = [v for r in rates.values() if (v := r["max_rate_per_s"]) is not None]
+    min_gaps = [v for r in rates.values() if (v := r["min_gap_s"]) is not None]
+    return {
+        "max_rate_per_s_any_domain": max(max_rates, default=None),
+        "min_gap_s_any_domain": min(min_gaps, default=None),
+    }
 
 
 def run(slugs: list[str], raw_dir: Path | None = None, http_get: rf.HttpGet = rf.urllib_get) -> dict:
@@ -123,10 +140,7 @@ def run(slugs: list[str], raw_dir: Path | None = None, http_get: rf.HttpGet = rf
         "http_status_counts": dict(rec.status_counts),
         "items_total": sum(s["items"] for s in stores),
         "elapsed_seconds": round(time.monotonic() - t0, 1),
-        "max_rate_per_s_any_domain": max(r["max_rate_per_s"] for r in rates.values()),
-        "min_gap_s_any_domain": min(
-            r["min_gap_s"] for r in rates.values() if r["min_gap_s"] == r["min_gap_s"]
-        ),
+        **rate_extremes(rates),
         "rate_by_domain": rates,
         "stores": stores,
         "_log": rec.log,

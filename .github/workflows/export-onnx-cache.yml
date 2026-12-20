@@ -1,0 +1,59 @@
+name: Export ONNX cache
+
+# R3 6e: EXPORT-ONLY. Produces the ONNX encoders that catalogue-refresh.yml restores from
+# the Actions cache under key `onnx-models-<hash of scripts/export_onnx.py + requirements-export.txt>`
+# (path `onnx_models`). torch lives ONLY here; the build/dry-run job never installs it.
+# workflow_dispatch only: no schedule, no push trigger, no cloud auth, no secrets (the model files
+# come from public Hugging Face repos at the commits pinned in scripts/export_onnx.py). Uploads the
+# sha256 list of the exported files as an artifact. Re-run after editing the export script or
+# requirements-export.txt (the key changes with them).
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: export-onnx-cache
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      # Exact pins from requirements-export.txt; CPU-only torch wheel index.
+      - name: Install export requirements (CPU torch)
+        run: pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple -r requirements-export.txt
+
+      - name: Export ONNX encoders
+        run: python scripts/export_onnx.py --out-dir onnx_models
+
+      - name: List files and sha256
+        run: |
+          cd onnx_models
+          { find . -type f | sort | xargs sha256sum; echo; find . -type f | sort | xargs ls -l; } | tee ../onnx-sha256.txt
+          cd ..
+          { echo "## ONNX files"; echo '```'; cat onnx-sha256.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Same key expression as the restore step in catalogue-refresh.yml. Saved explicitly
+      # (not a post-step) so a failure above never saves a partial export.
+      - name: Save ONNX cache
+        uses: actions/cache/save@v6
+        with:
+          path: onnx_models
+          key: onnx-models-${{ hashFiles('scripts/export_onnx.py', 'requirements-export.txt') }}
+
+      - name: Upload sha256 list
+        uses: actions/upload-artifact@v4
+        with:
+          name: onnx-sha256
+          path: onnx-sha256.txt
+          retention-days: 30

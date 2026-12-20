@@ -82,7 +82,7 @@ def test_schema_v1_state_with_image_vectors_is_refused(tmp_path):
         header = json.loads(str(z["header"]))
     header["schema_version"] = 1
     _rewrite(p, header=np.array(json.dumps(header)))
-    assert st.SCHEMA_VERSION == 2
+    assert st.SCHEMA_VERSION == 3  # v3: row JSON as a byte blob; v2 still readable, v1 refused
     with pytest.raises(st.StateError, match="schema_version"):
         st.read_state(p)
 

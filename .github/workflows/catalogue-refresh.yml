@@ -1,0 +1,727 @@
+name: Catalogue refresh
+
+# Catalogue refresh (Wave 1b V3(c) publish + rollout, built on the incremental builder):
+#
+#   seed       master only: the previous index-state from the newest published build   (publisher SA, READ)
+#   build      fetch (delta_fetch) -> build (incremental_build) -> export the build dir  (NO cloud identity)
+#   publish    validate (orchestrator gates) -> create-only publish of builds/<id>/       (publisher SA)
+#   preflight  the previous revision's pinned build must still exist                      (deployer + publisher)
+#   rollout    deploy.yml in index-rollout mode: same image, new revision pinned          (deployer SA)
+#   retain     customTime on old builds, only after a successful rollout                  (deployer + publisher)
+#   alert      any failed job, and any refused sitemap drop -> prod-alert issues          (issues: write only)
+#
+# Design and the overlap decisions between the V3c stack and the builder:
+# docs/ops/catalogue-refresh-integration.md. Rules: docs/ops/incremental-build-rules.md.
+#
+# SAFE BY DEFAULT
+#   * workflow_dispatch ONLY: there is no schedule yet (the daily schedule is a later, separate PR).
+#   * input `publish` defaults to false. With publish=false nothing is written to any bucket and
+#     there is no rollout: the build job has no cloud identity at all, and the publish job runs the
+#     orchestrator WITHOUT --publish (its store is wrapped read-only). Artifacts only.
+#   * publish=true runs only on refs/heads/master, only in this repo, only with embedder=real. The
+#     rollout job is unreachable unless publish=true AND the publish job reports published=true, which
+#     the orchestrator sets only after every gate (fetch gate, manifest, +-30 % total, per-store drop,
+#     create-only upload) passed.
+#   * on any other branch the publish job has no cloud access (the publisher's WIF provider allows
+#     only this repo's master); the gates then run against an EMPTY local store, so the count gates
+#     are skipped ("first publish") and the run proves plumbing, not prod numbers.
+#
+# THE PUBLISHER IDENTITY DOES NOT EXIST YET. `stylemaitri-index-publisher` (custom role indexPublisher:
+# objects create/get/list/update on the index bucket only, no delete) must be created by GG before
+# the first run on master. Every job that needs it fails with an explicit message when the auth step
+# fails; none falls back to another identity (the deployer cannot read the bucket by design).
+#
+# Failure -> exactly one `prod-alert` issue per alert (opened, or commented on if already open); a
+# later successful run closes it. A failed refresh changes nothing in prod.
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish builds/<id>/ and roll it out (master only). false = everything except cloud writes"
+        required: false
+        type: boolean
+        default: false
+      stores:
+        description: "Comma-separated store slugs (empty = every refreshable store; a subset cannot be published)"
+        required: false
+        default: ""
+      embedder:
+        description: "real = MiniLM + CLIP text (ONNX); fake = hash vectors, plumbing only (never publishable)"
+        default: "real"
+        type: choice
+        options: [real, fake]
+      requests_per_store:
+        description: "Max requests per store per run, ALL kinds. 60 keeps clear of the lowest 429 seen in run F (request 65)"
+        default: "60"
+      product_requests_per_store:
+        description: "Max per-handle product requests per store per run (inside requests_per_store). 40: run F saw 12 stores answer 429 at 65-81 requests"
+        default: "40"
+      lastmod_unusable_ratio:
+        description: "Share of handles whose sitemap lastmod moved above which a store is refreshed in bulk /products.json pages instead of per handle"
+        default: "0.5"
+      min_gap_s:
+        description: "Seconds between requests to one domain (>= 1.0; 2.0 after run F's 12 x 429 at 1.0 s)"
+        default: "2.0"
+      store_overrides:
+        description: "Gentler pacing per store, comma-separated SLUG=GAP_S:REQUESTS. Default: the 13 stores that answered 429 in runs D/F at 3.0 s / 40 requests; libas 2.0 s / 70 (the only store allowed above the run budget; stops on its first 429)"
+        default: "mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40,libas=2.0:70"
+      prev_run_id:
+        description: "Optional run id of a previous catalogue-refresh run: continues its crawl (cursors, state, raw pages). Empty on master = seed from the served build"
+        default: ""
+
+# One refresh at a time, and NEVER cancel a running one: cancel-in-progress is false on purpose. A
+# cancelled publish could strand a half-uploaded build (invisible to serving because the manifest is
+# uploaded last, but it burns the day's build id) and a cancelled rollout is worse than a slow one,
+# since deploy.yml's rollback and template-pin restore would not run to completion. A queued run waits.
+concurrency:
+  group: catalogue-refresh
+  cancel-in-progress: false
+
+# No default token permissions; each job grants itself exactly what it needs.
+permissions: {}
+
+env:
+  GCP_PROJECT: stylemaitri-prod-260813
+  BUCKET: asa-demo-indices-stylemaitri-prod
+  # Not secrets (same provider path as in deploy.yml's header; an e-mail-shaped SA name).
+  WIF_PROVIDER: projects/631709154646/locations/global/workloadIdentityPools/github-deploy-pool/providers/github-deploy-provider
+  PUBLISHER_SA: stylemaitri-index-publisher@stylemaitri-prod-260813.iam.gserviceaccount.com
+  DEPLOYER_SA: stylemaitri-deployer@stylemaitri-prod-260813.iam.gserviceaccount.com
+  REGION: asia-south1
+  SERVICE: asa-stylist-api
+
+jobs:
+  # Master only: read the newest published build and turn it into the previous state (the rollout
+  # base, rules section 8). Skipped on branches and whenever prev_run_id continues an earlier crawl.
+  seed:
+    if: >-
+      github.repository == 'gaurav-gandhi-2411/agentic-shopping-assistant' &&
+      github.ref == 'refs/heads/master' && inputs.prev_run_id == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write   # WIF auth as the publisher SA (read use only: seed_from_bucket has no write path)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Authenticate to GCP (index publisher SA via github-deploy-pool)
+        id: auth
+        continue-on-error: true
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.PUBLISHER_SA }}
+
+      - name: Fail clearly when the publisher identity is missing (no fallback identity)
+        if: steps.auth.outcome != 'success'
+        run: |
+          echo "::error::Could not authenticate as ${PUBLISHER_SA}. That service account does not exist yet or its WIF binding is missing; GG must create it (see DEPLOY.md, 'One-time setup'). This workflow never falls back to another identity."
+          exit 1
+
+      - name: Seed the previous state from the newest build, else the served legacy layout (read-only)
+        run: |
+          python -X utf8 -I scripts/ops/seed_from_bucket.py --bucket "$BUCKET" \
+            --work-dir "$RUNNER_TEMP/seed_dl" --out seed/index-state.npz
+          # which source seeded the run (builds/<id> or the legacy served layout) and each file's size
+          { echo "## Seed source"; echo '```json'; cat seed/seed_source.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-refresh-seed
+          path: |
+            seed/index-state.npz
+            seed/seed_source.json
+          retention-days: 3
+
+  build:
+    needs: seed
+    # `seed` is skipped on branches and when continuing a crawl: that is fine, a failed seed is not.
+    if: >-
+      !cancelled() && (needs.seed.result == 'success' || needs.seed.result == 'skipped') &&
+      github.repository == 'gaurav-gandhi-2411/agentic-shopping-assistant'
+    runs-on: ubuntu-latest
+    # Estimates, not measurements: ~8 min fetch + ~30-45 min embed on 4 vCPU for a first 38-store run.
+    timeout-minutes: 360
+    # No id-token: this job holds no cloud identity and cannot write to any bucket.
+    permissions:
+      contents: read
+      actions: read  # gh run download of a previous run's artifacts (same repository only)
+    outputs:
+      has_alerts: ${{ steps.alert.outputs.has_alerts }}
+    env:
+      PUBLISH: ${{ inputs.publish }}
+      STORES: ${{ inputs.stores }}
+      EMBEDDER: ${{ inputs.embedder }}
+      REQUESTS: ${{ inputs.requests_per_store }}
+      MIN_GAP: ${{ inputs.min_gap_s }}
+      PRODUCT_REQUESTS: ${{ inputs.product_requests_per_store }}
+      LASTMOD_RATIO: ${{ inputs.lastmod_unusable_ratio }}
+      OVERRIDES: ${{ inputs.store_overrides }}
+      PREV_RUN: ${{ inputs.prev_run_id }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Validate inputs
+        run: |
+          case "$REQUESTS" in ''|*[!0-9]*) echo "requests_per_store must be an integer"; exit 1;; esac
+          case "$PRODUCT_REQUESTS" in ''|*[!0-9]*) echo "product_requests_per_store must be an integer"; exit 1;; esac
+          case "$LASTMOD_RATIO" in ''|*[!0-9.]*) echo "lastmod_unusable_ratio must be a number"; exit 1;; esac
+          case "$MIN_GAP" in ''|*[!0-9.]*) echo "min_gap_s must be a number"; exit 1;; esac
+          case "$OVERRIDES" in *[!a-z0-9=:.,-]*) echo "store_overrides: SLUG=GAP:REQUESTS list only"; exit 1;; esac
+          case "$STORES" in *[!a-z0-9,-]*) echo "stores: slug list only"; exit 1;; esac
+          case "$PREV_RUN" in *[!0-9]*) echo "prev_run_id must be digits"; exit 1;; esac
+          awk "BEGIN { exit !($MIN_GAP >= 1.0) }" || { echo "min_gap_s must be >= 1.0"; exit 1; }
+          if [ "$PUBLISH" = "true" ]; then
+            [ "$GITHUB_REF" = "refs/heads/master" ] || { echo "::error::publish=true only runs on refs/heads/master"; exit 1; }
+            [ "$EMBEDDER" = "real" ] || { echo "::error::publish=true needs embedder=real (fake vectors must never be served)"; exit 1; }
+            [ -z "$STORES" ] || { echo "::error::publish=true needs every refreshable store (stores must be empty): a subset build would drop the other stores' rows"; exit 1; }
+          fi
+
+      # Runtime requirements only: onnxruntime and tokenizers are pinned there. No torch.
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore ONNX encoders (real embedder only)
+        if: inputs.embedder == 'real'
+        id: onnx
+        uses: actions/cache/restore@v6
+        with:
+          path: onnx_models
+          key: onnx-models-${{ hashFiles('scripts/export_onnx.py', 'requirements-export.txt') }}
+
+      - name: Require the ONNX encoders
+        if: inputs.embedder == 'real' && steps.onnx.outputs.cache-hit != 'true'
+        run: |
+          echo "No cached ONNX export for this export script + requirements-export.txt hash."
+          echo "Run the 'Export ONNX cache' workflow first (docs/ops/incremental-build-rules.md, section 7) or use embedder=fake."
+          exit 1
+
+      # Builder vectors vs the prod encoder (cosine >= 0.9999 on 100 texts). REQUIRE_ONNX_MODELS=1
+      # makes a missing export a failure instead of a skip.
+      - name: Embedder parity test (real embedder only)
+        if: inputs.embedder == 'real'
+        env:
+          REQUIRE_ONNX_MODELS: "1"
+          ONNX_MODEL_DIR: ${{ github.workspace }}/onnx_models
+        run: python -m pytest tests/test_incremental_embedder_parity.py -v
+
+      - name: Previous state
+        run: |
+          mkdir -p prev raw
+          if [ -n "$PREV_RUN" ]; then
+            if [ "$PUBLISH" = "true" ]; then
+              # A publish may only continue a run of THIS workflow that ran on master. (The embedder
+              # of that run is not queryable here; the state's own per-row marker is, and
+              # --require-publishable below refuses fake or unmarked rows.)
+              info=$(gh run view "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --json headBranch,workflowName --jq '.headBranch + "|" + .workflowName') \
+                || { echo "::error::cannot read run $PREV_RUN"; exit 1; }
+              [ "$info" = "master|Catalogue refresh" ] \
+                || { echo "::error::publish=true: prev_run_id $PREV_RUN is '$info', not a Catalogue refresh run on master"; exit 1; }
+            fi
+            # Final artifact: index-state.npz when that build finished. Fetch artifact: cursors and
+            # raw pages, uploaded before the build, so it exists even if the build died.
+            gh run download "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-state --dir prev_dl || echo "no state artifact in run $PREV_RUN"
+            gh run download "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-fetch --dir prev_fetch || echo "no fetch artifact in run $PREV_RUN"
+            fs=$(find prev_fetch prev_dl -name fetch-state.json.gz 2>/dev/null | head -n 1)
+            [ -n "$fs" ] || { echo "run $PREV_RUN has no fetch-state.json.gz: nothing to resume"; exit 1; }
+            cp "$fs" prev/fetch-state.json.gz
+            found=$(find prev_dl -name index-state.npz 2>/dev/null | head -n 1)
+            if [ -n "$found" ]; then
+              cp "$found" prev/index-state.npz
+            elif [ -d prev_fetch/raw ]; then
+              echo "run $PREV_RUN built no state: its raw pages are restored and built now"
+              cp prev_fetch/raw/* raw/
+            fi
+          fi
+          ls -la prev raw | head -n 20
+
+      - name: Seed artifact (master only)
+        if: needs.seed.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: catalogue-refresh-seed
+          path: seed
+
+      - name: Use the seed as the previous state
+        if: needs.seed.result == 'success'
+        run: cp seed/index-state.npz prev/index-state.npz
+
+      - name: Warn when there is no previous state
+        run: |
+          if [ ! -f prev/index-state.npz ] && [ ! -f prev/fetch-state.json.gz ]; then
+            echo "::warning::no previous state (branch run or no prev_run_id): a first crawl from nothing, the large-drop base is empty"
+          fi
+
+      - name: "Fetch (polite - resumable crawl, sitemap-driven fetching)"
+        run: |
+          # Cursors come from the previous fetch-state when there is one (newest), else from the
+          # previous index-state.npz header.
+          PREV_ARG=""
+          if [ -f prev/fetch-state.json.gz ]; then PREV_ARG="--state-in prev/fetch-state.json.gz";
+          elif [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
+          OVR_ARGS=""
+          for o in $(echo "$OVERRIDES" | tr ',' ' '); do OVR_ARGS="$OVR_ARGS --store-override $o"; done
+          ONLY_ARG=""
+          if [ -n "$STORES" ]; then ONLY_ARG="--only $STORES"; fi
+          python scripts/ops/delta_fetch.py --out fetch.json --raw-dir raw $ONLY_ARG \
+            --requests-per-store "$REQUESTS" --product-requests-per-store "$PRODUCT_REQUESTS" \
+            --lastmod-unusable-ratio "$LASTMOD_RATIO" \
+            --min-gap "$MIN_GAP" $OVR_ARGS \
+            $PREV_ARG | tee fetch.md
+          { echo "## Fetch"; cat fetch.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      # Uploaded BEFORE the build: crawl progress must survive a build that fails or is cancelled.
+      - name: Upload fetch progress (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-refresh-fetch
+          path: |
+            fetch.json
+            fetch-state.json.gz
+            raw
+          retention-days: 14
+
+      - name: Incremental build
+        id: build
+        env:
+          ONNX_MODEL_DIR: ${{ github.workspace }}/onnx_models
+        run: |
+          mkdir -p out
+          PREV_ARG=""
+          if [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
+          # publish=true: refuse a fake or unmarked previous state and any fake row in the result
+          PUB_ARG=""
+          if [ "$PUBLISH" = "true" ]; then PUB_ARG="--require-publishable"; fi
+          free -m
+          rc=0
+          # peak RSS and wall time land in out/time.txt (uploaded with the artifact)
+          /usr/bin/time -v -o out/time.txt python scripts/ops/incremental_build.py \
+            --fetch-summary fetch.json --raw-dir raw \
+            $PREV_ARG --state-out out/index-state.npz --report-json out/report.json \
+            --report-md out/report.md --embedder "$EMBEDDER" $PUB_ARG || rc=$?
+          free -m
+          grep -E "Maximum resident|Elapsed" out/time.txt || true
+          { echo "## Build memory"; grep -E "Maximum resident|Elapsed" out/time.txt || true; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "build exit code $rc"
+            (dmesg 2>/dev/null | grep -i -E "out of memory|killed process" | tail -n 3) || true
+            exit "$rc"
+          fi
+          cat out/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Export the state to the served build layout (no manifest yet)
+        run: |
+          PUB_ARG=""
+          if [ "$PUBLISH" = "true" ]; then PUB_ARG="--require-publishable"; fi
+          python -X utf8 -I scripts/ops/state_to_build_dir.py --state out/index-state.npz --out-dir build $PUB_ARG
+
+      # Large-drop alert (rules section 8): refused sitemap drops become ONE prod-alert issue, opened
+      # by the alert job on publish runs; here it is only rendered (and shown in the step summary).
+      - name: Render the refused-drop alert (src.refresh.sitemap_alert)
+        id: alert
+        # Not `python -I`: isolated mode drops the working directory from sys.path, so `-m src....`
+        # would not import. This is the repo's own checked-out code, not downloaded data.
+        run: |
+          python -X utf8 -m src.refresh.sitemap_alert --report out/report.json --out issue.json \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ -f issue.json ]; then
+            echo "has_alerts=true" >> "$GITHUB_OUTPUT"
+            { echo "## Refused sitemap drops"; jq -r '.body' issue.json; } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "has_alerts=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Rehearsal reconciliation: the sitemap drops of THIS run (base = the seeded served index) per
+      # store against the Dec 14 measurement (16,833 of 89,407 served rows absent), with the
+      # pre-registered verdict (+-15% or every store explained). Report only: it never gates the
+      # publish (a HOLD shows as a failed step but the job and the publish gate are unchanged). On a
+      # run without a seed (branch, prev_run_id) it prints "no seed: reconciliation skipped".
+      - name: Drop reconciliation (Dec 14 baseline, report only)
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        env:
+          SEED_RESULT: ${{ needs.seed.result }}
+        run: |
+          SEED_ARG=""
+          if [ "$SEED_RESULT" = "success" ]; then
+            [ -f seed/index-state.npz ] || { echo "::error::the seed job succeeded but seed/index-state.npz is missing: not skipping the reconciliation silently"; exit 1; }
+            SEED_ARG="--seed seed/index-state.npz"
+          fi
+          rc=0
+          python -X utf8 -I scripts/ops/drop_reconcile.py --report out/report.json \
+            --baseline reports/catalogue-refresh/sitemap_absent_baseline_2026-12-14.json \
+            $SEED_ARG --raw-dir raw \
+            --out-json out/drop_reconcile.json --out-md out/drop_reconcile.md || rc=$?
+          [ -f out/drop_reconcile.md ] && cat out/drop_reconcile.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      # n=40 product pages (seed 42, one per store first) sampled from the BUILT index-state.npz:
+      # the would-be rollout index, not the served catalogue. Same User-Agent, robots.txt check and
+      # <= 1 request/s per domain; a 429 stops that domain. Informational (never gates).
+      - name: Dead-link sample (would-be rollout index)
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          PREV_ARG=""
+          if [ -f prev/index-state.npz ]; then PREV_ARG="--prev-state prev/index-state.npz"; fi
+          python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
+            $PREV_ARG --out dead_link_sample.json
+          python scripts/ops/dead_link_sample.py check --sample dead_link_sample.json \
+            --out dead_links.json | tee dead_links.md
+          { echo "## Dead-link sample (would-be index)"; cat dead_links.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      # n=40 again, but ONLY rows kept from the served index without a refetch (still carrying the
+      # seed content hash): they are the risk, nothing this run has verified them. Seed 42, one per
+      # store first. A branch run has no seed, so possibly no such row: that is printed, not a failure.
+      - name: Dead-link sample (carried-over rows only)
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
+            --carried-only --out dead_link_sample_carried.json | tee dead_links_carried.md
+          python scripts/ops/dead_link_sample.py check --sample dead_link_sample_carried.json \
+            --out dead_links_carried.json | tee -a dead_links_carried.md
+          { echo "## Dead-link sample (carried-over rows only)"; cat dead_links_carried.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload state and report (artifacts only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-refresh-state
+          path: |
+            out/index-state.npz
+            out/report.json
+            out/report.md
+            out/time.txt
+            out/drop_reconcile.json
+            out/drop_reconcile.md
+            dead_link_sample.json
+            dead_links.json
+            dead_link_sample_carried.json
+            dead_links_carried.json
+            fetch.json
+            fetch-state.json.gz
+            issue.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # The build directory the publish job validates and (only with publish=true) uploads.
+      - name: Upload the build directory (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-refresh-build
+          path: build
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write   # WIF auth as the publisher SA; used only on master
+    outputs:
+      build_id: ${{ steps.run.outputs.build_id }}
+      published: ${{ steps.run.outputs.published }}
+      ok: ${{ steps.run.outputs.ok }}
+      summary_b64: ${{ steps.run.outputs.summary_b64 }}  # small JSON (~6 KB) for the alert job
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalogue-refresh-build
+          path: build
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalogue-refresh-fetch
+          path: fetch_dl
+
+      - name: Authenticate to GCP (index publisher SA via github-deploy-pool)
+        id: auth
+        if: github.ref == 'refs/heads/master'
+        continue-on-error: true
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.PUBLISHER_SA }}
+
+      - name: Fail clearly when the publisher identity is missing (no fallback identity)
+        if: github.ref == 'refs/heads/master' && steps.auth.outcome != 'success'
+        run: |
+          echo "::error::Could not authenticate as ${PUBLISHER_SA}. That service account does not exist yet or its WIF binding is missing; GG must create it (see DEPLOY.md, 'One-time setup'). This workflow never falls back to another identity."
+          exit 1
+
+      - name: Validate (all gates) and publish only when publish=true
+        id: run
+        env:
+          DO_PUBLISH: ${{ inputs.publish }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          # The orchestrator's own exit code is the contract; capture it so the summary and
+          # outputs are always written, then fail the step at the end.
+          FLAGS=()
+          if [ "$DO_PUBLISH" = "true" ]; then FLAGS+=(--publish); fi
+          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
+            STORE=(--bucket "$BUCKET")
+          else
+            mkdir -p "$RUNNER_TEMP/empty-store"   # branch: no cloud, count gates skipped (first publish)
+            STORE=(--local-store "$RUNNER_TEMP/empty-store")
+          fi
+          set +e
+          python -X utf8 -I scripts/ops/refresh_index.py --work-dir "$RUNNER_TEMP/refresh" \
+            "${STORE[@]}" --built-dir build --fetch-summary fetch_dl/fetch.json \
+            --summary-out refresh-summary.json "${FLAGS[@]}"
+          RC=$?
+          set -e
+          {
+            echo "build_id=$(jq -r '.build_id // ""' refresh-summary.json 2>/dev/null || true)"
+            echo "published=$(jq -r '.published // false' refresh-summary.json 2>/dev/null || echo false)"
+            echo "ok=$(jq -r '.ok // false' refresh-summary.json 2>/dev/null || echo false)"
+            echo "summary_b64=$(jq -c . refresh-summary.json 2>/dev/null | base64 -w0 || true)"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Catalogue refresh validate/publish (publish=${DO_PUBLISH})"
+            echo '```json'
+            jq '{ok, stage, exit_code, build_id, previous_build_id, published, failure, fresh_stores, refreshable_stores, total_items, count_delta_pct}' refresh-summary.json 2>/dev/null || echo '(no summary produced)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$RC"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: catalogue-refresh-summary
+          path: refresh-summary.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # The deployer identity can read Cloud Run but not the bucket; the publisher can read the bucket
+  # but not Cloud Run. So the check "can the revision we would roll back to still load its build?"
+  # reads Cloud Run as the deployer, then the bucket as the publisher (second auth step replaces the
+  # first; UNVERIFIED that google-github-actions/auth re-points gcloud/ADC cleanly when used twice).
+  preflight:
+    needs: publish
+    if: >-
+      ${{ !cancelled() && inputs.publish == true && github.ref == 'refs/heads/master' &&
+      needs.publish.result == 'success' && needs.publish.outputs.published == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: python -m pip install --quiet "google-cloud-storage>=2.14.0"
+
+      - name: Authenticate as the deployer (Cloud Run read)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Read the serving revision
+        run: |
+          gcloud run services describe "$SERVICE" --region "$REGION" --project "$GCP_PROJECT" --format=json > service.json
+          PREV=$(jq -r '[.status.traffic[] | select((.percent // 0) == 100)] | if length == 1 then .[0].revisionName else empty end' service.json)
+          [ -n "$PREV" ] || { echo "::error::cannot identify a single revision serving 100%"; exit 1; }
+          gcloud run revisions describe "$PREV" --region "$REGION" --project "$GCP_PROJECT" --format=json > rev-prev.json
+
+      - name: Authenticate as the publisher (bucket read)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.PUBLISHER_SA }}
+
+      - name: Previous revision's pinned build still exists (refuse otherwise)
+        run: python scripts/ops/rollout_checks.py preflight --prev-revision-json rev-prev.json --bucket "$BUCKET"
+
+  # deploy.yml in index-rollout mode (workflow_call). The called workflow keeps its own concurrency
+  # group (deploy-prod), gates, rollback and template-pin restore; no new rights, same deployer.
+  # UNREACHABLE unless publish=true AND the publish job passed every gate AND preflight passed.
+  rollout:
+    needs: [publish, preflight]
+    if: >-
+      ${{ !cancelled() && inputs.publish == true && needs.publish.result == 'success' &&
+      needs.preflight.result == 'success' && needs.publish.outputs.published == 'true' &&
+      needs.publish.outputs.build_id != '' }}
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      issues: write  # only for deploy.yml's revision-count job (a caller must grant what the callee asks)
+    uses: ./.github/workflows/deploy.yml
+    with:
+      index_build_id: ${{ needs.publish.outputs.build_id }}
+    secrets:
+      GCP_DEPLOY_WIF_PROVIDER: ${{ secrets.GCP_DEPLOY_WIF_PROVIDER }}
+      GCP_DEPLOY_SERVICE_ACCOUNT: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+  # Retention runs ONLY after a successful rollout (new build serving 100 %, post-shift check
+  # passed). It sets customTime; the bucket lifecycle rule deletes 2 days later. Never deletes.
+  retain:
+    needs: [publish, rollout]
+    if: ${{ !cancelled() && needs.rollout.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: python -m pip install --quiet "google-cloud-storage>=2.14.0"
+
+      - name: Authenticate as the deployer (Cloud Run read)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOYER_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Collect every revision that can reference a build
+        run: |
+          gcloud run services describe "$SERVICE" --region "$REGION" --project "$GCP_PROJECT" --format=json > service.json
+          gcloud run revisions list --service "$SERVICE" --region "$REGION" --project "$GCP_PROJECT" --format=json > revisions-all.json
+          # An empty listing must fail closed: it would otherwise read as "nothing is referenced".
+          [ "$(jq 'length' revisions-all.json)" -gt 0 ] || { echo "::error::no revisions listed"; exit 1; }
+          mkdir revs
+          for NAME in $(jq -r '.[].metadata.name' revisions-all.json); do
+            jq --arg n "$NAME" '.[] | select(.metadata.name == $n)' revisions-all.json > "revs/${NAME}.json"
+          done
+
+      - name: Authenticate as the publisher (customTime on builds)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.PUBLISHER_SA }}
+
+      - name: Mark builds beyond the 3 newest (never a referenced one) for the lifecycle rule
+        run: |
+          python scripts/ops/expire_builds.py --bucket "$BUCKET" --service-json service.json \
+            --revisions-dir revs --keep 3 --apply
+
+  # Separate job so only IT holds issues: write. Publish=false runs never alert (a rehearsal is not
+  # a production event; the refused drops are in the build job's step summary instead). ANY failed
+  # stage alerts, and refused sitemap drops get their own fixed-title issue.
+  alert:
+    needs: [seed, build, publish, preflight, rollout, retain]
+    if: >-
+      always() && inputs.publish == true &&
+      (needs.seed.result == 'failure' || needs.build.result != 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Summary of the publish job
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: catalogue-refresh-summary
+          path: summary_dl
+
+      - name: Refused-drop issue (rendered by the build job)
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: catalogue-refresh-state
+          path: state_dl
+
+      - name: Update prod-alert issues
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          R_SEED: ${{ needs.seed.result }}
+          R_BUILD: ${{ needs.build.result }}
+          R_PUBLISH: ${{ needs.publish.result }}
+          R_PREFLIGHT: ${{ needs.preflight.result }}
+          R_ROLLOUT: ${{ needs.rollout.result }}
+          R_RETAIN: ${{ needs.retain.result }}
+        run: |
+          FAILED=""
+          for PAIR in "seed:$R_SEED" "build:$R_BUILD" "publish:$R_PUBLISH" "preflight:$R_PREFLIGHT" "rollout:$R_ROLLOUT" "retain:$R_RETAIN"; do
+            case "${PAIR#*:}" in failure|cancelled) FAILED="${FAILED:+$FAILED,}${PAIR%%:*}" ;; esac
+          done
+          # A good build whose validate+publish job did not run (skipped or never started) must never
+          # end green: that is the silent-skip a missing status function caused (dry run 49912305830).
+          publish_did_not_run=false
+          if [ "$R_BUILD" = "success" ] && [ "$R_PUBLISH" != "success" ]; then
+            publish_did_not_run=true
+            case ",$FAILED," in *,publish,*) ;; *) FAILED="${FAILED:+$FAILED,}publish" ;; esac
+          fi
+          OUTCOME=success
+          if [ -n "$FAILED" ]; then OUTCOME=failure; fi
+          # An empty/garbled summary is fine: refresh_alert.py then alerts with "no summary produced".
+          python3 scripts/ops/refresh_alert.py --repo "$REPO" --run-url "$RUN_URL" \
+            --summary summary_dl/refresh-summary.json --outcome "$OUTCOME" --failed-jobs "$FAILED"
+          # The refused-drop alert: only judged when the build job finished (its report exists).
+          if [ "$R_BUILD" = "success" ]; then
+            if [ -f state_dl/issue.json ]; then DROP=failure; else DROP=success; fi
+            python3 scripts/ops/refresh_alert.py --repo "$REPO" --run-url "$RUN_URL" \
+              --issue-json state_dl/issue.json --outcome "$DROP"
+          fi
+          if [ "$publish_did_not_run" = true ]; then echo "::error::build succeeded but the publish job result was '$R_PUBLISH'"; exit 1; fi
