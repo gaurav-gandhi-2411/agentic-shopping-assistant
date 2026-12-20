@@ -235,6 +235,30 @@ def test_retention_only_after_a_successful_rollout_and_never_deletes(
     assert "rm " not in runs
 
 
+def test_retain_job_re_check_wiring_and_shell_safety(refresh: dict[str, Any]) -> None:
+    job = refresh["jobs"]["retain"]
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}  # minimal
+    steps = job["steps"]
+    # no expression, input or event payload is ever interpolated into a shell script
+    for step in steps:
+        run = step.get("run", "")
+        assert "${{" not in run and "inputs." not in run and "github.event." not in run
+    # the deployer token is requested on the deployer auth step, before the publisher auth step
+    auths = [s for s in steps if "auth@" in s.get("uses", "")]
+    assert [a["with"]["service_account"] for a in auths] == [
+        "${{ env.DEPLOYER_SA }}",
+        "${{ env.PUBLISHER_SA }}",
+    ]
+    assert auths[0]["with"]["token_format"] == "access_token" and "token_format" not in auths[1]["with"]
+    # ... and reaches the marking step only through env: (masked), never as an argument
+    mark = next(s for s in steps if "expire_builds.py" in s.get("run", ""))
+    assert mark["env"] == {"RUN_ACCESS_TOKEN": f"${{{{ steps.{auths[0]['id']}.outputs.access_token }}}}"}
+    assert "RUN_ACCESS_TOKEN" not in mark["run"] and "access_token" not in mark["run"]
+    for flag in ('--project "$GCP_PROJECT"', '--region "$REGION"', '--service "$SERVICE"'):
+        assert flag in mark["run"]
+    assert steps.index(auths[1]) < steps.index(mark)  # storage writes use the publisher's ADC
+
+
 def test_preflight_gates_the_rollout_on_the_previous_builds_existence(
     refresh: dict[str, Any],
 ) -> None:
