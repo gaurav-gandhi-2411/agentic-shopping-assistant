@@ -386,8 +386,13 @@ def evaluate(report: dict[str, Any], seed: int) -> dict[str, Any]:
     rows = report["rows"]
     n = len(rows)
     dead = [r for r in rows if r["status"] in DEAD]
-    unv = [{**r, "reason": r["status"]} for r in rows if r["status"] in UNVERIFIABLE]
-    other = [r for r in rows if r["status"] not in DEAD | UNVERIFIABLE | {"200"}]
+    # Anything not 200 and not 404/410 (403, 5xx, 451, a stray 3xx...) could not be interpreted: it
+    # is unverifiable, never scored as a live link.
+    unv = [
+        {**r, "reason": r["status"] if r["status"] in UNVERIFIABLE else f"other_status:{r['status']}"}
+        for r in rows
+        if r["status"] not in DEAD and r["status"] != "200"
+    ]
     scored = n - len(unv)
     strata = Counter(r["store"] for r in rows)
     return {
@@ -397,7 +402,6 @@ def evaluate(report: dict[str, Any], seed: int) -> dict[str, Any]:
         "per_store": report["per_store"],
         "dead": dead,
         "unverifiable": unv,
-        "other_status": other,  # alive-ish but not 200 (e.g. 403/5xx): scored, never dead
         "scored": scored,
         "standard_rate": len(dead) / scored if scored else None,
         "strict_rate": (len(dead) + len(unv)) / n if n else None,
@@ -475,9 +479,6 @@ def gate_markdown(result: dict[str, Any], build_id: str = "") -> str:
         out += [f"- {r['status']} {r['url']}" for r in a["dead"]] or ["- none"]
         out += ["", f"Unverifiable ({len(a['unverifiable'])}):", ""]
         out += [f"- {r['reason']} {r['url']}" for r in a["unverifiable"]] or ["- none"]
-        if a["other_status"]:
-            out += ["", f"Other statuses ({len(a['other_status'])}, scored as not dead):", ""]
-            out += [f"- {r['status']} {r['url']}" for r in a["other_status"]]
         out.append("")
     return "\n".join(out)
 

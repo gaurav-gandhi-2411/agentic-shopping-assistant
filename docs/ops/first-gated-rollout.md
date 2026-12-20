@@ -43,6 +43,10 @@ section 4. They do not repeat the launch gate in section 3.
   - **Alive:** a final 200, including after an allowed redirect.
   - **Unverifiable:** a refused redirect, a robots.txt disallow, robots.txt unreadable, a network
     error, or skipped after a 429. These links are listed separately with their reason.
+  - Resolution of an unstated case (orchestrator, Dec 20): any final status that is not 200 and not
+    404/410 (403, 401, 5xx, 451, another 4xx, a non-redirect 3xx) is also unverifiable, with the
+    reason `other_status:<code>`. A status that could not be interpreted is never scored as a live
+    link.
 - **Standard rate:** dead / (n - unverifiable).
   - **Pass:** the point estimate is < 2% AND the Wilson 95% upper bound is < 5%.
 - **Strict rate:** (dead + unverifiable) / n, with its Wilson 95% upper bound. It is always reported

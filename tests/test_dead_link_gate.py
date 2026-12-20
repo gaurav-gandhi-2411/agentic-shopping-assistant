@@ -110,9 +110,24 @@ def test_evaluate_separates_dead_unverifiable_and_other() -> None:
     statuses = ["200", "404", "410", "403", "500", *sorted(dl.UNVERIFIABLE)]
     out = dl.evaluate(_report(statuses), seed=1)
     assert [r["status"] for r in out["dead"]] == ["404", "410"]
-    assert sorted(r["reason"] for r in out["unverifiable"]) == sorted(dl.UNVERIFIABLE)
-    assert [r["status"] for r in out["other_status"]] == ["403", "500"]  # scored, never dead
-    assert out["scored"] == len(statuses) - len(dl.UNVERIFIABLE)
+    assert sorted(r["reason"] for r in out["unverifiable"]) == sorted(
+        [*dl.UNVERIFIABLE, "other_status:403", "other_status:500"]
+    )
+    assert out["scored"] == len(statuses) - len(dl.UNVERIFIABLE) - 2  # 403 and 500 left the base
+
+
+@pytest.mark.parametrize("code", ["403", "500", "503", "451"])
+def test_an_uninterpretable_status_is_unverifiable_never_live(code: str) -> None:
+    out = dl.evaluate(_report(["404", code, *["200"] * 8]), seed=1)  # n=10
+    assert [r["reason"] for r in out["unverifiable"]] == [f"other_status:{code}"]
+    assert [r["status"] for r in out["dead"]] == ["404"]
+    assert out["scored"] == 9 and out["standard_rate"] == pytest.approx(1 / 9)  # out of the base
+    assert out["strict_rate"] == pytest.approx(2 / 10)  # and in the strict rate
+
+
+def test_enough_5xx_rows_make_the_gate_inconclusive() -> None:
+    assert dl.evaluate(_report(["503"] * 21 + ["200"] * 179), 1)["verdict"] == dl.INCONCLUSIVE
+    assert dl.evaluate(_report(["503"] * 20 + ["200"] * 180), 1)["verdict"] == dl.PASS
 
 
 def test_check_produces_every_unverifiable_reason() -> None:
