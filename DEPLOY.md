@@ -1067,8 +1067,9 @@ catalogue-refresh.yml (workflow_dispatch only; the daily schedule is a later PR)
              loaded_build_id==<id>, age_hours<36) -> shift 100% -> post-shift check
              -> automatic rollback to the previous revision (pinned to the previous build)
   retain     only after a successful rollout: customTime=now on builds beyond the 3      deployer (read) + publisher (update)
-             newest that no revision references; the bucket lifecycle rule deletes
-             them 2 days later (the publisher cannot delete)
+             newest that no revision references (re-checked against Cloud Run right
+             before each write); the bucket lifecycle rule deletes them 1 day later
+             (the publisher cannot delete)
   alert      publish=true runs only: any failed job -> ONE issue "StyleMaitri index      issues: write only
              refresh is failing"; refused sitemap drops -> ONE issue "prod-alert:
              catalogue refresh refused the sitemap drop" (label prod-alert)
@@ -1134,12 +1135,18 @@ asa-stylist-api --to-revisions <PREVIOUS>=100 --region asia-south1 --project sty
 That only works while the previous revision's build still exists (see Retention); the rollout's
 preflight refuses to start when it does not.
 
-**Retention.** After a successful rollout: keep the 3 newest builds and every build named by any
-revision that exists (traffic, tag, the service template, rollback targets); set `customTime=now`
-once on the rest; the bucket rule (`daysSinceCustomTime >= 2` under `builds/`) deletes them. A build
+**Retention.** After a successful rollout: keep the 3 newest builds and every build named by ANY
+revision that exists (serving or not, tagged or not, any age, any container, any env value that
+contains a build id such as `INDEX_STORE_URI=.../builds/<id>/`) and by the service template; set
+`customTime=now` once on the rest; the bucket rule (`daysSinceCustomTime >= 1` under `builds/`)
+deletes them. The service and all revisions are re-read from Cloud Run immediately before EACH
+write (deployer access token via env, publisher storage identity unchanged); a failed or empty
+re-read, `valueFrom`/`envFrom` on a variable that could name a build, or an empty revision list
+marks nothing and fails the job. Bucket soft delete stays OFF (zero-cost rule, architect decision
+2026-12-20): this rule plus the 1-day delay is the protection. A build
 is marked only once (re-marking daily pushed its deletion back forever; found by the simulation test,
 now a regression test). Known gap: a marked build cannot be un-marked, so a manual rollback to a
-revision older than the 3 newest builds is not supported once the 2 days pass. A refresh that fails
+revision older than the 3 newest builds is not supported once the 1 day passes. A refresh that fails
 for 10 days sets nothing and deletes nothing: serving build and the 3 newest survive (simulation).
 
 **Revisions and Artifact Registry.** No workflow deletes a Cloud Run revision: deletion is a manual GG step.
@@ -1152,7 +1159,7 @@ Rollouts reuse the serving image, so after a rollout `prev` points at the same i
 that loses its tag; only `live` and the immediate rollback revision are guaranteed.
 
 **Cost.** Storage: about 5 resident builds x 0.46-0.57 GB = about 2.3-2.9 GB (3 newest plus up to 2
-waiting out the 2-day delay, plus any revision-referenced build); price per GB-month NOT looked up.
+waiting out the 1-day delay, plus any revision-referenced build); price per GB-month NOT looked up.
 LLM: one rollout adds the 4 calls from answer (b) above (about 2.7 % of the 200,000 TPD at 1 a day,
 TPD UNVERIFIED). One extra Cloud Run revision per day (no instances while it has no traffic). GitHub
 Actions minutes are free on a public repo; the build job has a 360 minute timeout, the publish job 60.

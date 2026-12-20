@@ -1,7 +1,7 @@
 """scripts/ops/expire_builds.py: selection, references, and a 10-day lifecycle simulation.
 
 Hermetic: pure functions, a local directory store and an in-process model of the bucket lifecycle
-rule ("delete objects under builds/ with daysSinceCustomTime >= 2"). No cloud.
+rule ("delete objects under builds/ with daysSinceCustomTime >= 1", the live bucket rule). No cloud.
 """
 
 from __future__ import annotations
@@ -135,7 +135,7 @@ def test_traffic_referenced_old_build_survives_the_plan(tmp_path: Path) -> None:
 
 
 class SimBucket:
-    """Objects under builds/ with the lifecycle rule: delete iff customTime set and age >= 2 d."""
+    """Objects under builds/ with the lifecycle rule: delete iff customTime set and age >= 1 d."""
 
     def __init__(self) -> None:
         self.custom_time: dict[str, datetime | None] = {}
@@ -151,7 +151,7 @@ class SimBucket:
 
     def lifecycle(self, now: datetime) -> None:
         for b, ct in list(self.custom_time.items()):
-            if ct is not None and now - ct >= timedelta(days=2):
+            if ct is not None and now - ct >= timedelta(days=1):
                 del self.custom_time[b]
 
 
@@ -214,8 +214,8 @@ def test_simulation_daily_healthy_runs_actually_delete_old_builds_no_remark_loop
     world = SimWorld()
     for d in range(1, 9):
         world.day(d, refresh_ok=True)
-    # b1, b2, b3 aged out (marked days 4, 5, 6, deleted 2 days later); b4, b5 await deletion
-    assert set(world.bucket.custom_time) == {bid(d) for d in range(4, 9)}
+    # b1..b4 aged out (marked days 4..7, each deleted 1 day later); b5 (marked day 8) awaits deletion
+    assert set(world.bucket.custom_time) == {bid(d) for d in range(5, 9)}
     assert world.serving == bid(8)
 
 
@@ -233,7 +233,7 @@ def test_simulation_healthy_week_then_ten_failing_days() -> None:
     world = SimWorld()
     for d in range(1, 8):
         world.day(d, refresh_ok=True)
-    assert set(world.bucket.custom_time) == {bid(d) for d in (3, 4, 5, 6, 7)}  # 3, 4 still pending
+    assert set(world.bucket.custom_time) == {bid(d) for d in (4, 5, 6, 7)}  # 4 (marked day 7) pending
     for d in range(8, 18):
         world.day(d, refresh_ok=False)
     # the pending ones age out; the serving build and the 3 newest remain
@@ -252,16 +252,15 @@ def test_simulation_builds_publish_but_rollout_keeps_failing_serving_build_survi
     assert bid(1) not in later and len(later) == 11 - 3 - 1
 
 
-def test_simulation_a_marked_build_is_not_deleted_before_two_days() -> None:
+def test_simulation_a_marked_build_is_not_deleted_before_one_day() -> None:
     world = SimWorld()
     for d in range(1, 6):
         world.day(d, refresh_ok=True)
-    # day 4 marked bid(1), day 5 marked bid(2); the rule deletes 2 days after the mark
-    assert world.bucket.custom_time[bid(2)] is not None
+    # day 4 marked bid(1), day 5 marked bid(2); the rule deletes 1 day after the mark
+    assert bid(1) not in world.bucket.custom_time  # marked day 4, gone on day 5
+    assert world.bucket.custom_time[bid(2)] is not None  # marked just now: age 0, still there
     world.day(6, refresh_ok=True)
-    assert bid(2) in world.bucket.custom_time  # 1 day old: still there
-    world.day(7, refresh_ok=True)
-    assert bid(2) not in world.bucket.custom_time  # 2 days old: gone
+    assert bid(2) not in world.bucket.custom_time  # 1 day old: gone
 
 
 # --- CLI -----------------------------------------------------------------------------------
