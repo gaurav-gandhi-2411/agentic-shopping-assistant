@@ -152,6 +152,25 @@ def test_http_400_past_the_page_cap_ends_the_pass_and_is_never_retried() -> None
     assert row["status"] == rf.OK and row["pages"] == 3 and "HTTP 400" in row["page_cap"]
 
 
+@pytest.mark.parametrize(
+    "body", ['{"errors":"Bad Request"}', "<html><body>Request blocked by WAF</body></html>"]
+)
+def test_a_400_without_the_cap_body_is_an_error_not_the_end_of_pages(body: str) -> None:
+    base = site(60)
+
+    def h(url: str) -> rf.HttpResponse:
+        if "page=3" in url:
+            return rf.HttpResponse(400, {}, body)
+        return base(url)
+
+    meta = meta_for(60)
+    row = df.fetch_store(fetcher(Net(h)), REC, meta, 80, None)
+    assert row["status"] == rf.HTTP_ERROR and "HTTP 400" in row["detail"]
+    assert row["page_mode"] == "partial" and "page_cap" not in row
+    assert row["meta"] is None  # a stopped store keeps its previous meta: ids are not erased
+    assert all(v[0] for v in meta["handles"].values())
+
+
 def test_store_above_the_page_cap_is_not_page_refreshed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(df, "PAGE_CAP_ITEMS", 50)  # sitemap of 60 > 50 (libas: 26,134 > 25,000)
     net = Net(site(60))

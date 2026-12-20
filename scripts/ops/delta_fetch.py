@@ -127,6 +127,9 @@ COLL_STALL_MIN_NEW = 5
 PAGE_CAP_ITEMS = (
     24_000  # CONFIRMED by run B: HTTP 400 {"errors":"Page * Limit exceeds the 25000 limit."}
 )
+# Body marker of Shopify's page cap, matched case-sensitively: only a 400 carrying it ends a page
+# pass as complete. CONFIRMED by run B: HTTP 400 {"errors":"Page * Limit exceeds the 25000 limit."}
+PAGE_CAP_MARKER = "Limit exceeds"
 # Collections skipped by the collection crawl (explicit, not a heuristic): both list (nearly) the
 # whole catalogue and are capped like /products.json, so they only duplicate the reachable 25,000.
 META_COLLECTIONS = frozenset({"all", "frontpage"})
@@ -448,8 +451,9 @@ def page_refresh(
 
     Every product of a page is appended (the builder's content hash decides what changed) and its
     handle entry is rewritten with the id, ``updated_at`` and the CURRENT sitemap lastmod. The pass
-    is complete when a short or empty page ends the feed, or on HTTP 400 past page 1 (Shopify's
-    page cap: treated as the end of pages, never retried). A pass that runs out of budget or is
+    is complete when a short or empty page ends the feed, or on HTTP 400 past page 1 whose body
+    carries ``PAGE_CAP_MARKER`` (Shopify's page cap: the end of pages, never retried; any other
+    400 is an http_error and leaves the pass partial). A pass that runs out of budget or is
     stopped (429, error) keeps its progress and persists ``page_mode`` + ``page_next`` so the next
     run resumes there instead of falling back to per-handle fetches. On a complete pass the handle
     map is rebuilt: sitemap handles the pages did not list are recorded without an id.
@@ -464,7 +468,9 @@ def page_refresh(
         resp = _get(fx, url, res)
         if resp is None:
             break
-        if resp.status == 400 and page > 1:  # the known page cap: end of pages, not an error
+        if resp.status == 400 and page > 1 and PAGE_CAP_MARKER in resp.body:
+            # the known page cap: end of pages, not an error. Any other 400 (WAF, bad request)
+            # falls through to _usable -> http_error and leaves the pass partial
             info["page_cap"] = f"HTTP 400 on page {page}"
             complete = True
             break
