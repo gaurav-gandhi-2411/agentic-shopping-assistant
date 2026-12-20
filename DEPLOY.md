@@ -1168,7 +1168,11 @@ customTime (snapshot or fresh read) is reported in `marked_but_referenced` and, 
 rescued by moving its customTime forward to 2100-01-01 (the only direction GCS allows), and the run
 exits 5 so the `alert` job opens an issue. A rescued build is kept until an owner removes it by
 hand (it is not reported again). Soft delete stays OFF (zero-cost rule); this rule plus the
-1-day customTime delay is the protection.
+1-day customTime delay is the protection. Verified live on 2026-12-20 on the probe object
+`_probe/customtime-probe-20261220.txt`, set by the owner account because the owner cannot
+impersonate the publisher. GCS accepted `customTime=2100-01-01T00:00:00Z`, and a later attempt to
+set 2099-01-01 was refused with `HTTP 400: Custom time cannot be decreased`. The probe object stays in
+place: there is no lifecycle rule outside `builds/`, and an owner may delete it.
 
 **Revisions and Artifact Registry.** No workflow deletes a Cloud Run revision: deletion is a manual GG step.
 `deploy.yml`'s `revision-count` job (after a successful deploy or rollout) runs a read-only `gcloud run revisions list`
