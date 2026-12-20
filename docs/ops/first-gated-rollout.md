@@ -47,6 +47,20 @@ section 4. They do not repeat the launch gate in section 3.
     404/410 (403, 401, 5xx, 451, another 4xx, a non-redirect 3xx) is also unverifiable, with the
     reason `other_status:<code>`. A status that could not be interpreted is never scored as a live
     link.
+  - Architect decision (Dec 20), registered here before any n=200 gate run: **a product link
+    that redirects to a page that is not a product page is dead.** The rule applies only when at
+    least one allowed (same-site) redirect was followed and the final response is 200. The final URL
+    is a product page when its path, after an optional locale prefix (`/xx` or `/xx-yy`), is
+    `/products/<handle>` or `/collections/<collection>/products/<handle>`, with a non-empty handle.
+    Any other final path is dead, with the reason `redirect_to_non_product:<kind>`. The kinds are:
+    - `homepage`: the path is `/` or only a locale prefix.
+    - `collection`: the path starts with `/collections`.
+    - `search`: the path starts with `/search`.
+    - `other`: any other path.
+
+    A redirect to a different product handle on the same site is alive, because the product is
+    still sold under a new handle. A 200 with no redirect is scored as before. The rule is in the
+    shared checker, so it also applies to the n=40 per-run smoke check. No threshold changes.
 - **Standard rate:** dead / (n - unverifiable).
   - **Pass:** the point estimate is < 2% AND the Wilson 95% upper bound is < 5%.
 - **Strict rate:** (dead + unverifiable) / n, with its Wilson 95% upper bound. It is always reported
