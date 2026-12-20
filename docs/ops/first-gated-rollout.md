@@ -52,6 +52,19 @@ section 4. They do not repeat the launch gate in section 3.
   seeds are reported.
 - **Per-run smoke check:** the n=40 dead-link sample on every refresh run stays as it is. It is not the
   launch gate.
+- **How it runs:** the `Dead-link launch gate` workflow (`.github/workflows/dead-link-gate.yml`,
+  `workflow_dispatch` only, GitHub runner only), which runs
+  `python scripts/ops/dead_link_sample.py gate`.
+  - **Inputs:** `run_id` (the `Catalogue refresh` run on master that published the rolled-out build;
+    its `index-state.npz` is downloaded from that run's artifact, which is kept 14 days), `seed`
+    (default 42), `resample_seed` (empty = seed + 1) and `n` (default 200).
+  - **Exit code:** 0 = PASS, 1 = FAIL, 2 = INCONCLUSIVE after the resample. 3 = the gate itself
+    errored; it is not a verdict.
+  - **Output:** `dead_link_gate.json` and `dead_link_gate.md` (per-store table, dead list,
+    unverifiable list with reasons, standard and strict rates, Wilson upper bounds, verdict, both
+    seeds), in the step summary and the `dead-link-gate` artifact.
+  - **Pacing:** Crawl-delay is applied per domain (a delay above 30 s counts as a robots disallow);
+    the 13 slow stores of `delta_fetch.SLOW_STORES` are paced at 3.0 s.
 
 ## 4. Rollout mechanics and rollback
 
