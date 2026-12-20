@@ -445,6 +445,13 @@ def main(
     if result.get("error"):
         print(f"REFUSED: {result['error']}", file=sys.stderr)
         return EXIT_INPUT
+    if result.get("rescue_error") and on_delete_path(base):
+        # The fresh read failed, so a reference to a marked build cannot be ruled out: alert.
+        print(
+            f"ALERT: {result['rescue_error']}; builds on the delete path: {on_delete_path(base)}",
+            file=sys.stderr,
+        )
+        return EXIT_MARKED_REFERENCED
     if result["marked_but_referenced"] or result.get("rescued"):
         # Fails the job so the `alert` job raises an issue: a pinned build was on the delete path.
         print(

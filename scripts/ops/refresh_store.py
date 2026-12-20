@@ -58,7 +58,8 @@ class BuildStore(Protocol):
         ...
 
     def set_custom_time(self, build_id: str, when: datetime) -> int:
-        """Set ``customTime`` on every object of the build; returns the object count."""
+        """Set ``customTime`` on every object of the build that is earlier or unset (never lowers
+        one, as GCS refuses a decrease); returns the number of objects changed."""
         ...
 
     def custom_time_of(self, build_id: str) -> datetime | None:
@@ -168,9 +169,10 @@ class LocalBuildStore:
 
     def set_custom_time(self, build_id: str, when: datetime) -> int:
         # Local stand-in: a hidden sidecar file (excluded from list_objects) holds the time.
+        # GCS refuses a decrease: an already later (e.g. half-rescued) build is left as it is.
         current = self.custom_time_of(build_id)
-        if current is not None and when < current:
-            raise StoreError("customTime can only move forward (GCS refuses a decrease)")
+        if current is not None and current >= when:
+            return 0
         n = len(self.list_objects(build_id))
         (self._dir(build_id) / ".customtime").write_text(when.isoformat(), encoding="utf-8")
         return n
@@ -180,9 +182,6 @@ class LocalBuildStore:
         return {name: when for name in self.list_objects(build_id)}
 
     def extend_custom_time(self, build_id: str, when: datetime) -> int:
-        current = self.custom_time_of(build_id)
-        if current is not None and current >= when:
-            return 0
         return self.set_custom_time(build_id, when)
 
     def custom_time_of(self, build_id: str) -> datetime | None:
@@ -259,14 +258,9 @@ class GcsBuildStore:
             raise StoreError("uploaded object list or sizes differ from the local build")
 
     def set_custom_time(self, build_id: str, when: datetime) -> int:
-        _check_id(build_id)
-        prefix = f"{PREFIX}{build_id}/"
-        n = 0
-        for blob in self._bkt().list_blobs(prefix=prefix):
-            blob.custom_time = when
-            blob.patch()  # metadata only; needs storage.objects.update, never delete
-            n += 1
-        return n
+        # Objects already at or beyond ``when`` are skipped (GCS answers 400 "cannot be decreased"):
+        # a half-rescued build must not crash retention. Returns the number of objects changed.
+        return self.extend_custom_time(build_id, when)
 
     def custom_time_of(self, build_id: str) -> datetime | None:
         _check_id(build_id)

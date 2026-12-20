@@ -60,11 +60,10 @@ def test_fake_refuses_a_backward_or_removed_customtime() -> None:
     assert times(bucket, bid(1)) == {EARLIER}
 
 
-def test_local_store_refuses_a_backward_customtime(tmp_path: Path) -> None:
+def test_local_store_never_moves_customtime_backward(tmp_path: Path) -> None:
     store = teb.make_store(tmp_path, range(1, 2))
     store.set_custom_time(bid(1), NOW)
-    with pytest.raises(rs.StoreError):
-        store.set_custom_time(bid(1), EARLIER)
+    assert store.set_custom_time(bid(1), EARLIER) == 0  # skipped, like the GCS store (LOW-3)
     assert store.custom_time_of(bid(1)) == NOW
 
 
@@ -151,3 +150,56 @@ def test_read_only_wrapper_refuses_extend(tmp_path: Path) -> None:
     store, _ = world()
     with pytest.raises(rs.StoreError):
         rs.ReadOnlyStore(store).extend_custom_time(bid(1), eb.FAR_FUTURE)
+
+
+# --- LOW-3 / LOW-4 / second-run pin -------------------------------------------------------------
+
+
+def test_set_custom_time_skips_objects_already_at_or_beyond_the_target_gcs() -> None:
+    store, bucket = world(range(1, 2))
+    names = sorted(bucket.objects)
+    bucket.custom_times[names[0]] = eb.FAR_FUTURE  # an interrupted rescue left one object at 2100
+    assert store.set_custom_time(bid(1), NOW) == len(names) - 1  # no 400, no decrease
+    assert bucket.custom_times[names[0]] == eb.FAR_FUTURE
+    assert all(bucket.custom_times[n] == NOW for n in names[1:])
+
+
+def test_a_partially_rescued_build_that_became_unreferenced_is_marked_and_later_ones_proceed(
+    tmp_path: Path,
+) -> None:
+    store, bucket = world(range(1, 7))
+    first = sorted(n for n in bucket.objects if n.startswith(f"builds/{bid(1)}/"))[0]
+    bucket.custom_times[first] = eb.FAR_FUTURE  # half-rescued, now referenced by nobody
+    svc = teb.service([{"revisionName": "r-live", "percent": 100}])
+    revs = {"r-live": teb.env_rev(teb.pin_env(bid(6)))}
+    args = teb.write_inputs(tmp_path, svc, revs)
+    rc = eb.main([*args, "--apply"], store=store, fetcher=teb.FakeFetcher((svc, revs)))
+    assert rc == eb.EXIT_OK
+    assert bucket.custom_times[first] == eb.FAR_FUTURE  # stays at 2100
+    assert len(times(bucket, bid(1))) == 2 and None not in times(bucket, bid(1))
+    assert None not in times(bucket, bid(2)) and None not in times(bucket, bid(3))  # not blocked
+
+
+def test_failed_fresh_read_with_a_build_on_the_delete_path_exits_non_zero(tmp_path: Path) -> None:
+    store, bucket = world(range(1, 4))  # three builds: nothing to expire, so no later fetch
+    mark_all(bucket, bid(1))  # on the delete path, not referenced by the snapshot
+    svc = teb.service([{"revisionName": "r-live", "percent": 100}])
+    revs = {"r-live": teb.env_rev(teb.pin_env(bid(3)))}
+    args = teb.write_inputs(tmp_path, svc, revs)
+    rc = eb.main([*args, "--apply"], store=store, fetcher=teb.FakeFetcher(eb.FetchError("boom")))
+    assert rc == eb.EXIT_MARKED_REFERENCED  # cannot rule out a reference: the alert must fire
+
+
+def test_second_run_after_a_rescue_exits_zero_and_does_not_report_it_again(tmp_path: Path) -> None:
+    store, bucket = world()
+    mark_all(bucket, bid(1))
+    svc, revs = live_oldest()
+    args = teb.write_inputs(tmp_path, svc, revs)
+    first = eb.main([*args, "--apply"], store=store, fetcher=teb.FakeFetcher((svc, revs)))
+    assert first == eb.EXIT_MARKED_REFERENCED
+    patches = len(bucket.patch_log)
+    again = eb.main([*args, "--apply"], store=store, fetcher=teb.FakeFetcher((svc, revs)))
+    assert again == eb.EXIT_OK
+    assert eb.plan(store, svc, revs)["marked_but_referenced"] == []
+    assert times(bucket, bid(1)) == {eb.FAR_FUTURE}
+    assert not any(f"builds/{bid(1)}/" in n for n, _ in bucket.patch_log[patches:])

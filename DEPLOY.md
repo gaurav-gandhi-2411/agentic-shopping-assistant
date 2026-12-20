@@ -1174,6 +1174,17 @@ impersonate the publisher. GCS accepted `customTime=2100-01-01T00:00:00Z`, and a
 set 2099-01-01 was refused with `HTTP 400: Custom time cannot be decreased`. The probe object stays in
 place: there is no lifecycle rule outside `builds/`, and an owner may delete it.
 
+Operating notes. (a) Use "Re-run all jobs" for an index rollout: GitHub reuses an old `success` of
+`index-preflight` when only `deploy` is re-run, so `deploy`'s first step compares the attempt the
+preflight ran in with the current one and fails with an error if they differ. (b) There is a narrow
+window between the preflight and the creation of the revision; if a build is marked inside it, the
+next retention run rescues the build (it is now referenced) and the 1-day delay leaves time for that.
+(c) A rescued build (customTime 2100) is refused by the preflight by design: roll it out by hand only
+after an owner has checked it. (d) `set_custom_time` skips objects already at or beyond the target (GCS
+refuses a decrease), so a half-rescued build cannot crash retention. (e) Exit code 5 of
+`expire_builds.py` also means: the fresh Cloud Run read failed while a build was on the delete path
+(marked, before 2100), so a reference could not be ruled out.
+
 **Revisions and Artifact Registry.** No workflow deletes a Cloud Run revision: deletion is a manual GG step.
 `deploy.yml`'s `revision-count` job (after a successful deploy or rollout) runs a read-only `gcloud run revisions list`
 and opens/updates one `prod-alert` issue above 500 revisions (Cloud Run's cap is 1000; logic in `scripts/ops/revision_alert.py`);

@@ -399,6 +399,33 @@ def test_no_gcloud_run_command_or_deployer_auth_can_precede_the_preflight(
     assert "run services" not in yaml.safe_dump(deploy["jobs"][PRE])
 
 
+ATTEMPT = "Require the preflight from THIS run attempt (index rollout)"
+
+
+def test_preflight_exposes_the_run_attempt_it_executed_in(deploy: dict[str, Any]) -> None:
+    # MED-1: "Re-run failed jobs" reuses an old preflight `success`; the attempt number exposes it.
+    job = deploy["jobs"][PRE]
+    assert job["outputs"] == {"attempt": "${{ steps.attempt.outputs.attempt }}"}
+    step = next(s for s in job["steps"] if s.get("id") == "attempt")
+    assert step["env"] == {"RUN_ATTEMPT": "${{ github.run_attempt }}"}
+    assert "${{" not in step["run"] and "attempt=$RUN_ATTEMPT" in step["run"]
+    assert "GITHUB_OUTPUT" in step["run"]
+
+
+def test_deploy_compares_the_attempt_first_in_rollout_mode_only(deploy: dict[str, Any]) -> None:
+    first = deploy["jobs"]["deploy"]["steps"][0]
+    assert first["name"] == ATTEMPT  # before the target resolution, any auth or any gcloud call
+    assert first["if"] == "inputs.index_build_id != ''"  # code deploys: the step does nothing
+    assert first["env"] == {
+        "PREFLIGHT_ATTEMPT": "${{ needs.index-preflight.outputs.attempt }}",
+        "RUN_ATTEMPT": "${{ github.run_attempt }}",
+    }
+    run = first["run"]
+    assert "${{" not in run and "inputs." not in run and "github.event." not in run
+    assert '[ -n "$PREFLIGHT_ATTEMPT" ]' in run and '"$PREFLIGHT_ATTEMPT" = "$RUN_ATTEMPT"' in run
+    assert "::error::" in run and "Re-run all jobs" in run and "exit 1" in run
+
+
 def test_catalogue_refresh_rollout_job_passes_the_reader_secrets(refresh: dict[str, Any]) -> None:
     sec = refresh["jobs"]["rollout"]["secrets"]
     assert sec["WIF_PROVIDER"] == "${{ secrets.WIF_PROVIDER }}"

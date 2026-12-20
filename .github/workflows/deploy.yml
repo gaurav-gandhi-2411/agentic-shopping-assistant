@@ -97,7 +97,17 @@ jobs:
     permissions:
       contents: read
       id-token: write   # WIF auth (read-only reader) only
+    # "Re-run failed jobs" re-runs only `deploy` and reuses this job's old `success`; the attempt it
+    # ran in lets `deploy` detect that (MED-1) without holding the reader's credentials itself.
+    outputs:
+      attempt: ${{ steps.attempt.outputs.attempt }}
     steps:
+      - name: Record the run attempt
+        id: attempt
+        env:
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: echo "attempt=$RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
       - name: Validate the build id format
         env:
           INDEX_ID: ${{ inputs.index_build_id }}
@@ -167,6 +177,20 @@ jobs:
       id-token: write   # deployer WIF auth only (the reader auths in index-preflight)
 
     steps:
+      # FIRST step, before any auth or gcloud call. Index rollout only (code deploys skip it).
+      - name: Require the preflight from THIS run attempt (index rollout)
+        if: inputs.index_build_id != ''
+        env:
+          PREFLIGHT_ATTEMPT: ${{ needs.index-preflight.outputs.attempt }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          if [ -n "$PREFLIGHT_ATTEMPT" ] && [ "$PREFLIGHT_ATTEMPT" = "$RUN_ATTEMPT" ]; then
+            echo "preflight ran in attempt $RUN_ATTEMPT"
+          else
+            echo "::error::the build preflight did not run in this run attempt (a stale result from an earlier attempt?). Use 'Re-run all jobs', never 'Re-run failed jobs', for an index rollout."
+            exit 1
+          fi
+
       - name: Resolve commit to deploy
         id: target
         env:

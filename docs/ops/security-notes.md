@@ -20,6 +20,8 @@ account), not a change. Update this file whenever a pool, provider or binding ch
   from another repo passes the provider but cannot impersonate this service account.
 - **What the reader can do:** it holds `roles/storage.objectViewer` on `gs://asa-demo-indices-stylemaitri-prod`
   only, and no write, delete or Cloud Run rights.
+- **The binding is repo-wide, not ref-pinned:** any branch of this repo (including a PR branch) can mint the
+  reader token. Low risk: the reader is read-only and limited to one bucket.
 - **Do NOT change the `github-pool` provider.** It may be shared with other repos of the same owner, and
   narrowing its condition could break their CI. Any tightening goes on the service-account binding instead.
 - **Rule for new bindings:** any new service account bound through `github-pool` must also be bound to a
