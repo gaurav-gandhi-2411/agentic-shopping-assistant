@@ -259,6 +259,56 @@ def test_a_second_inconclusive_stays_inconclusive_and_seeds_are_explicit(tmp_pat
         dl.run_gate(state, 5, 200, 5, http_get=_flaky_get(0), throttle=_throttle())
 
 
+def test_resample_makes_no_request_to_a_domain_that_answered_429(tmp_path: Path) -> None:
+    """A 429 stops the domain for the whole gate run, resample included (verifier MED-1)."""
+    state = _state(tmp_path / "s.npz")
+    limited = {dl.STORE_REGISTRY[s].domain for s in STORES[:5]}
+    calls: list[str] = []
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        calls.append(url)
+        host = url.split("/")[2]
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(404, {}, "")
+        return rf.HttpResponse(429 if host in limited else 200, {}, "")
+
+    out = dl.run_gate(state, 42, 200, http_get=get, throttle=_throttle())
+    assert out["seeds"] == [42, 43] and out["resampled"]
+    assert [a["verdict"] for a in out["attempts"]] == [dl.INCONCLUSIVE, dl.INCONCLUSIVE]
+    for dom in limited:  # robots.txt once + the one 429 page, nothing in attempt 2
+        assert len([u for u in calls if u.split("/")[2] == dom]) == 2, dom
+    second = out["attempts"][1]["unverifiable"]
+    assert {r["reason"] for r in second if r["url"].split("/")[2] in limited} == {
+        "skipped_after_429"
+    }
+
+
+def test_a_robots_429_stops_the_bare_host_and_its_www_alias() -> None:
+    """verifier LOW-1: both site_key variants stop together."""
+    sample = [
+        {"store": "a", "article_id": "1", "url": "https://a.example/products/x"},
+        {"store": "a", "article_id": "2", "url": "https://www.a.example/products/y"},
+    ]
+    calls: list[str] = []
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        calls.append(url)
+        return rf.HttpResponse(429, {}, "")
+
+    out = dl.check(sample, get, _throttle())
+    assert out["per_store"]["a"] == {"skipped_after_429": 2}
+    assert calls == ["https://a.example/robots.txt"]  # nothing sent to www.a.example
+
+
+def test_slow_store_list_is_shared_with_delta_fetch_without_importing_it() -> None:
+    import delta_fetch
+
+    assert delta_fetch.SLOW_STORES is rf.SLOW_STORES
+    assert delta_fetch.SLOW_STORE_GAP_S == rf.SLOW_STORE_GAP_S == 3.0
+    assert "import delta_fetch" not in Path(dl.__file__).read_text(encoding="utf-8")
+    assert len(dl.slow_store_gaps()) == 13
+
+
 def _run_cli(tmp_path: Path, get: Any, *extra: str) -> tuple[int, dict[str, Any]]:
     state = _state(tmp_path / "s.npz")
     out_json, out_md = tmp_path / "r.json", tmp_path / "r.md"

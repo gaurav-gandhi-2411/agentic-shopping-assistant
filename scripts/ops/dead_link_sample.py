@@ -142,11 +142,9 @@ def _state_frame(state: Path, prev_state: Path | None, carried_only: bool) -> An
 
 
 def slow_store_gaps() -> dict[str, float]:
-    """Domain -> gap for the stores the fetch paces slower (``delta_fetch.SLOW_STORES``, 3.0 s)."""
-    import delta_fetch as df  # noqa: PLC0415 - heavy import, only the CLI needs it
-
-    doms = [STORE_REGISTRY[s].domain for s in df.SLOW_STORES if s in STORE_REGISTRY]
-    return {d: df.SLOW_STORE_GAP_S for d in doms if d}
+    """Domain -> gap for the stores the fetch paces slower (``rf.SLOW_STORES``, 3.0 s)."""
+    doms = [STORE_REGISTRY[s].domain for s in rf.SLOW_STORES if s in STORE_REGISTRY]
+    return {d: rf.SLOW_STORE_GAP_S for d in doms if d}
 
 
 def check(
@@ -155,22 +153,35 @@ def check(
     throttle: rf.DomainThrottle | None = None,
     min_gaps: dict[str, float] | None = None,
     limit: int = MAX_URLS,
+    carry: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """GET every sampled URL politely; return per-store status counts and the dead ones.
 
     ``min_gaps`` maps a domain to a per-request gap in seconds (the slow-store pacing); it can only
     raise the throttle's 1 s floor. A robots.txt Crawl-delay for the project's token raises it too,
     and one above ``rf.MAX_CRAWL_DELAY_S`` counts as a disallow, as in ``StoreFetcher``.
+
+    ``carry`` is the politeness memory (robots rules, stopped, unreadable and refused domains). Pass
+    the same dict to a second call (the gate's resample) and a domain that answered 429 stays
+    stopped, with no robots.txt re-read and no new request.
     """
     th = throttle or rf.DomainThrottle()
     for dom, gap in (min_gaps or {}).items():
         th.set_min_interval(dom, gap)
     headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
-    robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
-    stopped: set[str] = set()
-    unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
-    refused: set[str] = set()  # robots.txt Crawl-delay above the cap: "do not crawl"
+    mem: dict[str, Any] = carry if carry is not None else {}
+    robots: dict[str, urllib.robotparser.RobotFileParser | None] = mem.setdefault("robots", {})
+    stopped: set[str] = mem.setdefault("stopped", set())
+    # robots.txt answered 401/403/5xx or the network failed
+    unreadable: set[str] = mem.setdefault("unreadable", set())
+    # robots.txt Crawl-delay above the cap: "do not crawl"
+    refused: set[str] = mem.setdefault("refused", set())
     rows: list[dict[str, Any]] = []
+
+    def stop_site(*hosts: str) -> None:
+        """Stop the whole site: the bare host and its www alias share one budget and one 429."""
+        for h in hosts:
+            stopped.update((h, rf.site_key(h), f"www.{rf.site_key(h)}"))
 
     def get(url: str, domain: str) -> rf.HttpResponse | None:
         th.wait(domain)
@@ -196,7 +207,7 @@ def check(
         if r is not None and r.status in rf.REDIRECT_STATUSES:
             r = None  # still redirecting after MAX_REDIRECTS hops: fail closed
         if r is not None and r.status == 429:
-            stopped.add(domain)
+            stop_site(domain)
             robots[domain] = None
         elif r is not None and r.status == 200:
             p = urllib.robotparser.RobotFileParser()
@@ -227,7 +238,7 @@ def check(
             if resp is None:
                 return "network_error"
             if resp.status == 429:
-                stopped.update((domain, host))  # stop this site politely, never re-probe
+                stop_site(domain, host)  # stop this site politely, never re-probe
                 return "429"
             if resp.status not in rf.REDIRECT_STATUSES:
                 return str(resp.status)
@@ -432,9 +443,10 @@ def run_gate(
         raise ValueError("the resample seed must differ from the first seed")
     th = throttle or rf.DomainThrottle()
     attempts: list[dict[str, Any]] = []
+    carry: dict[str, Any] = {}  # a domain stopped on a 429 in attempt 1 stays stopped in attempt 2
     for s in (seed, second):
         sample = make_gate_sample(state, n, s, prev_state)
-        report = check(sample, http_get, th, min_gaps, limit=len(sample))
+        report = check(sample, http_get, th, min_gaps, limit=len(sample), carry=carry)
         attempts.append(evaluate(report, s))
         if attempts[-1]["verdict"] != INCONCLUSIVE:
             break
