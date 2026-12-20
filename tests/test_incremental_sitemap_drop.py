@@ -293,14 +293,15 @@ def test_stale_known_ids_do_not_drop_base_rows_the_sitemap_still_lists() -> None
     feed = _ok(_handles(*range(1, 51)), known_ids={"1", "2"})  # known ids cover 2 of 50 rows
     r = store_rep(_build(feed, base), "s")
     assert (r["sitemap_dropped"], r["kept"], r["carry_reason"]) == (0, 50, "")
-    # without a usable sitemap the id check is the only one left and still applies
+    # without a usable sitemap, known ids still never drop (partial crawls prove no absence)
     r2 = store_rep(_build(_ok(None, known_ids={str(n) for n in range(1, 46)}), base), "s")
-    assert r2["kept"] == 45 and r2["sitemap_note"] == "no_sitemap"
-    # a complete page-mode pass read the whole feed: known ids are authoritative again
+    assert r2["kept"] == 50 and r2["sitemap_note"] == "no_sitemap"
+    assert r2["known_ids_would_drop"] == 5
+    # a complete page-mode pass does not make known ids authoritative either (2026-12-20)
     feed3 = _ok(
         _handles(*range(1, 51)), known_ids={str(n) for n in range(1, 41)}, known_authoritative=True
     )
-    assert store_rep(_build(feed3, base), "s")["kept"] == 40
+    assert store_rep(_build(feed3, base), "s")["kept"] == 50
 
 
 def test_run_f_shape_fetched_items_without_availability_are_carried_not_dropped() -> None:

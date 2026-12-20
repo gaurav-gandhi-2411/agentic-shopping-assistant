@@ -400,21 +400,24 @@ def test_incremental_feed_retains_unfetched_rows_and_persists_the_cursor() -> No
     assert res.state.store_meta["libas"] == meta and res.state.store_status["libas"] == inc.PARTIAL
 
 
-def test_known_ids_drop_gone_rows_and_a_sold_out_fetched_item_is_dropped() -> None:
+def test_known_ids_never_drop_but_a_sold_out_fetched_item_is_dropped() -> None:
     prev = _prev(30)
-    known = {str(i) for i in range(1, 30)}  # id 30 is gone
+    known = {str(i) for i in range(1, 30)}  # id 30 is not in the handle map: reported, carried
     feed = inc.FeedStore("libas", inc.OK, [_prod(5, avail=False)], incremental=True,
-                         known_ids=known, meta={"crawl": "complete", "next_page": 1, "handles": {}})
+                         known_ids=known, known_authoritative=True,
+                         meta={"crawl": "complete", "next_page": 1, "handles": {}})
     rep = inc.build_incremental([feed], prev, _prepare, _Emb()).report["stores"][0]
-    assert rep["retained"] == 28 and rep["dropped"] == 2  # id 30 gone, id 5 sold out
+    # only id 5 (fetched, sold out: observation-based) drops; id 30 is carried
+    assert rep["retained"] == 29 and rep["dropped"] == 1 and rep["known_ids_would_drop"] == 1
 
 
 def test_carried_over_store_does_not_advance_its_meta() -> None:
     prev = _prev(30)
     prev.store_meta["libas"] = {"crawl": "partial", "next_page": 2, "handles": {}}
-    feed = inc.FeedStore("libas", inc.OK, [], incremental=True, known_ids=set(),
+    sold_out = [_prod(i, avail=False) for i in range(1, 21)]  # fetched and sold out: 20 of 30 gone
+    feed = inc.FeedStore("libas", inc.OK, sold_out, incremental=True,
                          meta={"crawl": "complete", "next_page": 1, "handles": {}})
-    res = inc.build_incremental([feed], prev, _prepare, _Emb())  # kept 0 < half: shrink guard
+    res = inc.build_incremental([feed], prev, _prepare, _Emb())  # kept 10 < half: shrink guard
     assert res.report["carried_over_stores"] == {"libas": "shrink_guard"}
     assert res.state.store_meta["libas"]["next_page"] == 2
 
