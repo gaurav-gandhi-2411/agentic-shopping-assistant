@@ -315,6 +315,7 @@ UNVERIFIABLE = frozenset(
 DEAD = frozenset({"404", "410"})
 PASS, FAIL, INCONCLUSIVE = "PASS", "FAIL", "INCONCLUSIVE"
 EXIT_CODES = {PASS: 0, FAIL: 1, INCONCLUSIVE: 2}
+NON_STANDARD_LABEL = f"NON-STANDARD n \u2014 not the launch gate (pre-registered n is {GATE_N})"
 EXIT_ERROR = 3  # the gate itself broke (bad state, bug): neither a pass nor a verdict
 
 
@@ -464,11 +465,16 @@ def _pct(x: float | None) -> str:
     return "n/a" if x is None else f"{x * 100:.2f}%"
 
 
-def gate_markdown(result: dict[str, Any], build_id: str = "") -> str:
+def gate_markdown(result: dict[str, Any], build_id: str = "", rollout_check: str = "") -> str:
     """Summary for the step summary: verdict, rates, per-store table, dead and unverifiable lists."""
-    out = [f"## Launch gate: dead links (n={result['n_requested']}): **{result['verdict']}**", ""]
+    out = []
+    if result.get("non_standard_n"):
+        out += [f"# {NON_STANDARD_LABEL}", ""]
+    out += [f"## Launch gate: dead links (n={result['n_requested']}): **{result['verdict']}**", ""]
     if build_id:
         out += [f"Rolled-out build: `{build_id}`", ""]
+    if rollout_check:
+        out += [f"Rollout check: {rollout_check}", ""]
     out += [f"Seeds: {result['seeds']} (resampled: {result['resampled']})", ""]
     for a in result["attempts"]:
         k = len(a["dead"])
@@ -529,12 +535,26 @@ def main(
     g.add_argument("--resample-seed", type=int, default=None, help="default: seed + 1")
     g.add_argument("--n", type=int, default=GATE_N)
     g.add_argument("--build-id", default="", help="label recorded in the result")
+    g.add_argument("--rollout-check", default="", help="how the build was shown rolled out (recorded)")
+    g.add_argument(
+        "--non-standard-n",
+        action="store_true",
+        help=f"allow n != {GATE_N}; the result is labelled NON-STANDARD, not the launch gate",
+    )
     g.add_argument("--out-json", required=True, type=Path)
     g.add_argument("--out-md", required=True, type=Path)
     args = ap.parse_args(argv)
     if args.cmd == "gate":
         if args.n < 1:
-            ap.error("--n must be >= 1")
+            print("gate error: --n must be >= 1", file=sys.stderr)
+            return EXIT_ERROR
+        if args.n != GATE_N and not args.non_standard_n:
+            print(
+                f"gate error: n={args.n} is not the pre-registered {GATE_N}; "
+                "pass --non-standard-n to run it (labelled NON-STANDARD)",
+                file=sys.stderr,
+            )
+            return EXIT_ERROR
         try:
             result = run_gate(
                 args.state,
@@ -549,8 +569,12 @@ def main(
             print(f"gate error: {type(exc).__name__}: {exc}", file=sys.stderr)
             return EXIT_ERROR
         result["build_id"] = args.build_id
+        result["rollout_check"] = args.rollout_check
+        result["non_standard_n"] = args.n != GATE_N
+        if result["non_standard_n"]:
+            result["label"] = NON_STANDARD_LABEL
         args.out_json.write_text(json.dumps(result, indent=1), encoding="utf-8")
-        md = gate_markdown(result, args.build_id)
+        md = gate_markdown(result, args.build_id, args.rollout_check)
         args.out_md.write_text(md, encoding="utf-8")
         print(md)
         return EXIT_CODES[result["verdict"]]

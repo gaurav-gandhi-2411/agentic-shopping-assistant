@@ -27,9 +27,14 @@ on:
         required: false
         default: ""
       n:
-        description: "Sample size (the pre-registered gate is 200)"
+        description: "Sample size. The pre-registered gate is 200; any other value needs allow_non_standard_n"
         required: false
         default: "200"
+      allow_non_standard_n:
+        description: "Allow n != 200. The result is then labelled NON-STANDARD n, not the launch gate"
+        required: false
+        type: boolean
+        default: false
 
 # A gate run is slow and polite by design: never cancel one in progress.
 concurrency:
@@ -51,7 +56,7 @@ jobs:
       SEED: ${{ inputs.seed }}
       RESAMPLE_SEED: ${{ inputs.resample_seed }}
       N: ${{ inputs.n }}
-      GH_TOKEN: ${{ github.token }}
+      ALLOW_NON_STANDARD_N: ${{ inputs.allow_non_standard_n }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -65,44 +70,64 @@ jobs:
 
       - name: Validate inputs
         run: |
-          case "$RUN_ID" in ''|*[!0-9]*) echo "run_id must be digits"; exit 1;; esac
-          case "$SEED" in ''|*[!0-9]*) echo "seed must be digits"; exit 1;; esac
-          case "$RESAMPLE_SEED" in *[!0-9]*) echo "resample_seed must be digits or empty"; exit 1;; esac
-          case "$N" in ''|*[!0-9]*) echo "n must be digits"; exit 1;; esac
-          [ "$N" -ge 1 ] || { echo "n must be >= 1"; exit 1; }
-          [ "$RESAMPLE_SEED" != "$SEED" ] || { echo "resample_seed must differ from seed"; exit 1; }
+          # Every refusal exits 3 (not a verdict), never 1 (FAIL) or 2 (INCONCLUSIVE).
+          case "$RUN_ID" in ''|*[!0-9]*) echo "run_id must be digits"; exit 3;; esac
+          case "$SEED" in ''|*[!0-9]*) echo "seed must be digits"; exit 3;; esac
+          case "$RESAMPLE_SEED" in *[!0-9]*) echo "resample_seed must be digits or empty"; exit 3;; esac
+          case "$N" in ''|*[!0-9]*) echo "n must be digits"; exit 3;; esac
+          [ "$N" -ge 1 ] || { echo "n must be >= 1"; exit 3; }
+          [ "$RESAMPLE_SEED" != "$SEED" ] || { echo "resample_seed must differ from seed"; exit 3; }
+          if [ "$N" != "200" ] && [ "$ALLOW_NON_STANDARD_N" != "true" ]; then
+            echo "::error::n=$N is not the pre-registered 200; set allow_non_standard_n to run it (labelled NON-STANDARD)"
+            exit 3
+          fi
 
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # The run must be a Catalogue refresh run on master whose publish job reported published=true;
-      # otherwise its index-state.npz is not what serving uses and the gate would measure the wrong build.
+      # The run must be a Catalogue refresh run on master that published a build AND rolled it out:
+      # published=true says the build exists, the rollout job's success says serving moved to it.
+      # Otherwise its index-state.npz is not what serving uses and the gate measures the wrong build.
+      # Every refusal exits 3 (fail closed, not a verdict). Only this step holds GH_TOKEN.
       - name: Download the rolled-out build's state
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           info=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json headBranch,workflowName --jq '.headBranch + "|" + .workflowName') \
-            || { echo "::error::cannot read run $RUN_ID"; exit 1; }
+            || { echo "::error::cannot read run $RUN_ID"; exit 3; }
           [ "$info" = "master|Catalogue refresh" ] \
-            || { echo "::error::run $RUN_ID is '$info', not a Catalogue refresh run on master"; exit 1; }
+            || { echo "::error::run $RUN_ID is '$info', not a Catalogue refresh run on master"; exit 3; }
+          # A reusable-workflow call lists its jobs as "rollout / <job>": accept "rollout" itself or
+          # "rollout / deploy" (the job that shifts traffic); at least one must exist, all must be success.
+          rollout=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json jobs \
+            --jq '[.jobs[] | select(.name == "rollout" or .name == "rollout / deploy") | .conclusion] | if length == 0 then "missing" elif all(. == "success") then "success" else join(",") end') \
+            || { echo "::error::cannot read the jobs of run $RUN_ID"; exit 3; }
+          [ "$rollout" = "success" ] \
+            || { echo "::error::run $RUN_ID rollout job is '$rollout', not success: this build is not the one serving"; exit 3; }
+          echo "ROLLOUT_CHECK=rollout job of run $RUN_ID concluded success" >> "$GITHUB_ENV"
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-summary --dir summary_dl \
-            || { echo "::error::run $RUN_ID has no catalogue-refresh-summary artifact"; exit 1; }
+            || { echo "::error::run $RUN_ID has no catalogue-refresh-summary artifact"; exit 3; }
           [ "$(jq -r '.published // false' summary_dl/refresh-summary.json)" = "true" ] \
-            || { echo "::error::run $RUN_ID did not publish a build (published != true)"; exit 1; }
+            || { echo "::error::run $RUN_ID did not publish a build (published != true)"; exit 3; }
           BUILD_ID=$(jq -r '.build_id // ""' summary_dl/refresh-summary.json)
-          [ -n "$BUILD_ID" ] || { echo "::error::run $RUN_ID reports no build_id"; exit 1; }
+          case "$BUILD_ID" in ''|*[!A-Za-z0-9._-]*) echo "::error::run $RUN_ID reports a missing or unsafe build_id"; exit 3;; esac
           echo "BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-state --dir state_dl \
-            || { echo "::error::run $RUN_ID has no catalogue-refresh-state artifact (14-day retention)"; exit 1; }
+            || { echo "::error::run $RUN_ID has no catalogue-refresh-state artifact (14-day retention)"; exit 3; }
           found=$(find state_dl -name index-state.npz | head -n 1)
-          [ -n "$found" ] || { echo "::error::run $RUN_ID's state artifact has no index-state.npz"; exit 1; }
+          [ -n "$found" ] || { echo "::error::run $RUN_ID's state artifact has no index-state.npz"; exit 3; }
           mkdir -p rolled_out && cp "$found" rolled_out/index-state.npz
 
       - name: Dead-link gate (n, stratified, polite)
         run: |
           RESAMPLE_ARG=""
           if [ -n "$RESAMPLE_SEED" ]; then RESAMPLE_ARG="--resample-seed $RESAMPLE_SEED"; fi
+          NS_ARG=""
+          if [ "$ALLOW_NON_STANDARD_N" = "true" ]; then NS_ARG="--non-standard-n"; fi
           rc=0
           python -X utf8 -I scripts/ops/dead_link_sample.py gate --state rolled_out/index-state.npz \
-            --seed "$SEED" $RESAMPLE_ARG --n "$N" --build-id "$BUILD_ID" \
+            --seed "$SEED" $RESAMPLE_ARG --n "$N" $NS_ARG --build-id "$BUILD_ID" \
+            --rollout-check "$ROLLOUT_CHECK" \
             --out-json dead_link_gate.json --out-md dead_link_gate.md > /dev/null || rc=$?
           [ -f dead_link_gate.md ] && cat dead_link_gate.md >> "$GITHUB_STEP_SUMMARY"
           echo "gate exit code $rc (0 PASS, 1 FAIL, 2 INCONCLUSIVE, 3 gate error)"

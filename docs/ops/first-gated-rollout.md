@@ -61,7 +61,9 @@ section 4. They do not repeat the launch gate in section 3.
   `python scripts/ops/dead_link_sample.py gate`.
   - **Inputs:** `run_id` (the `Catalogue refresh` run on master that published the rolled-out build;
     its `index-state.npz` is downloaded from that run's artifact, which is kept 14 days), `seed`
-    (default 42), `resample_seed` (empty = seed + 1) and `n` (default 200).
+    (default 42), `resample_seed` (empty = seed + 1) and `n` (default 200; another value needs
+    `allow_non_standard_n` and the result is labelled NON-STANDARD, not the launch gate). The run's
+    rollout job must also have concluded success; otherwise the workflow exits 3.
   - **Exit code:** 0 = PASS, 1 = FAIL, 2 = INCONCLUSIVE after the resample. 3 = the gate itself
     errored; it is not a verdict.
   - **Output:** `dead_link_gate.json` and `dead_link_gate.md` (per-store table, dead list,

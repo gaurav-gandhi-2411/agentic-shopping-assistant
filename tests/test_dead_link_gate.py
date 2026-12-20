@@ -366,7 +366,9 @@ def test_workflow_is_dispatch_only_least_privilege_and_never_cancels() -> None:
     wf = yaml.safe_load((ROOT / ".github/workflows/dead-link-gate.yml").read_text(encoding="utf-8"))
     triggers = wf.get("on", wf.get(True))  # YAML 1.1 reads a bare `on` as True
     assert list(triggers) == ["workflow_dispatch"]
-    assert set(triggers["workflow_dispatch"]["inputs"]) == {"run_id", "seed", "resample_seed", "n"}
+    assert set(triggers["workflow_dispatch"]["inputs"]) == {
+        "run_id", "seed", "resample_seed", "n", "allow_non_standard_n"
+    }
     assert triggers["workflow_dispatch"]["inputs"]["n"]["default"] == "200"
     assert wf["permissions"] == {}
     assert wf["concurrency"]["cancel-in-progress"] is False
@@ -375,3 +377,50 @@ def test_workflow_is_dispatch_only_least_privilege_and_never_cancels() -> None:
     steps = json.dumps(job["steps"])  # code only: the header comments mention gcloud on purpose
     assert "gcloud" not in steps and "google-github-actions" not in steps
     assert "id-token" not in json.dumps(wf)
+
+
+def _gate_workflow() -> dict[str, Any]:
+    path = ROOT / ".github/workflows/dead-link-gate.yml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))  # type: ignore[no-any-return]
+
+
+def test_no_step_script_interpolates_inputs_or_event_data() -> None:
+    """Inputs reach the shell only through env, never spliced into a run: script (injection)."""
+    for step in _gate_workflow()["jobs"]["gate"]["steps"]:
+        run = step.get("run", "")
+        assert "inputs." not in run and "github.event." not in run, step.get("name")
+        assert "${{" not in run, step.get("name")
+
+
+def test_gh_token_is_scoped_to_the_download_step_and_the_rollout_is_checked() -> None:
+    job = _gate_workflow()["jobs"]["gate"]
+    assert "GH_TOKEN" not in job["env"]
+    holders = [s["name"] for s in job["steps"] if "GH_TOKEN" in s.get("env", {})]
+    assert holders == ["Download the rolled-out build's state"]
+    run = next(s for s in job["steps"] if s.get("name") == holders[0])["run"]
+    assert "--json jobs" in run and '"rollout"' in run and "exit 3" in run
+    assert "[!A-Za-z0-9._-]" in run  # BUILD_ID is validated before it reaches GITHUB_ENV
+    assert run.index("[!A-Za-z0-9._-]") < run.index('BUILD_ID=$BUILD_ID" >> "$GITHUB_ENV"')
+    assert "exit 1" not in run  # every refusal there is exit 3, never a verdict code
+
+
+def test_non_standard_n_is_refused_without_the_flag_and_labelled_with_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    state = _state(tmp_path / "s.npz")
+    base = ["gate", "--state", str(state), "--n", "100", "--out-json", str(tmp_path / "r.json"),
+            "--out-md", str(tmp_path / "r.md")]
+    assert dl.main(base, get=_flaky_get(0), throttle=_throttle()) == dl.EXIT_ERROR
+    assert "not the pre-registered 200" in capsys.readouterr().err
+    assert not (tmp_path / "r.json").exists()  # nothing was fetched or written
+    rc = dl.main([*base, "--non-standard-n", "--rollout-check", "rollout ok"],
+                 get=_flaky_get(0), throttle=_throttle())
+    res = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
+    md = (tmp_path / "r.md").read_text(encoding="utf-8")
+    assert rc == 0 and res["non_standard_n"] is True and "NON-STANDARD n" in res["label"]
+    assert md.startswith("# NON-STANDARD n") and "not the launch gate" in md
+    assert res["rollout_check"] == "rollout ok" and "Rollout check: rollout ok" in md
+    # the standard n carries no label
+    (tmp_path / "std").mkdir()
+    _, std = _run_cli(tmp_path / "std", _flaky_get(0))
+    assert std["non_standard_n"] is False and "label" not in std
