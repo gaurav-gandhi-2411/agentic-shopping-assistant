@@ -1,0 +1,182 @@
+{
+ "n_screened": 700,
+ "n_judge_failures": {
+  "qwen2.5:14b": 0,
+  "gemma2:9b": 0,
+  "llama3.1:8b": 0
+ },
+ "agreement_all_screened": {
+  "validity": {
+   "n_items": 700,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.9871,
+    "qwen2.5:14b|llama3.1:8b": 0.9814,
+    "gemma2:9b|llama3.1:8b": 0.9857
+   },
+   "all_three_agree": 0.9771,
+   "fleiss_kappa": 0.2966,
+   "no_consensus": 0
+  },
+  "class": {
+   "n_items": 700,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.7443,
+    "qwen2.5:14b|llama3.1:8b": 0.6157,
+    "gemma2:9b|llama3.1:8b": 0.7114
+   },
+   "all_three_agree": 0.5543,
+   "fleiss_kappa": 0.3308,
+   "no_consensus": 26
+  },
+  "gender": {
+   "n_items": 700,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.8786,
+    "qwen2.5:14b|llama3.1:8b": 0.88,
+    "gemma2:9b|llama3.1:8b": 0.8757
+   },
+   "all_three_agree": 0.8214,
+   "fleiss_kappa": 0.7974,
+   "no_consensus": 6
+  },
+  "has_budget": {
+   "n_items": 700,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.9957,
+    "qwen2.5:14b|llama3.1:8b": 0.9943,
+    "gemma2:9b|llama3.1:8b": 0.9957
+   },
+   "all_three_agree": 0.9929,
+   "fleiss_kappa": 0.9904,
+   "no_consensus": 0
+  },
+  "budget_inr": {
+   "n_items": 700,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.9971,
+    "qwen2.5:14b|llama3.1:8b": 0.9957,
+    "gemma2:9b|llama3.1:8b": 0.9986
+   },
+   "all_three_agree": 0.9957,
+   "fleiss_kappa": 0.9962,
+   "no_consensus": 1
+  },
+  "hinglish": {
+   "n_items": 700,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.8371,
+    "qwen2.5:14b|llama3.1:8b": 0.9157,
+    "gemma2:9b|llama3.1:8b": 0.8586
+   },
+   "all_three_agree": 0.8057,
+   "fleiss_kappa": 0.6757,
+   "no_consensus": 0
+  }
+ },
+ "agreement_original_300": {
+  "validity": {
+   "n_items": 300,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.9767,
+    "qwen2.5:14b|llama3.1:8b": 0.9767,
+    "gemma2:9b|llama3.1:8b": 0.98
+   },
+   "all_three_agree": 0.9667,
+   "fleiss_kappa": 0.2195,
+   "no_consensus": 0
+  },
+  "class": {
+   "n_items": 300,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.7733,
+    "qwen2.5:14b|llama3.1:8b": 0.61,
+    "gemma2:9b|llama3.1:8b": 0.71
+   },
+   "all_three_agree": 0.56,
+   "fleiss_kappa": 0.3586,
+   "no_consensus": 8
+  },
+  "gender": {
+   "n_items": 300,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.8667,
+    "qwen2.5:14b|llama3.1:8b": 0.8467,
+    "gemma2:9b|llama3.1:8b": 0.8533
+   },
+   "all_three_agree": 0.79,
+   "fleiss_kappa": 0.7965,
+   "no_consensus": 4
+  },
+  "has_budget": {
+   "n_items": 300,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.9967,
+    "qwen2.5:14b|llama3.1:8b": 0.9967,
+    "gemma2:9b|llama3.1:8b": 1.0
+   },
+   "all_three_agree": 0.9967,
+   "fleiss_kappa": 0.9955,
+   "no_consensus": 0
+  },
+  "budget_inr": {
+   "n_items": 300,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.9967,
+    "qwen2.5:14b|llama3.1:8b": 0.9967,
+    "gemma2:9b|llama3.1:8b": 1.0
+   },
+   "all_three_agree": 0.9967,
+   "fleiss_kappa": 0.9971,
+   "no_consensus": 0
+  },
+  "hinglish": {
+   "n_items": 300,
+   "pairwise_agreement": {
+    "qwen2.5:14b|gemma2:9b": 0.81,
+    "qwen2.5:14b|llama3.1:8b": 0.9167,
+    "gemma2:9b|llama3.1:8b": 0.8333
+   },
+   "all_three_agree": 0.78,
+   "fleiss_kappa": 0.6617,
+   "no_consensus": 0
+  }
+ },
+ "original300_consensus": {
+  "gender_counts": {
+   "unspecified": 71,
+   "women": 114,
+   "men": 86,
+   "kids": 16,
+   "mixed": 9,
+   "no_consensus": 4
+  },
+  "n_specified": 225,
+  "women": 0.5067,
+  "men": 0.3822,
+  "kids_mixed": 0.1111,
+  "validity": {
+   "valid_in_scope": 297,
+   "valid_oos": 3
+  },
+  "hinglish": {
+   "True": 106,
+   "False": 194
+  },
+  "has_budget": {
+   "True": 166,
+   "False": 134
+  }
+ },
+ "pool_consensus_gender": {
+  "unspecified": 123,
+  "women": 401,
+  "men": 135,
+  "kids": 21,
+  "mixed": 14,
+  "no_consensus": 6
+ },
+ "pool_consensus_validity": {
+  "valid_in_scope": 693,
+  "valid_oos": 7
+ }
+}

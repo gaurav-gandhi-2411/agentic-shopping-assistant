@@ -1,0 +1,176 @@
+{
+ "generators": [
+  "llama3.1:8b",
+  "qwen3:30b-a3b"
+ ],
+ "options": {
+  "temperature": 0.9,
+  "seed_main": 42,
+  "seed_topup": 43,
+  "num_predict": 2000,
+  "seed_topup2": 44
+ },
+ "qwen_notes": "think:false sent but this build leaked reasoning into content (hit num_predict, 3 failed attempts); final qwen calls use ollama structured output (format=JSON schema, top-level array) + think:false. llama calls: free-text JSON array, parsed robustly.",
+ "retry": "malformed batch retried at most twice (seed+attempt on retry)",
+ "batch_size": 10,
+ "raw_per_generator_target": 250,
+ "stratum_targets": {
+  "single_function": 45,
+  "multi_function": 40,
+  "region_community": 40,
+  "budget": 40,
+  "body_fit": 30,
+  "colour_theme": 30,
+  "family_role": 35,
+  "guest_type": 40
+ },
+ "raw_per_stratum_per_generator": {
+  "single_function": 38,
+  "multi_function": 33,
+  "region_community": 33,
+  "budget": 33,
+  "body_fit": 25,
+  "colour_theme": 25,
+  "family_role": 29,
+  "guest_type": 33
+ },
+ "embedding": {
+  "model": "bge-m3:latest",
+  "endpoint": "/api/embed",
+  "cosine_threshold": 0.9
+ },
+ "system_prompt": "You write realistic search/chat messages that real shoppers type into the chat box of an Indian wedding and occasion fashion assistant. Output ONLY a JSON array, no commentary.",
+ "stratum_descriptions": {
+  "single_function": "ONE occasion outfit for a single function (e.g. what to wear to one mehendi, one haldi, one sangeet, a reception, a cocktail night, an engagement, a puja, a Diwali party).",
+  "multi_function": "a WHOLE wedding wardrobe: outfits for several functions of the same wedding (e.g. mehendi + sangeet + wedding + reception) in one request.",
+  "region_community": "outfits for a specific regional/community wedding tradition and function (e.g. a Marwari sangeet, Bengali reception, Tamil Brahmin wedding, Punjabi mehendi, Gujarati garba night, Malayali wedding, Sindhi, Kashmiri Pandit, Bihari, Telugu, Maharashtrian, Muslim nikah). Name the community or region in each query.",
+  "budget": "outfits where the shopper states an explicit INR budget (e.g. 'under 3k', 'Rs 8000 total', '₹5,000', 'budget 2 lakh for the whole wedding'). Every query must contain an explicit rupee amount.",
+  "body_fit": "outfits where the shopper mentions body type, size or fit concerns (e.g. petite, plus size, pear shaped, apple shape, tall and thin, broad shoulders, post-pregnancy, size XL, wants a comfortable relaxed fit).",
+  "colour_theme": "outfits where the shopper mentions a colour theme, a specific colour, or a dress code (e.g. pastel theme, 'no red please', all white, jewel tones, 'traditional only', 'indo-western').",
+  "family_role": "outfits for a specific family role at the wedding (e.g. bride's sister, groom's father, mama ji, bride's mother, groom's best friend, bhabhi, cousin brother, flower girl, jija ji, dulhan herself, dulha).",
+  "guest_type": "outfits from a first-time attendee at an Indian wedding, or an overseas/NRI/foreign guest who does not know what to wear or the dress etiquette (e.g. 'I am from US, first Indian wedding', 'what do I wear as a foreigner')."
+ },
+ "functions_rotation": [
+  "mehendi",
+  "haldi",
+  "sangeet",
+  "wedding ceremony",
+  "reception",
+  "cocktail",
+  "engagement",
+  "puja / pooja",
+  "Diwali party"
+ ],
+ "length_rotation": [
+  "mostly very short (3-7 words)",
+  "mostly medium (8-15 words)",
+  "a mix, including a few long rambling ones of 2 sentences"
+ ],
+ "example_user_prompts_call0": {
+  "single_function": "Write 10 DIFFERENT realistic shopper messages of this type: ONE occasion outfit for a single function (e.g. what to wear to one mehendi, one haldi, one sangeet, a reception, a cocktail night, an engagement, a puja, a Diwali party).\n\nRules:\n- Sound like real people typing quickly: casual, lowercase sometimes, occasional typos, no polished marketing language. Length: mostly very short (3-7 words).\n- About 4 of the 10 should be Hinglish (Hindi written in Roman script mixed with English, e.g. 'mehendi ke liye kuch light chahiye, budget 2k').\n- Gender mix across the 10: about 4-5 are for a woman, 4 for a man, 1-2 for kids or a mixed group; some may leave gender unstated.\n- Vary the function; lean on 'mehendi' for a few but include other functions too (mehendi, haldi, sangeet, wedding, reception, cocktail, engagement, puja, Diwali).\n- About 4 of the 10 queries should mention an explicit INR budget in varied styles (3k, Rs 5000, ₹8,000, under 2k).\n- No personal data, no real people's names, no brand names. Do not copy the example phrases above verbatim.\n- Each item must be a JSON object with keys: \"query\" (string), \"hinglish\" (true/false), \"gender\" (one of women, men, kids, mixed, unspecified), \"has_budget\" (true/false).\nReturn exactly a JSON array of 10 such objects.",
+  "multi_function": "Write 10 DIFFERENT realistic shopper messages of this type: a WHOLE wedding wardrobe: outfits for several functions of the same wedding (e.g. mehendi + sangeet + wedding + reception) in one request.\n\nRules:\n- Sound like real people typing quickly: casual, lowercase sometimes, occasional typos, no polished marketing language. Length: mostly very short (3-7 words).\n- About 4 of the 10 should be Hinglish (Hindi written in Roman script mixed with English, e.g. 'mehendi ke liye kuch light chahiye, budget 2k').\n- Gender mix across the 10: about 4-5 are for a woman, 4 for a man, 1-2 for kids or a mixed group; some may leave gender unstated.\n- Vary the function; lean on 'mehendi' for a few but include other functions too (mehendi, haldi, sangeet, wedding, reception, cocktail, engagement, puja, Diwali).\n- About 4 of the 10 queries should mention an explicit INR budget in varied styles (3k, Rs 5000, ₹8,000, under 2k).\n- No personal data, no real people's names, no brand names. Do not copy the example phrases above verbatim.\n- Each item must be a JSON object with keys: \"query\" (string), \"hinglish\" (true/false), \"gender\" (one of women, men, kids, mixed, unspecified), \"has_budget\" (true/false).\nReturn exactly a JSON array of 10 such objects.",
+  "region_community": "Write 10 DIFFERENT realistic shopper messages of this type: outfits for a specific regional/community wedding tradition and function (e.g. a Marwari sangeet, Bengali reception, Tamil Brahmin wedding, Punjabi mehendi, Gujarati garba night, Malayali wedding, Sindhi, Kashmiri Pandit, Bihari, Telugu, Maharashtrian, Muslim nikah). Name the community or region in each query.\n\nRules:\n- Sound like real people typing quickly: casual, lowercase sometimes, occasional typos, no polished marketing language. Length: mostly very short (3-7 words).\n- About 4 of the 10 should be Hinglish (Hindi written in Roman script mixed with English, e.g. 'mehendi ke liye kuch light chahiye, budget 2k').\n- Gender mix across the 10: about 4-5 are for a woman, 4 for a man, 1-2 for kids or a mixed group; some may leave gender unstated.\n- Vary the function; lean on 'mehendi' for a few but include other functions too (mehendi, haldi, sangeet, wedding, reception, cocktail, engagement, puja, Diwali).\n- About 4 of the 10 queries should mention an explicit INR budget in varied styles (3k, Rs 5000, ₹8,000, under 2k).\n- No personal data, no real people's names, no brand names. Do not copy the example phrases above verbatim.\n- Each item must be a JSON object with keys: \"query\" (string), \"hinglish\" (true/false), \"gender\" (one of women, men, kids, mixed, unspecified), \"has_budget\" (true/false).\nReturn exactly a JSON array of 10 such objects.",
+  "budget": "Write 10 DIFFERENT realistic shopper messages of this type: outfits where the shopper states an explicit INR budget (e.g. 'under 3k', 'Rs 8000 total', '₹5,000', 'budget 2 lakh for the whole wedding'). Every query must contain an explicit rupee amount.\n\nRules:\n- Sound like real people typing quickly: casual, lowercase sometimes, occasional typos, no polished marketing language. Length: mostly very short (3-7 words).\n- About 4 of the 10 should be Hinglish (Hindi written in Roman script mixed with English, e.g. 'mehendi ke liye kuch light chahiye, budget 2k').\n- Gender mix across the 10: about 4-5 are for a woman, 4 for a man, 1-2 for kids or a mixed group; some may leave gender unstated.\n- Vary the function; lean on 'mehendi' for a few but include other functions too (mehendi, haldi, sangeet, wedding, reception, cocktail, engagement, puja, Diwali).\n- Every query must include an explicit INR budget written in varied styles (3k, Rs 5000, ₹8,000, under 2 lakh, budget 4000).\n- No personal data, no real people's names, no brand names. Do not copy the example phrases above verbatim.\n- Each item must be a JSON object with keys: \"query\" (string), \"hinglish\" (true/false), \"gender\" (one of women, men, kids, mixed, unspecified), \"has_budget\" (true/false).\nReturn exactly a JSON array of 10 such objects.",
+  "body_fit": "Write 10 DIFFERENT realistic shopper messages of this type: outfits where the shopper mentions body type, size or fit concerns (e.g. petite, plus size, pear shaped, apple shape, tall and thin, broad shoulders, post-pregnancy, size XL, wants a comfortable relaxed fit).\n\nRules:\n- Sound like real people typing quickly: casual, lowercase sometimes, occasional typos, no polished marketing language. Length: mostly very short (3-7 words).\n- About 4 of the 10 should be Hinglish (Hindi written in Roman script mixed with English, e.g. 'mehendi ke liye kuch light chahiye, budget 2k').\n- Gender mix across the 10: about 4-5 are for a woman, 4 for a man, 1-2 for kids or a mixed group; some may leave gender unstated.\n- Vary the function; lean on 'mehendi' for a few but include other functions too (mehendi, haldi, sangeet, wedding, reception, cocktail, engagement, puja, Diwali).\n- About 4 of the 10 queries should mention an explicit INR budget in varied styles (3k, Rs 5000, ₹8,000, under 2k).\n- No personal data, no real people's names, no brand names. Do not copy the example phrases above verbatim.\n- Each item must be a JSON object with keys: \"query\" (string), \"hinglish\" (true/false), \"gender\" (one of women, men, kids, mixed, unspecified), \"has_budget\" (true/false).\nReturn exactly a JSON array of 10 such objects.",
+  "colour_theme": "Write 10 DIFFERENT realistic shopper messages of this type: outfits where the shopper mentions a colour theme, a specific colour, or a dress code (e.g. pastel theme, 'no red please', all white, jewel tones, 'traditional only', 'indo-western').\n\nRules:\n- Sound like real people typing quickly: casual, lowercase sometimes, occasional typos, no polished marketing language. Length: mostly very short (3-7 words).\n- About 4 of the 10 should be Hinglish (Hindi written in Roman script mixed with English, e.g. 'mehendi ke liye kuch light chahiye, budget 2k').\n- Gender mix across the 10: about 4-5 are for a woman, 4 for a man, 1-2 for kids or a mixed group; some may leave gender unstated.\n- Vary the function; lean on 'mehendi' for a few but include other functions too (mehendi, haldi, sangeet, wedding, reception, cocktail, engagement, puja, Diwali).\n- About 4 of the 10 queries should mention an explicit INR budget in varied styles (3k, Rs 5000, ₹8,000, under 2k).\n- No personal data, no real people's names, no brand names. Do not copy the example phrases above verbatim.\n- Each item must be a JSON object with keys: \"query\" (string), \"hinglish\" (true/false), \"gender\" (one of women, men, kids, mixed, unspecified), \"has_budget\" (true/false).\nReturn exactly a JSON array of 10 such objects.",
+  "family_role": "Write 10 DIFFERENT realistic shopper messages of this type: outfits for a specific family role at the wedding (e.g. bride's sister, groom's father, mama ji, bride's mother, groom's best friend, bhabhi, cousin brother, flower girl, jija ji, dulhan herself, dulha).\n\nRules:\n- Sound like real people typing quickly: casual, lowercase sometimes, occasional typos, no polished marketing language. Length: mostly very short (3-7 words).\n- About 4 of the 10 should be Hinglish (Hindi written in Roman script mixed with English, e.g. 'mehendi ke liye kuch light chahiye, budget 2k').\n- Gender mix across the 10: about 4-5 are for a woman, 4 for a man, 1-2 for kids or a mixed group; some may leave gender unstated.\n- Vary the function; lean on 'mehendi' for a few but include other functions too (mehendi, haldi, sangeet, wedding, reception, cocktail, engagement, puja, Diwali).\n- About 4 of the 10 queries should mention an explicit INR budget in varied styles (3k, Rs 5000, ₹8,000, under 2k).\n- No personal data, no real people's names, no brand names. Do not copy the example phrases above verbatim.\n- Each item must be a JSON object with keys: \"query\" (string), \"hinglish\" (true/false), \"gender\" (one of women, men, kids, mixed, unspecified), \"has_budget\" (true/false).\nReturn exactly a JSON array of 10 such objects.",
+  "guest_type": "Write 10 DIFFERENT realistic shopper messages of this type: outfits from a first-time attendee at an Indian wedding, or an overseas/NRI/foreign guest who does not know what to wear or the dress etiquette (e.g. 'I am from US, first Indian wedding', 'what do I wear as a foreigner').\n\nRules:\n- Sound like real people typing quickly: casual, lowercase sometimes, occasional typos, no polished marketing language. Length: mostly very short (3-7 words).\n- About 4 of the 10 should be Hinglish (Hindi written in Roman script mixed with English, e.g. 'mehendi ke liye kuch light chahiye, budget 2k').\n- Gender mix across the 10: about 4-5 are for a woman, 4 for a man, 1-2 for kids or a mixed group; some may leave gender unstated.\n- Vary the function; lean on 'mehendi' for a few but include other functions too (mehendi, haldi, sangeet, wedding, reception, cocktail, engagement, puja, Diwali).\n- About 4 of the 10 queries should mention an explicit INR budget in varied styles (3k, Rs 5000, ₹8,000, under 2k).\n- No personal data, no real people's names, no brand names. Do not copy the example phrases above verbatim.\n- Each item must be a JSON object with keys: \"query\" (string), \"hinglish\" (true/false), \"gender\" (one of women, men, kids, mixed, unspecified), \"has_budget\" (true/false).\nReturn exactly a JSON array of 10 such objects."
+ },
+ "qwen_json_schema": {
+  "type": "array",
+  "items": {
+   "type": "object",
+   "properties": {
+    "query": {
+     "type": "string"
+    },
+    "hinglish": {
+     "type": "boolean"
+    },
+    "gender": {
+     "type": "string",
+     "enum": [
+      "women",
+      "men",
+      "kids",
+      "mixed",
+      "unspecified"
+     ]
+    },
+    "has_budget": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "query",
+    "hinglish",
+    "gender",
+    "has_budget"
+   ]
+  }
+ },
+ "topup_focus_overrides_verbatim": {
+  "hinglish": "\n\nIMPORTANT OVERRIDE for this batch: ALL 10 queries must be written in Hinglish (Hindi in Roman script mixed with English), set hinglish=true; mix genders but at least 4 for men.",
+  "men": "\n\nIMPORTANT OVERRIDE for this batch: ALL 10 queries are for MEN or boys (groom, brother, father, uncle, friend, husband...); make the male wearer explicit in each query (e.g. 'for my husband', 'groom's brother', 'mens sherwani'); set gender=men."
+ },
+ "ollama_digests": {
+  "llama3.1:8b": "46e0c10c039e019119339687c3c1757cc81b9da49709a3b3924863ba87ca666e",
+  "bge-m3:latest": "7907646426070047a77226ac3e684fbbe8410524f7b4a74d02837e43f2146bab",
+  "qwen3:30b-a3b": "ad815644918f0eaab341c12b67837cc6dd4562342cdaf118f83d5d554cb37226",
+  "qwen2.5:14b": "7cdf5a0187d5c58cc5d369b255592f7841d1c4696d45a8c8a9489440385b22f6",
+  "gemma2:9b": "ff02c3702f322b9e075e9568332d96c0a7028002f1a5a056e0a6784320a4db0b"
+ },
+ "first_call_ts": "2026-12-19T20:13:10.748844+00:00",
+ "last_call_ts": "2026-12-19T21:05:32.450384+00:00",
+ "n_calls_main": 59,
+ "n_calls_topup": 32,
+ "topup2": {
+  "seed": 44,
+  "focus": "women",
+  "women_override_verbatim": "\n\nIMPORTANT OVERRIDE for this batch: ALL 10 queries are for WOMEN or girls (bride, sister, mother, bhabhi, friend, cousin, wife...); make the female wearer explicit in each query (e.g. 'for my sister', 'bride's mother', 'womens lehenga'); set gender=women.",
+  "calls_per_stratum_per_generator": {
+   "single_function": 2,
+   "multi_function": 2,
+   "region_community": 2,
+   "budget": 2,
+   "body_fit": 1,
+   "colour_theme": 1,
+   "family_role": 2,
+   "guest_type": 2
+  },
+  "raw_rows": 280,
+  "call_idx_base": 200,
+  "calls_log": "gen_calls_topup2.jsonl",
+  "dedupe": {
+   "exact_dropped": 2,
+   "semantic_dropped_vs_existing_pool": 24,
+   "semantic_dropped_within_new": 4,
+   "new_candidates_kept": 250,
+   "combined_pool": 1072
+  }
+ },
+ "judges": {
+  "models": [
+   "qwen2.5:14b",
+   "gemma2:9b",
+   "llama3.1:8b"
+  ],
+  "temperature": 0,
+  "seed": 42,
+  "num_predict": 200,
+  "num_ctx": 2048,
+  "format": "json schema (judge.py SCHEMA)",
+  "blind": "only the query text is sent; no generator, stratum or intended tags",
+  "consensus": "2 of 3 agree per field, else no_consensus",
+  "prompt_file": "judge_prompt.txt",
+  "prompt_sha256": "b1c3808390480c002c10d9431232da59ffd3b537df893a608bb8ee3aa86ed719",
+  "screened_pool_size": 700,
+  "endpoint_note": "127.0.0.1:11434 (localhost resolved IPv6-first and added ~1.7 s per call; same server)"
+ },
+ "split": {
+  "seed": 42,
+  "dev": 120,
+  "heldout": 180
+ },
+ "written_ts_epoch": 1797751238
+}
