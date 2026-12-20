@@ -699,8 +699,8 @@ def delta_store(
         handles.pop(h, None)
     info["remaining"] = len(queue) - done
     info["product_requests"] = done
-    # Sitemap-driven first crawl (page cap): known ids are not yet authoritative while handles are
-    # still queued, so the builder must not drop rows outside the map until the queue is empty.
+    # Sitemap-driven first crawl (page cap): the crawl is not "complete" while handles are still
+    # queued (the builder never drops rows from known ids; only a complete sitemap drops).
     unfinished = meta.get("crawl") in ("sitemap", "collections") or meta.get("via") == "collections"
     still_crawling = unfinished and info["remaining"] > 0
     if still_crawling:

@@ -74,8 +74,9 @@ class FeedStore:
     products: list[dict] = field(default_factory=list)
     # Change-driven fetch (scripts/ops/delta_fetch.py): ``products`` holds only this run's new or
     # changed items, so previous rows that were not fetched are RETAINED, not dropped.
-    # ``known_ids`` (when not None) is the complete set of ids the store still lists; retained rows
-    # outside it are gone. ``meta`` is the new fetch cursor/handles to persist in the state.
+    # ``known_ids`` (when not None) is the set of ids in the fetch handle map. It is INFORMATIONAL:
+    # a partial crawl never proves absence, so it never drops a row (the report counts the rows it
+    # would have: ``known_ids_would_drop``). ``meta`` is the new fetch cursor/handles to persist.
     incremental: bool = False
     known_ids: set[str] | None = None
     meta: dict[str, Any] | None = None
@@ -90,9 +91,9 @@ class FeedStore:
     # Per-child-sitemap evidence from the fetch (path, verdict, status, parsed, handles); None when
     # the fetch recorded none. The large-drop rule needs it: no evidence is an incomplete sitemap.
     sitemap_children: list[dict[str, Any]] | None = None
-    # True when this run read the store's WHOLE feed (a complete page-mode pass): ``known_ids`` is
-    # then authoritative even where the sitemap rule applies. Otherwise ``known_ids`` (handles
-    # fetched in earlier runs) is ignored whenever the sitemap rule applies: it can lag the sitemap.
+    # True when this run read the store's WHOLE feed (a complete page-mode pass). Informational
+    # since 2026-12-20: it no longer lets ``known_ids`` drop rows (``known_ids_would_drop`` counts
+    # them); a complete sitemap is the only absence-based drop.
     known_authoritative: bool = False
 
 
@@ -294,6 +295,9 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "carry_reason": "",
         "availability_unknown": 0,  # fetched products with no availability signal: excluded
         "retained": 0,  # incremental fetch: previous rows not re-fetched this run, kept as they were
+        # rows the retired known_ids absence rule would have dropped (known_authoritative or no
+        # sitemap): REPORTED ONLY, they are carried. 0 when that rule would not have applied.
+        "known_ids_would_drop": 0,
         "state_rows": 0,  # rows the previous state (the base) held for this store
         # Sitemap-drop rule, every incremental store: base rows with a handle in / not in the
         # current full sitemap (0/0 when the sitemap was unavailable), and rows dropped for it.
@@ -356,6 +360,10 @@ def build_incremental(
             rep["carry_reason"] = reason
             out_rows.extend(prev_rows[k] for k in sorted(prev_rows))
 
+        if feed is not None and feed.status == PARTIAL and not feed.incremental:
+            # A PARTIAL whole-feed fetch saw only part of the store: absence proves nothing.
+            carry("partial_not_incremental")
+            continue
         if feed is None or feed.status not in (OK, PARTIAL):
             # A stopped store is carried whole; a failed child sitemap is still an alert (numbers).
             if (
@@ -417,11 +425,13 @@ def build_incremental(
                 warnings.append(msg)
                 log.warning(msg)
                 alerts.append(alert_entry(slug, plan, prev_rows, feed.sitemap_children))
-            # Where the rule applied it is the verdict on base rows: ``known_ids`` (handles fetched
-            # in earlier runs) lags the sitemap and would drop listed products. A REFUSED rule keeps
-            # the base rows too, so ``known_ids`` drops only when it is the sole check (no sitemap
-            # at all) or this run read the whole feed (complete page-mode pass).
-            use_known = feed.known_ids is not None and (
+            # ABSENCE PROVES GONE ONLY VIA A COMPLETE SITEMAP (architect decision, 2026-12-20): a
+            # partial page / sitemap / collections pass, or a sitemap read stopped by the budget,
+            # did not see the whole store, so base rows it did not fetch are CARRIED. ``known_ids``
+            # (handles recorded by this or earlier runs) can lag or be incomplete and is never an
+            # absence check; it only feeds ``known_ids_would_drop``, the count of rows the retired
+            # rule (known_authoritative, or no sitemap at all) would have dropped: reported only.
+            old_rule_applied = feed.known_ids is not None and (
                 feed.known_authoritative or note == "no_sitemap"
             )
             # Fetched without any availability signal: neither in nor out of stock is known, so a
@@ -430,10 +440,10 @@ def build_incremental(
             retained = {
                 i
                 for i in prev_rows
-                if (i not in items or i in unknown)
-                and i not in sitemap_dropped
-                and (not use_known or i in feed.known_ids)  # type: ignore[operator]
+                if (i not in items or i in unknown) and i not in sitemap_dropped
             }
+            if old_rule_applied and feed.known_ids is not None:
+                rep["known_ids_would_drop"] = sum(1 for i in retained if i not in feed.known_ids)
             rep["retained"] = len(retained)
             rep["sitemap_dropped"] = len(sitemap_dropped)
             rep["sitemap_absent_refetched"] = len(plan.drop & set(items))
@@ -534,6 +544,7 @@ def build_incremental(
         "dropped",
         "carried_over",
         "retained",
+        "known_ids_would_drop",
         "availability_unknown",
         "state_rows",
         "base_matched",
@@ -582,6 +593,7 @@ def to_markdown(report: dict[str, Any]) -> str:
         "availability_unknown",
         "carried_over",
         "retained",
+        "known_ids_would_drop",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",

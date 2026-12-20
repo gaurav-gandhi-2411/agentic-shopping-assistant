@@ -144,8 +144,11 @@ version stays 2 and older files read as `{}`).
   that drops more than half of >= 20 known handles, fails closed (status `sitemap_empty` /
   `sitemap_shrink`, store carried over, meta unchanged).
 - Builder: a `delta_fetch` store is incremental. Previous rows that were not fetched are RETAINED;
-  once the crawl is complete `known_ids` (ids in the handle map) is authoritative and rows outside it
-  are dropped; a fetched item that is sold out or unpriced is dropped as before. The shrink guard
+  a partial crawl never proves absence, so `known_ids` (ids in the handle map) never drops a row, even
+  after a complete page-mode pass (changed 2026-12-20; the report counts what the old rule would have
+  dropped as `known_ids_would_drop`, not applied). The only absence-based drop is a complete sitemap
+  (section 8). A fetched item that is sold out or unpriced is dropped as before (it was observed). A
+  PARTIAL non-incremental feed is carried whole (`partial_not_incremental`). The shrink guard
   still applies; a carried-over store does not advance its cursor.
 - Embedders: `RealEmbedder` calls the production loaders (`dense_search.load_text_encoder`,
   `get_clip_encoder`: ONNX by default), pinned by `tests/test_incremental_embedder_parity.py`
@@ -251,8 +254,8 @@ Any change to them needs a dated amendment here, before the run it would affect.
   so previous known is the **seeded served row count** of the store (the report labels it
   `previous_known_source: seeded_served`; later runs say `state`). The comparison is integer
   (`listed * 100 >= previous * 80`), so exactly 0.8 applies and 79 of 100 does not.
-- **Otherwise** nothing is dropped for that store: its rows are kept (a refused store also stops using
-  `known_ids` to drop rows), and the report records the refusal. Reasons, in the order checked:
+- **Otherwise** nothing is dropped for that store: its rows are kept (`known_ids` never drops rows),
+  and the report records the refusal. Reasons, in the order checked:
   `no_sitemap` (not an alert), `sitemap_not_complete`, `sitemap_child_failed`, `sitemap_empty`,
   `listed_below_floor`, `no_handle_overlap` (listed >= 0.8 x previous but no stored handle matches:
   likely a key mismatch). Per store the report carries `sitemap_note`, `sitemap_listed`,

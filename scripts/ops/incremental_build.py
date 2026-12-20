@@ -166,8 +166,8 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
     A legacy ``fetch_pass`` ``ok`` store with no saved pages is reported as ``no_pages`` (carried
     over): failing closed beats rebuilding a store from nothing. A ``delta_fetch`` store (summary
     row has ``meta``) is incremental: its pages hold only new/changed products, an empty page set is
-    legitimate, and ``known_ids`` (the ids of every handle in the meta) is authoritative once the
-    first crawl of the store is complete.
+    legitimate, and ``known_ids`` (the ids of every handle in the meta) is informational: it never
+    drops a row (only a complete sitemap does), the builder just counts what it would have.
     """
     feeds: list[inc.FeedStore] = []
     for s in summary["stores"]:
