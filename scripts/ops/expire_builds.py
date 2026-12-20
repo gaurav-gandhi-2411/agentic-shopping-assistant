@@ -130,6 +130,16 @@ def spec_builds(spec: Any, where: str) -> set[str]:
     """
     if not isinstance(spec, dict):
         raise InputError(f"{where}: spec is not an object")
+    # A real revision/template always has containers, and its first (serving) container always has
+    # env vars. A stub such as {"spec": {}} is a truncated list item: reading it as "references
+    # nothing" would silently drop the protection of the build it really pins.
+    containers = _as_list_of_objects(spec.get("containers"), f"{where}: containers")
+    if not containers:
+        raise InputError(f"{where}: no containers (truncated or stub JSON)")
+    for i, container in enumerate(containers):
+        env_list = container.get("env")
+        if not isinstance(env_list, list) or (i == 0 and not env_list):
+            raise InputError(f"{where}: container {i} has no usable env list (truncated or stub)")
     found: set[str] = set()
     for key in ("containers", "initContainers"):
         for container in _as_list_of_objects(spec.get(key), f"{where}: {key}"):

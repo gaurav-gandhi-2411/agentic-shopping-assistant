@@ -67,7 +67,9 @@ def rev(pin: str | None) -> dict[str, Any]:
 
 
 def service(traffic: list[dict[str, Any]], template_pin: str | None = None) -> dict[str, Any]:
-    env = [{"name": "INDEX_BUILD_ID", "value": template_pin}] if template_pin else []
+    # a real template always carries env vars (the old empty-env stub is now rejected as truncated)
+    env = [{"name": "OTHER", "value": "x"}]
+    env += [{"name": "INDEX_BUILD_ID", "value": template_pin}] if template_pin else []
     return {
         "status": {"traffic": traffic, "latestReadyRevisionName": "r-new"},
         "spec": {"template": {"spec": {"containers": [{"env": env}]}}},
@@ -387,10 +389,14 @@ def test_a_build_referenced_only_by_a_non_first_container_is_protected() -> None
     assert eb.referenced_build_ids(svc, revs) == {bid(2)}
     sidecar_template = {
         "status": {"traffic": [{"revisionName": "r", "percent": 100}]},
-        "spec": {"template": {"spec": {"containers": [{"env": []}, {"env": pin_env(bid(4))}]}}},
+        "spec": {
+            "template": {
+                "spec": {"containers": [{"env": [{"name": "OTHER", "value": "x"}]}, {"env": pin_env(bid(4))}]}
+            }
+        },
     }
     assert eb.referenced_build_ids(sidecar_template, revs) == {bid(2), bid(4)}
-    init_only = {"r": env_rev([], init=pin_env(bid(3)))}
+    init_only = {"r": env_rev([{"name": "OTHER", "value": "x"}], init=pin_env(bid(3)))}
     assert eb.referenced_build_ids(svc, init_only) == {bid(3)}
 
 
@@ -504,6 +510,94 @@ def test_apply_without_a_way_to_re_check_is_refused_and_marks_nothing(
     args = write_inputs(tmp_path, svc, live)
     assert eb.main([*args, "--apply"], store=store) != eb.EXIT_OK
     assert all(store.custom_time_of(bid(d)) is None for d in range(1, 7))
+
+
+STUB_SPECS = [
+    pytest.param({}, id="no-spec"),
+    pytest.param({"spec": {}}, id="empty-spec"),
+    pytest.param({"spec": {"containers": []}}, id="no-containers"),
+    pytest.param({"spec": {"containers": [{}]}}, id="container-without-env"),
+    pytest.param({"spec": {"containers": [{"env": []}]}}, id="first-container-empty-env"),
+    pytest.param({"spec": {"containers": [{"env": None}]}}, id="env-null"),
+    pytest.param({"spec": {"containers": [{"env": "x"}]}}, id="env-not-a-list"),
+    pytest.param(
+        {"spec": {"containers": [{"env": [{"name": "A", "value": "1"}]}, {}]}},
+        id="second-container-without-env",
+    ),
+]
+
+
+@pytest.mark.parametrize("stub", STUB_SPECS)
+def test_a_stub_revision_in_the_snapshot_fails_closed(stub: dict[str, Any]) -> None:
+    # a truncated list item (e.g. the rollback or a tagged no-traffic revision) must not read as
+    # "references nothing"
+    svc = service([{"revisionName": "r-live", "percent": 100}])
+    revs = {"r-live": env_rev(pin_env(bid(1))), "r-stub": {"metadata": {"name": "r-stub"}, **stub}}
+    with pytest.raises(eb.InputError):
+        eb.referenced_build_ids(svc, revs)
+
+
+@pytest.mark.parametrize("stub", STUB_SPECS)
+def test_a_stubbed_service_template_fails_closed(stub: dict[str, Any]) -> None:
+    template = {"template": {"spec": stub.get("spec")}} if "spec" in stub else {}
+    svc = {
+        "status": {"traffic": [{"revisionName": "r-live", "percent": 100}]},
+        "spec": template,
+    }
+    with pytest.raises(eb.InputError):
+        eb.referenced_build_ids(svc, {"r-live": env_rev(pin_env(bid(1)))})
+
+
+@pytest.mark.parametrize("stub", STUB_SPECS)
+def test_a_stub_revision_in_the_fresh_fetch_marks_nothing(tmp_path: Path, stub: dict[str, Any]) -> None:
+    store = make_store(tmp_path, range(1, 7))
+    svc = service([{"revisionName": "r-live", "percent": 100}])
+    live = {"r-live": env_rev(pin_env(bid(6)))}
+    args = write_inputs(tmp_path, svc, live)
+    fresh = (svc, {**live, "r-stub": {"metadata": {"name": "r-stub"}, **stub}})
+    rc = eb.main([*args, "--apply"], store=store, fetcher=FakeFetcher(fresh))
+    assert rc != eb.EXIT_OK
+    assert all(store.custom_time_of(bid(d)) is None for d in range(1, 7))
+
+
+def test_a_stub_revision_in_the_snapshot_files_exits_non_zero(tmp_path: Path) -> None:
+    store = make_store(tmp_path, range(1, 7))
+    svc = service([{"revisionName": "r-live", "percent": 100}])
+    revs = {"r-live": env_rev(pin_env(bid(6))), "r-stub": {"spec": {"containers": [{}]}}}
+    args = write_inputs(tmp_path, svc, revs)
+    fetcher = FakeFetcher((svc, {"r-live": revs["r-live"]}))
+    assert eb.main([*args, "--apply"], store=store, fetcher=fetcher) == eb.EXIT_INPUT
+    assert fetcher.calls == 0 and all(store.custom_time_of(bid(d)) is None for d in range(1, 7))
+
+
+def test_a_non_first_container_may_have_an_empty_env_list() -> None:
+    svc = service([{"revisionName": "r", "percent": 100}])
+    revs = {"r": env_rev([{"name": "A", "value": "1"}], [], [])}
+    assert eb.referenced_build_ids(svc, revs) == set()
+
+
+def test_known_limit_a_list_that_silently_omits_an_untagged_zero_percent_revision(
+    tmp_path: Path,
+) -> None:
+    """KNOWN LIMIT, asserted as current behaviour (not a desired one).
+
+    A revision list that is a well-formed 200 response but silently omits an UNTAGGED revision at
+    0 % traffic (no ``continue`` token, not named in ``status.traffic``) is indistinguishable from a
+    list that never had it, so the build only that revision pins is NOT protected. Nothing in the
+    response says the list is short. Backstops, in order: (1) the traffic/tag check fails closed
+    when a revision named in ``status.traffic`` is missing from the list; (2) the service TEMPLATE
+    is scanned too, so the pin the next deploy would inherit is protected; (3) the 1-day
+    ``customTime`` delay leaves a day before the lifecycle rule deletes, and a rollout re-pins.
+    """
+    store = make_store(tmp_path, range(1, 7))
+    svc = service([{"revisionName": "r-live", "percent": 100}])
+    complete = {"r-live": env_rev(pin_env(bid(6))), "r-hidden": env_rev(pin_env(bid(1)))}
+    omitted = {"r-live": complete["r-live"]}  # a 200 list that lost the untagged 0 % revision
+    assert bid(1) not in eb.plan(store, svc, complete)["expire"]  # protected when listed
+    assert bid(1) in eb.plan(store, svc, omitted)["expire"]  # undetected when silently omitted
+    args = write_inputs(tmp_path, svc, omitted)
+    assert eb.main([*args, "--apply"], store=store, fetcher=FakeFetcher((svc, omitted))) == eb.EXIT_OK
+    assert store.custom_time_of(bid(1)) is not None
 
 
 def knative_page(names: list[str], cont: str | None = None) -> dict[str, Any]:

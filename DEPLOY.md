@@ -1142,7 +1142,11 @@ contains a build id such as `INDEX_STORE_URI=.../builds/<id>/`) and by the servi
 deletes them. The service and all revisions are re-read from Cloud Run immediately before EACH
 write (deployer access token via env, publisher storage identity unchanged); a failed or empty
 re-read, `valueFrom`/`envFrom` on a variable that could name a build, or an empty revision list
-marks nothing and fails the job. Bucket soft delete stays OFF (zero-cost rule, architect decision
+marks nothing and fails the job; so does a stub revision or template (no containers, or a first
+container without env vars), which would otherwise read as "references nothing". Known limit: a
+well-formed 200 revision list that silently omits an untagged 0 % revision (no `continue` token)
+cannot be detected; the backstops are the traffic/tag check, the template check and the 1-day
+delay (asserted by a test). Bucket soft delete stays OFF (zero-cost rule, architect decision
 2026-12-20): this rule plus the 1-day delay is the protection. A build
 is marked only once (re-marking daily pushed its deletion back forever; found by the simulation test,
 now a regression test). Known gap: a marked build cannot be un-marked, so a manual rollback to a
