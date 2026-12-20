@@ -20,7 +20,9 @@ that domain for the run (no retry, no probing). Output: status counts per store.
 follow redirects; ``check`` follows one only to the store's own site (bare host or www alias, https)
 once that host's robots.txt is read and allows the target, at most ``rf.MAX_REDIRECTS`` hops, and
 shows the final status, so a product that redirects to a live page counts as 200. Any other redirect
-is ``redirect_refused`` (not dead); only 404/410 are dead (a network error is unverifiable).
+is ``redirect_refused`` (not dead); 404/410 are dead, and so is a final 200 reached through an allowed
+redirect onto a non-product page (``redirect_to_non_product:<kind>``, see ``product_path_kind``); a
+network error is unverifiable.
 
     # launch gate (docs/ops/first-gated-rollout.md section 3), on the runner only:
     python scripts/ops/dead_link_sample.py gate --state <rolled-out index-state.npz> --seed 42 \
@@ -34,13 +36,14 @@ import argparse
 import json
 import math
 import random
+import re
 import sys
 import urllib.robotparser
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -56,6 +59,42 @@ from src.config.store_registry import (  # noqa: E402
 
 MAX_URLS = 40
 SEED = 42  # project-wide determinism rule
+
+
+REDIRECT_NON_PRODUCT = "redirect_to_non_product"  # dead reason prefix (rollout doc section 3)
+_LOCALE_RE = re.compile(r"[A-Za-z]{2}(-[A-Za-z]{2})?")  # `/xx` or `/xx-yy`, first segment only
+
+
+def product_path_kind(path: str) -> str:
+    """Classify a URL path: ``product`` | ``homepage`` | ``collection`` | ``search`` | ``other``.
+
+    Spec (docs/ops/first-gated-rollout.md section 3): after an optional locale prefix the path is a
+    product page when it is ``/products/<handle>`` or ``/collections/<collection>/products/<handle>``
+    with a non-empty handle. Implementation choices: query string and fragment are cut first, then the
+    path is percent-decoded once; one trailing slash is ignored; ``products``/``collections``/
+    ``search`` match case-insensitively as WHOLE segments; the locale prefix is exactly two letters
+    or two letters, ``-``, two letters (any case), and only as the first segment; any empty segment
+    inside the path (``//``) or a handle with extra segments after it is ``other``.
+    """
+    p = unquote(path.split("#", 1)[0].split("?", 1)[0])
+    p = p.removesuffix("/")
+    segs = p.split("/")[1:] if p.startswith("/") else p.split("/")
+    if segs and _LOCALE_RE.fullmatch(segs[0]):
+        segs = segs[1:]
+    if segs == [""] or not segs:
+        return "homepage"
+    if "" in segs:
+        return "other"
+    head = segs[0].lower()
+    if head == "products" and len(segs) == 2:
+        return "product"
+    if head == "collections":
+        if len(segs) == 4 and segs[2].lower() == "products":
+            return "product"
+        return "collection"
+    if head == "search":
+        return "search"
+    return "other"
 
 
 def make_sample(catalogue: Path, n: int = MAX_URLS) -> list[dict[str, str]]:
@@ -227,26 +266,37 @@ def check(
         else:
             robots[domain] = None  # 404 etc.: no robots.txt, nothing disallowed
 
-    def fetch_status(url: str, domain: str) -> str:
-        """GET ``url``. ``urllib_get`` no longer follows redirects, so each hop is checked here: it
+    def fetch_status(url: str, domain: str) -> tuple[str, str]:
+        """GET ``url``; return ``(status, final_url)``, ``final_url`` empty when no redirect was
+        followed. ``urllib_get`` no longer follows redirects, so each hop is checked here: it
         must stay on the store's site (bare host or www alias), https, and its host's robots.txt
-        must be read and allow it; otherwise ``redirect_refused`` (not counted as dead)."""
+        must be read and allow it; otherwise ``redirect_refused`` (not counted as dead).
+
+        A final 200 reached through at least one allowed redirect whose path is not a product page
+        is ``redirect_to_non_product:<kind>`` (dead; see ``product_path_kind``)."""
         site = rf.site_key(domain)
+        followed = False
         for hop in range(rf.MAX_REDIRECTS + 1):
             host = urlsplit(url).hostname or domain
             resp = get(url, host)
+            final = url if followed else ""
             if resp is None:
-                return "network_error"
+                return "network_error", final
             if resp.status == 429:
                 stop_site(domain, host)  # stop this site politely, never re-probe
-                return "429"
+                return "429", final
             if resp.status not in rf.REDIRECT_STATUSES:
-                return str(resp.status)
+                if followed and resp.status == 200:
+                    kind = product_path_kind(urlsplit(url).path)
+                    if kind != "product":
+                        return f"{REDIRECT_NON_PRODUCT}:{kind}", final
+                return str(resp.status), final
             if hop >= rf.MAX_REDIRECTS:
-                return "redirect_refused"  # one hop too many: refuse before any robots request
+                return "redirect_refused", final  # one hop too many: refuse before any robots request
             url, _why = rf.redirect_target(url, resp.headers.get("location"), site)
             if not url:
-                return "redirect_refused"
+                return "redirect_refused", final
+            followed = True
             host = urlsplit(url).hostname or domain
             read_robots(host, site)
             parser = robots[host]
@@ -256,12 +306,13 @@ def check(
                 or host in refused
                 or (parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, url))
             ):
-                return "redirect_refused"
-        return "redirect_refused"  # more than MAX_REDIRECTS hops
+                return "redirect_refused", url
+        return "redirect_refused", ""  # more than MAX_REDIRECTS hops
 
     for item in sample[:limit]:
         domain = item["url"].split("/")[2]
         status: str
+        final_url = ""
         if domain in stopped:
             status = "skipped_after_429"
         else:
@@ -276,8 +327,8 @@ def check(
             elif parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, item["url"]):
                 status = "robots_disallow"
             else:
-                status = fetch_status(item["url"], domain)
-        rows.append({**item, "status": status})
+                status, final_url = fetch_status(item["url"], domain)
+        rows.append({**item, "status": status, **({"final_url": final_url} if final_url else {})})
     per_store: dict[str, dict[str, int]] = {}
     for row in rows:
         per_store.setdefault(row["store"], Counter())[row["status"]] += 1  # type: ignore[arg-type]
@@ -288,7 +339,7 @@ def check(
         "status_counts_carried_over": dict(Counter(r["status"] for r in carried)),
         "status_counts": dict(Counter(r["status"] for r in rows)),
         "per_store": {k: dict(v) for k, v in sorted(per_store.items())},
-        "dead": [r for r in rows if r["status"] in ("404", "410")],
+        "dead": [r for r in rows if is_dead(r["status"])],
         "rows": rows,
     }
 
@@ -313,6 +364,13 @@ UNVERIFIABLE = frozenset(
     }
 )
 DEAD = frozenset({"404", "410"})
+
+
+def is_dead(status: str) -> bool:
+    """Dead: HTTP 404/410, or a same-site redirect to a non-product page (``check`` sets that status)."""
+    return status in DEAD or status.startswith(f"{REDIRECT_NON_PRODUCT}:")
+
+
 PASS, FAIL, INCONCLUSIVE = "PASS", "FAIL", "INCONCLUSIVE"
 EXIT_CODES = {PASS: 0, FAIL: 1, INCONCLUSIVE: 2}
 NON_STANDARD_LABEL = f"NON-STANDARD n \u2014 not the launch gate (pre-registered n is {GATE_N})"
@@ -397,13 +455,13 @@ def evaluate(report: dict[str, Any], seed: int) -> dict[str, Any]:
     """Turn a ``check`` report into the gate's numbers, lists and verdict."""
     rows = report["rows"]
     n = len(rows)
-    dead = [r for r in rows if r["status"] in DEAD]
-    # Anything not 200 and not 404/410 (403, 5xx, 451, a stray 3xx...) could not be interpreted: it
+    dead = [{**r, "reason": r["status"]} for r in rows if is_dead(r["status"])]
+    # Anything not 200 and not dead (403, 5xx, 451, a stray 3xx...) could not be interpreted: it
     # is unverifiable, never scored as a live link.
     unv = [
         {**r, "reason": r["status"] if r["status"] in UNVERIFIABLE else f"other_status:{r['status']}"}
         for r in rows
-        if r["status"] not in DEAD and r["status"] != "200"
+        if not is_dead(r["status"]) and r["status"] != "200"
     ]
     scored = n - len(unv)
     strata = Counter(r["store"] for r in rows)
@@ -494,7 +552,10 @@ def gate_markdown(result: dict[str, Any], build_id: str = "", rollout_check: str
         ]
         out += [f"| {s} | {a['strata'][s]} | {c} |" for s, c in a["per_store"].items()]
         out += ["", f"Dead ({k}):", ""]
-        out += [f"- {r['status']} {r['url']}" for r in a["dead"]] or ["- none"]
+        out += [
+            f"- {r['status']} {r['url']}" + (f" -> {r['final_url']}" if r.get("final_url") else "")
+            for r in a["dead"]
+        ] or ["- none"]
         out += ["", f"Unverifiable ({len(a['unverifiable'])}):", ""]
         out += [f"- {r['reason']} {r['url']}" for r in a["unverifiable"]] or ["- none"]
         out.append("")

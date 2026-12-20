@@ -61,6 +61,7 @@ section 4. They do not repeat the launch gate in section 3.
     A redirect to a different product handle on the same site is alive, because the product is
     still sold under a new handle. A 200 with no redirect is scored as before. The rule is in the
     shared checker, so it also applies to the n=40 per-run smoke check. No threshold changes.
+    Implementation detail (not a threshold): path matching ignores the query string, fragment and one trailing slash, decodes percent-escapes once, matches `products`/`collections`/`search` case-insensitively as whole segments, accepts a locale prefix only as the first segment (exactly `xx` or `xx-yy`), and treats an empty segment (`//`) or extra segments after `/products/<handle>` as `other`.
 - **Standard rate:** dead / (n - unverifiable).
   - **Pass:** the point estimate is < 2% AND the Wilson 95% upper bound is < 5%.
 - **Strict rate:** (dead + unverifiable) / n, with its Wilson 95% upper bound. It is always reported
