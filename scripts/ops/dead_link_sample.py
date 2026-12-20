@@ -127,17 +127,34 @@ def make_sample_from_state(
     return _stratified(df.drop_duplicates("article_id"), n)
 
 
+def slow_store_gaps() -> dict[str, float]:
+    """Domain -> gap for the stores the fetch paces slower (``delta_fetch.SLOW_STORES``, 3.0 s)."""
+    import delta_fetch as df  # noqa: PLC0415 - heavy import, only the CLI needs it
+
+    doms = [STORE_REGISTRY[s].domain for s in df.SLOW_STORES if s in STORE_REGISTRY]
+    return {d: df.SLOW_STORE_GAP_S for d in doms if d}
+
+
 def check(
     sample: list[dict[str, str]],
     http_get: rf.HttpGet = rf.urllib_get,
     throttle: rf.DomainThrottle | None = None,
+    min_gaps: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """GET every sampled URL politely; return per-store status counts and the dead ones."""
+    """GET every sampled URL politely; return per-store status counts and the dead ones.
+
+    ``min_gaps`` maps a domain to a per-request gap in seconds (the slow-store pacing); it can only
+    raise the throttle's 1 s floor. A robots.txt Crawl-delay for the project's token raises it too,
+    and one above ``rf.MAX_CRAWL_DELAY_S`` counts as a disallow, as in ``StoreFetcher``.
+    """
     th = throttle or rf.DomainThrottle()
+    for dom, gap in (min_gaps or {}).items():
+        th.set_min_interval(dom, gap)
     headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
     robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
     stopped: set[str] = set()
     unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
+    refused: set[str] = set()  # robots.txt Crawl-delay above the cap: "do not crawl"
     rows: list[dict[str, Any]] = []
 
     def get(url: str, domain: str) -> rf.HttpResponse | None:
@@ -169,7 +186,14 @@ def check(
         elif r is not None and r.status == 200:
             p = urllib.robotparser.RobotFileParser()
             p.parse(r.body.splitlines())
-            robots[domain] = p
+            delay = p.crawl_delay(rf.ROBOTS_TOKEN)
+            if delay is not None and float(delay) > rf.MAX_CRAWL_DELAY_S:
+                refused.add(domain)  # same rule as StoreFetcher: too slow to crawl at all
+                robots[domain] = None
+            else:
+                if delay is not None:
+                    th.set_min_interval(domain, float(delay))
+                robots[domain] = p
         elif r is None or r.status >= 500 or r.status in (401, 403):
             # fail closed like the main fetcher: unknown rules are not permission
             unreadable.add(domain)
@@ -182,7 +206,7 @@ def check(
         must stay on the store's site (bare host or www alias), https, and its host's robots.txt
         must be read and allow it; otherwise ``redirect_refused`` (not counted as dead)."""
         site = rf.site_key(domain)
-        for _ in range(rf.MAX_REDIRECTS + 1):
+        for hop in range(rf.MAX_REDIRECTS + 1):
             host = urlsplit(url).hostname or domain
             resp = get(url, host)
             if resp is None:
@@ -192,6 +216,8 @@ def check(
                 return "429"
             if resp.status not in rf.REDIRECT_STATUSES:
                 return str(resp.status)
+            if hop >= rf.MAX_REDIRECTS:
+                return "redirect_refused"  # one hop too many: refuse before any robots request
             url, _why = rf.redirect_target(url, resp.headers.get("location"), site)
             if not url:
                 return "redirect_refused"
@@ -201,6 +227,7 @@ def check(
             if (
                 host in stopped
                 or host in unreadable
+                or host in refused
                 or (parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, url))
             ):
                 return "redirect_refused"
@@ -218,6 +245,8 @@ def check(
                 status = "skipped_after_429"
             elif domain in unreadable:
                 status = "robots_unreadable"
+            elif domain in refused:
+                status = "robots_disallow"
             elif parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, item["url"]):
                 status = "robots_disallow"
             else:
@@ -274,7 +303,7 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
             print("no carried-over rows in the state (no seed): nothing to sample")
         return 0
     sample = json.loads(args.sample.read_text(encoding="utf-8"))
-    report = check(sample, **({"http_get": get} if get else {}))
+    report = check(sample, min_gaps=slow_store_gaps(), **({"http_get": get} if get else {}))
     args.out.write_text(json.dumps(report, indent=1), encoding="utf-8")
     lines = ["| store | status counts |", "|---|---|"]
     lines += [f"| {s} | {c} |" for s, c in report["per_store"].items()]
