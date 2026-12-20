@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
 import math
+import os
 import re
+import threading
 import time
 import uuid
+import weakref
+from collections import OrderedDict
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -59,7 +64,9 @@ from src.catalogue.cleaning import (
     is_occasion_merchandise_name,
     is_occasion_merchandise_type,
 )
+from src.catalogue.hygiene import is_non_fashion_item, retype_enabled
 from src.config.stores import build_pdp_url
+from src.refresh.gender_hygiene import gender_fix_enabled
 from src.retrieval.hybrid_search import HybridRetriever, normalize_prod_name
 
 logger = logging.getLogger(__name__)
@@ -78,6 +85,101 @@ FLYWHEEL_MIN_SIGNALS: int = 10
 # a same-store candidate needs to score >~18% higher than the best other-store candidate to
 # still be picked; near-tied candidates from a new store win instead.
 STORE_DIVERSITY_PENALTY: float = 0.85
+
+# Bridal jewellery preference (2026-12-17). A one-piece ethnic anchor (lehenga/saree/anarkali)
+# for a formal-ethnic occasion has ONE accessory slot shared by dupatta, clutch and jewellery.
+# The pool does hold jewellery (350 of 2,610 pooled candidates passed every gate over 30 public seeds),
+# but the slot's score is ~0.2 + 0.3*colour_score, so a colour-matched dupatta or clutch won the slot
+# in 30/30 looks: bridal jewellery 0/30. Only a narrow bridal list counts (bridal_jewellery_family).
+# The bonus is additive and exceeds the largest colour swing (0.3 * 0.5 = 0.15), so jewellery
+# wins when any real piece survives the gates; dupatta/clutch still fill the slot when none does.
+# A lehenga/saree set usually ships its own dupatta, so the dupatta adds the least to the look.
+BRIDAL_JEWELLERY_BONUS: float = 0.2
+
+# Variety (2026-12-17). Diagnosis over the 30 wedding_guest looks: only 8-11 bridal-jewellery candidates
+# (median 10, 4 stores) passed the gates per look, the SAME ~10 for every anchor, because one jewellery
+# sub-query feeds the slot; 206 of 296 candidates have no colour, and the few coloured voylla pieces
+# out-score them on colour_score alone, so one necklace won ~every look. Two changes: (1) the pool also
+# gets one sub-query per bridal family, so it holds pieces from many stores; (2) among bridal-jewellery
+# candidates a stable per-(anchor, piece) hash adds up to BRIDAL_SPREAD, so near-tied pieces are chosen
+# differently per anchor but identically for the same anchor. The wedding_guest/sangeet colour range is 0.09 (measured in review)
+# , so 0.08 can reorder near-ties only, never override a large colour mismatch.
+BRIDAL_SPREAD: float = 0.08
+BRIDAL_JEWELLERY_POOL_QUERIES: tuple[str, ...] = (
+    "necklace set ethnic festive",
+    "earrings jhumka ethnic festive",
+    "maang tikka ethnic festive",
+    "bangles kada chooda ethnic festive",
+)
+
+
+# The 4 pool queries are FIXED texts, so their results depend only on the index, the filters and the
+# store view, not on the anchor. Measured cost without a cache: +0.75 to +1.0 s p50 per look and
+# joint selection falling back to greedy on its wall budget (4 and 7 of 36 grid cells vs 0).
+# Process-level, per retriever object (WeakKeyDictionary: swapping the index is a miss and the old
+# index is not kept alive), bounded LRU. Sequential on a miss: HybridRetriever.search mutates
+# instance state (_sync_hygiene) so concurrent calls are not known to be safe.
+_POOL_CACHE_MAX: int = 256
+_POOL_CACHE: weakref.WeakKeyDictionary[Any, OrderedDict[tuple, list[dict]]] = (
+    weakref.WeakKeyDictionary()
+)
+_POOL_CACHE_LOCK = threading.Lock()
+
+
+def _cached_pool_search(
+    retriever: Any, query: str, top_k: int, filters: dict | None
+) -> list[dict]:
+    """``retriever.search`` for a fixed pool query, cached per index. Returns fresh copies.
+
+    Key: query, top_k, every filter, the public-store view (INCLUDE_NON_PUBLIC_STORES), the two
+    hygiene switches (HYGIENE_RETYPE, HYGIENE_GENDER_FIX) and the
+    retriever object itself. Callers mutate chosen items (``_slot``), so each hit returns a new
+    list of shallow-copied dicts.
+    """
+    # Unwrap ONLY the per-compose memo, by type: other wrappers (_BiasedRetriever) change what
+    # search() returns and must not share a key with the retriever they wrap.
+    real = retriever._retriever if isinstance(retriever, _SearchMemo) else retriever
+    key = (
+        query,
+        top_k,
+        tuple(sorted((k, repr(v)) for k, v in (filters or {}).items())),
+        os.environ.get("INCLUDE_NON_PUBLIC_STORES", ""),
+        retype_enabled(),  # HybridRetriever.search syncs these two switches per call
+        gender_fix_enabled(),
+    )
+    with _POOL_CACHE_LOCK:
+        lru = _POOL_CACHE.get(real)
+        hit: list[dict] | None = None
+        if lru is not None:
+            hit = lru.get(key)
+            if hit is not None:
+                lru.move_to_end(key)
+    if hit is None:
+        hit = [dict(i) for i in retriever.search(query, top_k=top_k, filters=filters)]
+        with _POOL_CACHE_LOCK:
+            lru = _POOL_CACHE.setdefault(real, OrderedDict())
+            lru[key] = hit
+            while len(lru) > _POOL_CACHE_MAX:
+                lru.popitem(last=False)
+    return [dict(i) for i in hit]
+
+
+def _bridal_spread(anchor_id: str, item_id: str) -> float:
+    """Stable value in [0, 1) for an (anchor, piece) pair; no RNG, same inputs give the same value."""
+    digest = hashlib.sha256(f"{anchor_id}|{item_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
+def _is_bridal_pool_context(
+    slot_name: str, anchor_class: str, occasion_slug: str, gender: str
+) -> bool:
+    """True when the accessory pool should also be fed one sub-query per bridal jewellery family."""
+    return (
+        slot_name == "accessory"
+        and anchor_class == "ethnic_one_piece"
+        and gender == "women"
+        and occasion_slug in _FORMAL_ETHNIC_OCCASIONS
+    )
 
 # Absurd price-outlier guard (2026-07-23): an UNBUDGETED look must never
 # include a slot item priced far above the look's own hero (anchor) price.
@@ -613,6 +715,7 @@ def compose_outfit(
             budget_remaining=slot_budget,
             pairing_stats=pairing_stats,
             anchor_class=anchor_class,
+            anchor_id=str(seed_article_id),
             seen_stores=seen_stores,
             body_type=body_type,
             body_modifiers=body_modifiers,
@@ -974,6 +1077,7 @@ def _ranked_slot_options(
         fetch_price_max=fetch_cap,
         fetch_k=_JOINT_FETCH_K,
         gate_cache=gate_cache,
+        anchor_id=str(anchor["article_id"]),
     )
     ranked = _ranked_candidates(query=spec.search_query, **common)
     if not ranked and spec.slot_name == "bottom" and gender == "men":
@@ -1716,6 +1820,70 @@ class _BiasedRetriever:
 _WESTERN_BOTTOM_FALLBACK_PRODUCT_TYPE: str = "trousers"
 
 
+# The bridal bonus has its OWN narrow list (not slots._ACCESSORY_JEWELLERY_FAMILY, which also holds
+# hair accessories, belts, brooches, cufflinks, rings and anklets: 6/30 first-draft picks were a
+# "Jada Billa / Hair Accessory"). Family -> regex over lower-cased product type + title.
+BRIDAL_JEWELLERY_FAMILIES: dict[str, re.Pattern[str]] = {
+    "necklace": re.compile(
+        r"\b(?:necklaces?|chokers?|haar|haram|rani haar|kundan set|polki set|temple set"
+        r"|jewell?ery sets?)\b"
+    ),
+    "earrings": re.compile(r"\b(?:earrings?|jhumkas?|jhumkis?|chandbalis?|chandbali)\b"),
+    "maang tikka": re.compile(r"\b(?:maang ?tikka|matha ?patti|tikka|passa)\b"),
+    "bangles": re.compile(r"\b(?:bangles?|kadas?|chooda|chura)\b"),
+    "nath": re.compile(r"\b(?:nath|nose ring|haathphool|hathphool)\b"),
+}
+# Anything here vetoes the bonus: hair ornaments, belts, brooches, cufflinks, anklets, key rings,
+# and hamper / gift / kit / box / organiser / trunk listings that merely mention a jewellery word.
+_BRIDAL_JEWELLERY_VETO: re.Pattern[str] = re.compile(
+    r"\b(?:hair|hairband|jada|juda|judo|belt|kamarbandh|kamarband|brooch(?:es)?|cufflinks?"
+    r"|anklets?|payal|key ?rings?|hampers?|gift|combo pack|kits?|box(?:es)?|organi[sz]ers?"
+    r"|trunks?)\b"
+)
+
+
+def bridal_jewellery_family(item: dict) -> str | None:
+    """Bridal-jewellery family name of ``item`` (``BRIDAL_JEWELLERY_FAMILIES`` key), else None.
+
+    Also None for non-garments (``is_non_fashion_item``) and for anything the veto pattern
+    matches. Used by the scorer and by ``scripts/bridal_jewellery_hit_rate.py``.
+    """
+    product_type = item.get("product_type") or ""
+    name = item.get("prod_name") or item.get("display_name") or ""
+    if is_non_fashion_item(product_type, name):
+        return None
+    text = f"{product_type} {name}".lower()
+    if _BRIDAL_JEWELLERY_VETO.search(text):
+        return None
+    for family, pattern in BRIDAL_JEWELLERY_FAMILIES.items():
+        if pattern.search(text):
+            return family
+    return None
+
+
+def _is_bridal_jewellery_pick(
+    slot_name: str, anchor_class: str, occasion_slug: str, gender: str, item: dict
+) -> bool:
+    """True when ``item`` is real bridal jewellery in the accessory slot of a WOMEN's one-piece
+    ethnic look for a formal-ethnic occasion (the case ``BRIDAL_JEWELLERY_BONUS`` applies to).
+
+    Women's looks only, and never a kids' item or an item whose own gender is not women's/unisex.
+    """
+    if (
+        slot_name != "accessory"
+        or anchor_class != "ethnic_one_piece"
+        or gender != "women"
+        or occasion_slug not in _FORMAL_ETHNIC_OCCASIONS
+    ):
+        return False
+    if (item.get("gender") or "women").lower() in ("men", "boys", "kids"):
+        return False
+    name = item.get("prod_name") or item.get("display_name") or ""
+    if is_kids_item(name, item.get("detail_desc")):
+        return False
+    return bridal_jewellery_family(item) is not None
+
+
 def _score_candidates(
     candidates: list[dict],
     *,
@@ -1735,6 +1903,7 @@ def _score_candidates(
     body_modifiers: list[str] | None = None,
     formality_override: str | None = None,
     price_outlier_cap: float | None = None,
+    anchor_id: str = "",
 ) -> list[tuple[float, dict]]:
     """Run every hard gate + score every surviving candidate.
 
@@ -1894,6 +2063,13 @@ def _score_candidates(
             (base_score * 0.5 + c_score * 0.3 + 0.2) * (1.0 + fw_boost) + fab_delta + bt_delta
         )
 
+        if BRIDAL_JEWELLERY_BONUS and _is_bridal_jewellery_pick(
+            slot_name, anchor_class, occasion_slug, gender, item
+        ):
+            final_score += BRIDAL_JEWELLERY_BONUS + BRIDAL_SPREAD * _bridal_spread(
+                anchor_id, str(item["article_id"])
+            )
+
         # Soft store-diversity preference: penalise (not exclude) candidates whose store is
         # already represented in the current look, so a near-tied item from a new store wins.
         item_store = str(item.get("store") or "").lower()
@@ -1931,6 +2107,7 @@ def _ranked_candidates(
     fetch_price_max: float | None = None,
     fetch_k: int = 40,
     gate_cache: dict | None = None,
+    anchor_id: str = "",
 ) -> list[tuple[float, dict]]:
     """Every gate-passing candidate for one slot as (score, item), best first.
 
@@ -1974,6 +2151,12 @@ def _ranked_candidates(
     family_queries = (
         split_accessory_query_by_family(query) if slot_name == "accessory" else []
     )
+    if (
+        family_queries
+        and BRIDAL_JEWELLERY_BONUS
+        and _is_bridal_pool_context(slot_name, anchor_class, occasion_slug, gender)
+    ):
+        family_queries = [*family_queries, *BRIDAL_JEWELLERY_POOL_QUERIES]
 
     def _fetch(top_k: int, text: str | None = None) -> list[dict]:
         if not family_queries:
@@ -1981,7 +2164,13 @@ def _ranked_candidates(
         pool: list[dict] = []
         seen_pool_ids: set[str] = set()
         for family_query in family_queries:
-            for item in retriever.search(family_query, top_k=top_k, filters=_search_filters):
+            if family_query in BRIDAL_JEWELLERY_POOL_QUERIES:
+                # Budget-independent on purpose: price_max varies per request and would make every
+                # budgeted look miss the cache; the budget gate still filters each candidate.
+                fetched = _cached_pool_search(retriever, family_query, top_k, {"gender": gender})
+            else:
+                fetched = retriever.search(family_query, top_k=top_k, filters=_search_filters)
+            for item in fetched:
                 if item["article_id"] not in seen_pool_ids:
                     pool.append(item)
                     seen_pool_ids.add(item["article_id"])
@@ -2032,6 +2221,7 @@ def _ranked_candidates(
                     budget_remaining=None,
                     pairing_stats=None,
                     anchor_class=anchor_class,
+                    anchor_id=anchor_id,
                     seen_stores=None,
                     neutral_fallback_ids=set(),
                 )
@@ -2051,6 +2241,7 @@ def _ranked_candidates(
         budget_remaining=budget_remaining,
         pairing_stats=pairing_stats,
         anchor_class=anchor_class,
+        anchor_id=anchor_id,
         seen_stores=seen_stores,
         neutral_fallback_ids=neutral_fallback_ids,
         body_type=body_type,
@@ -2105,6 +2296,7 @@ def _ranked_candidates(
                 budget_remaining=budget_remaining,
                 pairing_stats=pairing_stats,
                 anchor_class=anchor_class,
+                anchor_id=anchor_id,
                 seen_stores=seen_stores,
                 neutral_fallback_ids=set(),
                 body_type=body_type,
@@ -2141,6 +2333,7 @@ def _ranked_candidates(
                 budget_remaining=budget_remaining,
                 pairing_stats=pairing_stats,
                 anchor_class=anchor_class,
+                anchor_id=anchor_id,
                 seen_stores=seen_stores,
                 neutral_fallback_ids=set(),
                 body_type=body_type,
@@ -2269,6 +2462,7 @@ def swap_slot_in_look(
         budget_remaining=budget_remaining,
         pairing_stats=pairing_stats,
         anchor_class=anchor_class,
+        anchor_id=str(seed_item["article_id"]),
         seen_stores=seen_stores,
         price_outlier_cap=price_outlier_cap,
         body_type=body_type,

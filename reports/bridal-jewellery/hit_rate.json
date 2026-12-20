@@ -1,0 +1,542 @@
+{
+  "commit": "128cb626f7c1ec3bd6f1bf9ffd8e835f603e3947",
+  "n_seeds": 30,
+  "bonus_shipped": 0.2,
+  "occasions": {
+    "wedding_guest": {
+      "before": {
+        "n": 30,
+        "filled": 30,
+        "jewellery": 0,
+        "families": {
+          "not bridal jewellery": 30
+        },
+        "distinct_pieces": 8,
+        "top_store": "tjori",
+        "top_store_share": "24/30"
+      },
+      "after": {
+        "n": 30,
+        "filled": 30,
+        "jewellery": 30,
+        "families": {
+          "earrings": 6,
+          "maang tikka": 11,
+          "necklace": 13
+        },
+        "distinct_pieces": 17,
+        "top_store": "voylla",
+        "top_store_share": "15/30",
+        "picks": [
+          [
+            "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Layered Scallop Dual Tone Jhumka Earrings - Antique Elegance"
+          ],
+          [
+            "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Divine Grace Antique Maang Tikka T-13"
+          ],
+          [
+            "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Bagh E Fiza Pastel Jhumka Layered Earrings"
+          ],
+          [
+            "Bottle Green Floral Embroidered Silk Blend Saree",
+            "5-elements",
+            "Emerald Flare"
+          ],
+          [
+            "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Victorian Necklace with Kundan - VC-N21"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "thejewelbox",
+            "Rose Gold Five Star Green Stone Pendant Necklace"
+          ],
+          [
+            "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Manora Maang Tikka"
+          ],
+          [
+            "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Layered Scallop Dual Tone Jhumka Earrings - Antique Elegance"
+          ],
+          [
+            "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Bagh E Fiza Pastel Jhumka Layered Earrings"
+          ],
+          [
+            "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Green Color Victorian Necklace Set with Kundan - VC-S8GR"
+          ],
+          [
+            "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Bagh E Fiza Pastel Jhumka Layered Earrings"
+          ],
+          [
+            "Black Embellished Tissue Saree With Unstiched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Orange Ethnic Motif Self Design Silk Blend Saree",
+            "voylla",
+            "Festive Hues Intricate Enameled Choker Necklace Set with Artisanal Motifs and Pink Beads"
+          ],
+          [
+            "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Green Embellished Tissue Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Purple Printed Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Purple Enamel and Stones Gold Plated Brass Jewellery Set"
+          ],
+          [
+            "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
+            "sukkhi",
+            "Sukkhi Modern Rose Gold Plated AD Stones & Beads Choker Necklace Set With Earring And Maangtika | Jewellery Set For Women|NS107533"
+          ],
+          [
+            "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Purple Enamel and Stones Gold Plated Brass Jewellery Set"
+          ],
+          [
+            "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Multi Printed Cotton Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Stunning Antique Finish Gold-Plated Maang Tikka T-11"
+          ],
+          [
+            "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ]
+        ]
+      }
+    },
+    "sangeet": {
+      "before": {
+        "n": 30,
+        "filled": 30,
+        "jewellery": 0,
+        "families": {
+          "not bridal jewellery": 30
+        },
+        "distinct_pieces": 8,
+        "top_store": "tjori",
+        "top_store_share": "24/30"
+      },
+      "after": {
+        "n": 30,
+        "filled": 30,
+        "jewellery": 30,
+        "families": {
+          "necklace": 13,
+          "maang tikka": 11,
+          "earrings": 5,
+          "bangles": 1
+        },
+        "distinct_pieces": 16,
+        "top_store": "voylla",
+        "top_store_share": "8/30",
+        "picks": [
+          [
+            "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
+            "vastramay",
+            "Women's Gold & Green Rhodium Plated Necklace"
+          ],
+          [
+            "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
+            "ishhaara",
+            "Long Haram With Jhumka Earrings"
+          ],
+          [
+            "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Bottle Green Floral Embroidered Silk Blend Saree",
+            "5-elements",
+            "Emerald Flare"
+          ],
+          [
+            "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Victorian Necklace with Kundan - VC-N21"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Manora Maang Tikka"
+          ],
+          [
+            "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Brass Embellished Long Fusion Necklace Set"
+          ],
+          [
+            "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Green Color Victorian Necklace Set with Kundan - VC-S8GR"
+          ],
+          [
+            "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
+            "daivik",
+            "Openable Peacock Kada with Interchangeable Colour Bangles (10 Shades)"
+          ],
+          [
+            "Black Embellished Tissue Saree With Unstiched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Orange Ethnic Motif Self Design Silk Blend Saree",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Green Embellished Tissue Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Purple Printed Georgette Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
+            "sukkhi",
+            "Studio Sukkhi Pretty Pink Meenakari Work With Kundan And Gold Plated Jhumka/Jhumki Earrings For Women And Gilrs E105774"
+          ],
+          [
+            "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Multicolor Gold Plated Contemporary Necklace Set with Mixed - CC-S61"
+          ],
+          [
+            "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Ethnic Elegance Temple Necklace Set"
+          ],
+          [
+            "Multi Printed Cotton Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Stunning Antique Finish Gold-Plated Maang Tikka T-11"
+          ],
+          [
+            "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ]
+        ]
+      }
+    },
+    "reception": {
+      "before": {
+        "n": 30,
+        "filled": 30,
+        "jewellery": 0,
+        "families": {
+          "not bridal jewellery": 30
+        },
+        "distinct_pieces": 1,
+        "top_store": "voylla",
+        "top_store_share": "30/30"
+      },
+      "after": {
+        "n": 30,
+        "filled": 30,
+        "jewellery": 30,
+        "families": {
+          "necklace": 9,
+          "maang tikka": 15,
+          "earrings": 6
+        },
+        "distinct_pieces": 13,
+        "top_store": "voylla",
+        "top_store_share": "15/30",
+        "picks": [
+          [
+            "Off White Printed Cotton Blend Saree With Unstitched Blouse Piece",
+            "vastramay",
+            "Women's Gold & Green Rhodium Plated Necklace"
+          ],
+          [
+            "Mustard Tribal Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Victorian Layered Traditional Necklace"
+          ],
+          [
+            "Gold Embellished Nylon Sarees With Unstitched Blouse Piece",
+            "ishhaara",
+            "Victorian Layered Traditional Necklace"
+          ],
+          [
+            "Lavender Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Antique Peacock Temple Maang Tikka T-2"
+          ],
+          [
+            "Red Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Bottle Green Floral Embroidered Silk Blend Saree",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Pink Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Manora Maang Tikka"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Lunar Cascade"
+          ],
+          [
+            "Green Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Burgundy Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Manora Maang Tikka"
+          ],
+          [
+            "Blue Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Orange Woven Design Silk Blend Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Victorian Earrings with Kundan - VC-EAR9"
+          ],
+          [
+            "Purple Embellished Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ],
+          [
+            "Cream Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "5-elements",
+            "Ruby Bell"
+          ],
+          [
+            "Green Solid Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Brown Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Cream Printed Pure Georgette Saree With Unstitched Blouse Piece",
+            "mortantra",
+            "Victorian Earrings with Kundan - VC-EAR11"
+          ],
+          [
+            "Black Embellished Tissue Saree With Unstiched Blouse Piece",
+            "voylla",
+            "Festive Hues Yellow Gold Plated Faux Pearls Adorned Brass Jewellery Set"
+          ],
+          [
+            "Orange Ethnic Motif Self Design Silk Blend Saree",
+            "ishhaara",
+            "Kundan Jadau Maang Tikka"
+          ],
+          [
+            "Yellow Geometric Printed Cotton Saree With Unstitched Blouse Piece",
+            "southtemplejewellery",
+            "Antique Peacock Temple Maang Tikka T-2"
+          ],
+          [
+            "Green Embellished Tissue Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Panchhi Kashni Detachable Sheesh Patti Maang Tikka"
+          ],
+          [
+            "Purple Printed Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Yellow Gold Plated Faux Pearls Adorned Brass Jewellery Set"
+          ],
+          [
+            "Blue Tribal Printed Sarees With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Veeraya Maang Tikka"
+          ],
+          [
+            "Red Bandhani Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "vastramay",
+            "Women's Gold & Green Rhodium Plated Necklace"
+          ],
+          [
+            "Pink Embroidered Chinon Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Panchhi Kashni Detachable Sheesh Patti Maang Tikka"
+          ],
+          [
+            "Purple Woven Design Georgette Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Yellow Gold Plated Faux Pearls Adorned Brass Jewellery Set"
+          ],
+          [
+            "Green Embroidered Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Festive Hues Yellow Gold Plated Faux Pearls Adorned Brass Jewellery Set"
+          ],
+          [
+            "Multi Printed Cotton Saree With Unstitched Blouse Piece",
+            "ishhaara",
+            "Victorian Layered Traditional Necklace"
+          ],
+          [
+            "Beige Printed Silk Blend Saree With Unstitched Blouse Piece",
+            "voylla",
+            "Queens of Rajasthan Siaara Maang Tikka"
+          ]
+        ]
+      }
+    }
+  }
+}

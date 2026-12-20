@@ -474,9 +474,13 @@ queries:
   category: occasion
   query: bridal look for women
   gender: women
-- id: occ_bridal_002
+# occ_bridal_002 ("bridal hamper") is RETIRED (2026-12-17). It was the negative control for an
+# explicit hamper request, but hampers are excluded from search (architect decision 2026-12-01,
+# docs/fashion-allowlist.md), so it could no longer return a relevant item (0/5 on the public
+# index). Replaced 1-for-1 by occ_bridal_003 so the query count stays 100.
+- id: occ_bridal_003
   category: occasion
-  query: bridal hamper
+  query: bridal jewellery set for women
   gender: women
 # ── classification-gap + brand-collision regression probes (2026-07-30) ──────
 # occ_office_001/occ_festive_001: exercise the newly-classified footwear/

@@ -38,6 +38,7 @@ from src.agents.outfit.coherence import (
 )
 from src.agents.outfit.composer import (
     _find_best_candidate,
+    bridal_jewellery_family,
     compose_outfit,
     compose_outfit_variants,
 )
@@ -55,7 +56,6 @@ from src.agents.outfit.slots import (
     split_accessory_query_by_family,
 )
 from src.catalogue.cleaning import is_kids_item
-from src.catalogue.hygiene import is_non_fashion_item
 
 UNIFIED_DIR = Path("data/processed/unified")
 
@@ -1703,6 +1703,361 @@ class TestBridalAccessorySlotHermetic:
         accessory = self._accessory(look)
         assert accessory is not None and accessory["article_id"].startswith("JEW")
 
+    @staticmethod
+    def _colour_matched_dupatta_pool() -> _FamilyPoolRetriever:
+        """Jewellery retrieved with a LOW score; a colour-matched dupatta with a high one."""
+
+        class _Pool(_FamilyPoolRetriever):
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                out = super().search(query, top_k, filters)
+                for c in out:
+                    if c["article_id"] == "DUP1":
+                        c.update(colour="red", score=0.03)
+                    elif c["article_id"] == "CLU1":
+                        c.update(score=0.03)
+                    elif c["article_id"].startswith("JEW"):
+                        c.update(colour="gold", score=0.01)
+                return out
+
+        return _Pool()
+
+    def test_real_jewellery_beats_a_colour_matched_dupatta(self) -> None:
+        """Root cause of 0/30 on the real index: the slot score is ~0.2 + 0.3 * colour, so a
+        colour-matched dupatta out-scored every jewellery piece. Fails with the bonus off."""
+        look = compose_outfit(
+            _bridal_seed_row("BRIDE4"), self._colour_matched_dupatta_pool(),
+            seed_article_id="BRIDE4", occasion_slug="wedding_guest", gender="women",
+        )
+        accessory = self._accessory(look)
+        assert accessory is not None and accessory["article_id"].startswith("JEW"), accessory
+
+    def test_without_the_bonus_the_colour_matched_dupatta_wins(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Control for the test above: proves the fixture really reproduces the old loss."""
+        monkeypatch.setattr("src.agents.outfit.composer.BRIDAL_JEWELLERY_BONUS", 0.0)
+        look = compose_outfit(
+            _bridal_seed_row("BRIDE5"), self._colour_matched_dupatta_pool(),
+            seed_article_id="BRIDE5", occasion_slug="wedding_guest", gender="women",
+        )
+        accessory = self._accessory(look)
+        assert accessory is not None and accessory["article_id"] == "DUP1", accessory
+
+    @pytest.mark.parametrize(
+        ("slot", "anchor_class", "occasion", "gender", "product_type", "name", "expected"),
+        [
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Necklace Sets",
+             "Kundan Polki Necklace Set", True),
+            ("accessory", "ethnic_one_piece", "sangeet", "women", "earrings", "Gold Jhumka", True),
+            ("accessory", "ethnic_one_piece", "reception", "women", "Jewellery",
+             "Gold Plated Maang Tikka", True),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Bangles",
+             "Traditional Bridal Chooda", True),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Nose Ring",
+             "Pearl Nath", True),
+            # MED-1: hair ornaments, belts, brooches, cufflinks, rings, anklets are not bridal
+            # jewellery (6/30 'after' picks were a 'Jada Billa / Hair Accessory').
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Antique Ruby Green Jada Billa/ Hair Accessory", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Hair Accessories",
+             "Gold Hair Band", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Kundan Waist Belt Kamarbandh", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Pearl Brooch", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Silver Key Ring", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Gold Anklet Payal", False),
+            # MED-2: never for a men's look, and never a men's cufflink/brooch.
+            ("accessory", "ethnic_one_piece", "wedding_guest", "men", "Necklace",
+             "Gold Chain Necklace", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "men", "Cufflinks",
+             "Gold Cufflink Brooch Set", False),
+            # MED-3: hampers, gift sets, boxes and kits that merely mention jewellery.
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Hampers",
+             "Bridal Gift Box with Necklace and Earrings", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "Hampers",
+             "Wedding Hamper with Earrings", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Necklace Gift Set", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Earrings Combo Pack of 3", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "DIY Jewellery Making Kit Necklace", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "jewellery",
+             "Necklace Organiser Box", False),
+            # Veto: a "Bangle Box" is a non-garment typed jewellery, never a pick.
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "bangle",
+             "Red Velvet Embroidered Bangle Box", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "dupatta",
+             "Red Dupatta", False),
+            ("accessory", "ethnic_one_piece", "wedding_guest", "women", "bag",
+             "Gold Clutch", False),
+            ("accessory", "ethnic_one_piece", "office", "women", "necklace",
+             "Pendant Necklace", False),
+            ("accessory", "western_top", "wedding_guest", "women", "necklace",
+             "Gold Necklace", False),
+            ("footwear", "ethnic_one_piece", "wedding_guest", "women", "necklace",
+             "Gold Necklace", False),
+        ],
+    )
+    def test_bridal_jewellery_pick_predicate(
+        self, slot: str, anchor_class: str, occasion: str, gender: str, product_type: str,
+        name: str, expected: bool,
+    ) -> None:
+        from src.agents.outfit.composer import _is_bridal_jewellery_pick
+
+        item = {"product_type": product_type, "prod_name": name}
+        assert _is_bridal_jewellery_pick(slot, anchor_class, occasion, gender, item) is expected
+
+    @staticmethod
+    def _near_tied_jewellery_pool() -> object:
+        """Eight colourless bridal pieces from 4 stores with near-identical retrieval scores,
+        plus a dupatta and a hair ornament that must never be picked for variety."""
+
+        class _Pool:
+            def __init__(self) -> None:
+                self.queries: list[str] = []
+
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                self.queries.append(query)
+                words = set(query.lower().split())
+                if "heels" in words:
+                    return []
+                items = [
+                    {**_accessory_item(f"J{i}", f"Kundan Necklace Set {i}", "Necklace Sets",
+                                       0.01 + i * 1e-4),
+                     "colour": None, "store": f"store{i % 4}"}
+                    for i in range(8)
+                ]
+                items.append({**_accessory_item("H1", "Gold Jada Billa Hair Accessory", "jewellery",
+                                                0.05), "colour": None})
+                items.append(_accessory_item("DUP1", "Red Bridal Dupatta", "dupatta", 0.05))
+                return items
+
+        return _Pool()
+
+    def _picked_ids(self, anchor_ids: list[str]) -> list[str]:
+        out = []
+        for aid in anchor_ids:
+            look = compose_outfit(
+                _bridal_seed_row(aid), self._near_tied_jewellery_pool(),
+                seed_article_id=aid, occasion_slug="wedding_guest", gender="women",
+            )
+            acc = self._accessory(look)
+            assert acc is not None
+            out.append(acc["article_id"])
+        return out
+
+    def test_different_anchors_spread_across_near_tied_jewellery(self) -> None:
+        picks = self._picked_ids([f"BRIDE_{i}" for i in range(12)])
+        assert all(p.startswith("J") for p in picks), picks  # never a non-family item
+        assert len(set(picks)) >= 4, picks
+
+    def test_same_anchor_always_gets_the_same_piece(self) -> None:
+        assert self._picked_ids(["BRIDE_X"] * 3) == self._picked_ids(["BRIDE_X"]) * 3
+
+    # -- process-level cache of the fixed bridal pool sub-queries ------------------------------
+
+    @staticmethod
+    def _counting_retriever() -> object:
+        class _R:
+            def __init__(self) -> None:
+                self.calls: list[tuple[str, tuple]] = []
+
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                self.calls.append((query, tuple(sorted((filters or {}).items()))))
+                return [_accessory_item("J1", "Kundan Necklace Set", "Necklace Sets", 0.01)]
+
+        return _R()
+
+    def test_pool_cache_hit_returns_identical_candidates_without_a_search(self) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        first = _cached_pool_search(r, q, 40, {"gender": "women"})
+        second = _cached_pool_search(r, q, 40, {"gender": "women"})
+        assert first == second and len(r.calls) == 1
+
+    def test_pool_cache_returns_copies_callers_cannot_poison(self) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        first = _cached_pool_search(r, q, 40, {"gender": "women"})
+        first[0]["_slot"] = "accessory"
+        first.append({"article_id": "X"})
+        again = _cached_pool_search(r, q, 40, {"gender": "women"})
+        assert len(again) == 1 and "_slot" not in again[0]
+
+    @pytest.mark.parametrize(
+        "other",
+        [
+            {"gender": "men"},
+            {"gender": "women", "price_max": 5000.0},
+        ],
+    )
+    def test_pool_cache_misses_on_a_different_filter_or_budget(self, other: dict) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        _cached_pool_search(r, q, 40, {"gender": "women"})
+        _cached_pool_search(r, q, 40, other)
+        assert len(r.calls) == 2
+
+    def test_pool_cache_misses_on_a_different_query_k_or_store_view(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        f = {"gender": "women"}
+        monkeypatch.delenv("INCLUDE_NON_PUBLIC_STORES", raising=False)
+        _cached_pool_search(r, BRIDAL_JEWELLERY_POOL_QUERIES[0], 40, f)
+        _cached_pool_search(r, BRIDAL_JEWELLERY_POOL_QUERIES[1], 40, f)
+        _cached_pool_search(r, BRIDAL_JEWELLERY_POOL_QUERIES[0], 60, f)
+        monkeypatch.setenv("INCLUDE_NON_PUBLIC_STORES", "1")
+        _cached_pool_search(r, BRIDAL_JEWELLERY_POOL_QUERIES[0], 40, f)
+        assert len(r.calls) == 4
+
+    def test_pool_cache_is_keyed_by_index_identity(self) -> None:
+        """Swapping the index (a new retriever object) must miss; the old one is not kept alive."""
+        import gc
+        import weakref
+
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        old, new = self._counting_retriever(), self._counting_retriever()
+        _cached_pool_search(old, q, 40, {"gender": "women"})
+        _cached_pool_search(new, q, 40, {"gender": "women"})
+        assert len(old.calls) == 1 and len(new.calls) == 1
+        ref = weakref.ref(old)
+        del old
+        gc.collect()
+        assert ref() is None
+
+    def test_pool_cache_does_not_share_entries_with_a_wrapping_retriever(self) -> None:
+        """MED-1: a wrapper with its own search (like _BiasedRetriever, which also has a
+        `_retriever` attribute) must not be cached under the wrapped retriever's key."""
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        plain = self._counting_retriever()
+
+        class _Wrapper:
+            def __init__(self, inner: object) -> None:
+                self._retriever = inner
+                self.calls = 0
+
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                self.calls += 1
+                return [_accessory_item("BIASED", "Biased Necklace", "Necklace Sets", 0.01)]
+
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        biased = _Wrapper(plain)
+        got_biased = _cached_pool_search(biased, q, 40, {"gender": "women"})
+        got_plain = _cached_pool_search(plain, q, 40, {"gender": "women"})
+        assert biased.calls == 1 and len(plain.calls) == 1
+        assert got_biased[0]["article_id"] == "BIASED" and got_plain[0]["article_id"] == "J1"
+
+    def test_pool_cache_is_shared_through_the_per_compose_memo(self) -> None:
+        from src.agents.outfit.composer import (
+            BRIDAL_JEWELLERY_POOL_QUERIES,
+            _cached_pool_search,
+            _SearchMemo,
+        )
+
+        plain = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        _cached_pool_search(_SearchMemo(plain), q, 40, {"gender": "women"})
+        _cached_pool_search(plain, q, 40, {"gender": "women"})
+        assert len(plain.calls) == 1
+
+    @pytest.mark.parametrize("env", ["HYGIENE_RETYPE", "HYGIENE_GENDER_FIX"])
+    def test_pool_cache_misses_when_a_hygiene_switch_flips(
+        self, env: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """MED-3: HybridRetriever.search depends on the hygiene switches, so must the key."""
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES, _cached_pool_search
+
+        r = self._counting_retriever()
+        q = BRIDAL_JEWELLERY_POOL_QUERIES[0]
+        monkeypatch.delenv(env, raising=False)
+        _cached_pool_search(r, q, 40, {"gender": "women"})
+        monkeypatch.setenv(env, "0")
+        _cached_pool_search(r, q, 40, {"gender": "women"})
+        assert len(r.calls) == 2
+
+    def test_over_budget_bridal_jewellery_is_never_picked(self) -> None:
+        """MED-2: the bonus must not bypass the budget gate. The look's seed costs 1,999 (the
+        hermetic anchor); with a 4,000 budget a 9,000 necklace set cannot be afforded, an
+        affordable piece can."""
+
+        class _Pool:
+            def search(self, query: str, top_k: int = 20, filters: dict | None = None) -> list[dict]:
+                if "heels" in query.lower().split():
+                    return []
+                dear = {**_accessory_item("DEAR", "Kundan Necklace Set", "Necklace Sets", 0.05),
+                        "colour": None, "price_inr": 9000.0}
+                cheap = {**_accessory_item("CHEAP", "Plain Necklace Set", "Necklace Sets", 0.001),
+                         "colour": None, "price_inr": 400.0}
+                return [dear, cheap]
+
+        look = compose_outfit(
+            _bridal_seed_row("BRIDE_BUDGET"), _Pool(), seed_article_id="BRIDE_BUDGET",
+            occasion_slug="wedding_guest", gender="women", budget_inr=4000.0,
+        )
+        acc = self._accessory(look)
+        assert acc is not None and acc["article_id"] == "CHEAP", acc
+        assert (look.get("budget_total_inr") or 0) <= 4000.0
+
+    def test_compose_twice_issues_each_pool_query_once(self) -> None:
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES
+
+        pool = self._near_tied_jewellery_pool()
+        for aid in ("BRIDE_A", "BRIDE_B"):
+            compose_outfit(
+                _bridal_seed_row(aid), pool, seed_article_id=aid,
+                occasion_slug="wedding_guest", gender="women",
+            )
+        for q in BRIDAL_JEWELLERY_POOL_QUERIES:
+            assert pool.queries.count(q) == 1, (q, pool.queries)
+
+    def test_pool_queries_are_budget_independent_so_budgeted_looks_hit_the_cache(self) -> None:
+        """A budget must not make the fixed pool queries miss (price_max varies per request);
+        the budget gate still filters every candidate afterwards."""
+        from src.agents.outfit.composer import BRIDAL_JEWELLERY_POOL_QUERIES
+
+        pool = self._near_tied_jewellery_pool()
+        for aid, budget in (("BRIDE_C", 9000.0), ("BRIDE_D", 12000.0), ("BRIDE_E", 7777.0)):
+            compose_outfit(
+                _bridal_seed_row(aid), pool, seed_article_id=aid,
+                occasion_slug="wedding_guest", gender="women", budget_inr=budget,
+            )
+        for q in BRIDAL_JEWELLERY_POOL_QUERIES:
+            assert pool.queries.count(q) <= 1, (q, pool.queries.count(q))
+
+    def test_kids_item_never_gets_the_bonus(self) -> None:
+        from src.agents.outfit.composer import _is_bridal_jewellery_pick
+
+        item = {"product_type": "Necklace Sets", "prod_name": "Girls Kids Necklace Set"}
+        assert _is_bridal_jewellery_pick(
+            "accessory", "ethnic_one_piece", "wedding_guest", "women", item
+        ) is False
+
+    def test_mens_pathani_anchor_never_gets_a_jewellery_bonus(self) -> None:
+        """MED-2 end to end: a men's one-piece ethnic anchor on wedding_guest keeps the
+        pre-fix accessory choice (the jewellery pick is not boosted over a better-scored one)."""
+        from src.agents.outfit import composer
+
+        item = {"product_type": "Necklace", "prod_name": "Kundan Necklace Set", "gender": "men"}
+        assert composer._is_bridal_jewellery_pick(
+            "accessory", "ethnic_one_piece", "wedding_guest", "men", item
+        ) is False
+
 
 # ---------------------------------------------------------------------------
 # 9. Offline real-index composition checks (requires_index)
@@ -1949,15 +2304,6 @@ class TestOfflineRealIndexCompositionEvidence:
             )
             assert accessory is not None, f"accessory slot empty for {ptype} anchor {seed_id}"
 
-    @pytest.mark.xfail(
-        strict=True,
-        reason=(
-            "Known gap, surfaced by PR #153 (non-garment filter): over these 30 public seeds real "
-            "jewellery wins the bridal accessory slot 0 times. On master the test passed only "
-            "because 2 trials were won by a 'Bangle Box' (a non-garment). strict=True so the "
-            "test fails loudly the day the composer really fixes it; then remove this marker."
-        ),
-    )
     @pytest.mark.eval_statistical
     def test_bridal_wedding_look_has_a_real_shot_at_jewellery(
         self, _unified_index: tuple, monkeypatch: pytest.MonkeyPatch
@@ -1992,6 +2338,10 @@ class TestOfflineRealIndexCompositionEvidence:
         So each trial now uses its own explicit PUBLIC women's ethnic anchor
         (deterministic sample, random_state=42) and the public-only serving
         mode is pinned, which is what users get. The assertion is unchanged.
+
+        2026-12-17: the composer gap is fixed (composer.BRIDAL_JEWELLERY_BONUS); the xfail(strict)
+        from PR #153 is removed. Measured on these 30 seeds: real jewellery 0/30 before, 30/30
+        after (scripts/bridal_jewellery_hit_rate.py, reports/bridal-jewellery/).
         """
         from src.config.store_registry import public_stores
 
@@ -2022,15 +2372,12 @@ class TestOfflineRealIndexCompositionEvidence:
             if accessory is None:
                 continue
             accessory_fill_count += 1
-            text = (
-                (accessory.get("product_type") or "") + " " + (accessory.get("prod_name") or "")
-            ).lower()
             # A "Bangle Box" / "Jewellery Box" is not jewellery (2026-11-30, PR #153): the 2 wins
             # this test used to count on the public index were both ishhaara "Red Orange Velvet
             # Embroidered Bangle Box" rows, which the non-garment filter now removes.
-            is_box = is_non_fashion_item(accessory.get("product_type"), accessory.get("prod_name"))
-            words = ("jewel", "necklace", "earring", "bangle", "jhumka")
-            if not is_box and any(w in text for w in words):
+            # MED-1 (2026-12-17): count only the composer's narrow bridal definition (a hair
+            # ornament or belt typed "jewellery" is not a win).
+            if bridal_jewellery_family(accessory) is not None:
                 jewellery_wins += 1
 
         print(f"\n=== bridal wedding_guest accessory slot: {n_trials} trials ===")
