@@ -52,7 +52,7 @@ jobs:
           key: onnx-models-${{ hashFiles('scripts/export_onnx.py', 'requirements-export.txt') }}
 
       - name: Upload sha256 list
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: onnx-sha256
           path: onnx-sha256.txt

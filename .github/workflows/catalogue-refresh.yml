@@ -138,7 +138,7 @@ jobs:
           # which source seeded the run (builds/<id> or the legacy served layout) and each file's size
           { echo "## Seed source"; echo '```json'; cat seed/seed_source.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: catalogue-refresh-seed
           path: |
@@ -292,7 +292,7 @@ jobs:
 
       # Uploaded BEFORE the build: crawl progress must survive a build that fails or is cancelled.
       - name: Upload fetch progress (artifact)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: catalogue-refresh-fetch
           path: |
@@ -405,7 +405,7 @@ jobs:
 
       - name: Upload state and report (artifacts only)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: catalogue-refresh-state
           path: |
@@ -427,7 +427,7 @@ jobs:
 
       # The build directory the publish job validates and (only with publish=true) uploads.
       - name: Upload the build directory (artifact)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: catalogue-refresh-build
           path: build
@@ -523,7 +523,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$RC"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: catalogue-refresh-summary
