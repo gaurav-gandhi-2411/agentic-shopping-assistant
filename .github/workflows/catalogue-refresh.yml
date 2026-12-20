@@ -603,7 +603,11 @@ jobs:
       GCP_DEPLOY_SERVICE_ACCOUNT: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
 
   # Retention runs ONLY after a successful rollout (new build serving 100 %, post-shift check
-  # passed). It sets customTime; the bucket lifecycle rule deletes 2 days later. Never deletes.
+  # passed). It sets customTime; the bucket lifecycle rule deletes 1 day later (soft delete is OFF,
+  # zero-cost rule: the any-revision reference rule + this 1-day delay is the protection). Never
+  # deletes. The publisher cannot read Cloud Run, so the deployer's short-lived access token is
+  # handed to expire_builds.py through an env var (never an argument, never an expression in run:)
+  # and used ONLY to re-read the service and every revision right before each customTime write.
   retain:
     needs: [publish, rollout]
     if: ${{ !cancelled() && needs.rollout.result == 'success' }}
@@ -625,10 +629,12 @@ jobs:
         run: python -m pip install --quiet "google-cloud-storage>=2.14.0"
 
       - name: Authenticate as the deployer (Cloud Run read)
+        id: deployer_auth
         uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOYER_SA }}
+          token_format: access_token  # masked by the action; used only for the pre-marking re-check
 
       - uses: google-github-actions/setup-gcloud@v3
 
@@ -650,9 +656,12 @@ jobs:
           service_account: ${{ env.PUBLISHER_SA }}
 
       - name: Mark builds beyond the 3 newest (never a referenced one) for the lifecycle rule
+        env:
+          RUN_ACCESS_TOKEN: ${{ steps.deployer_auth.outputs.access_token }}
         run: |
           python scripts/ops/expire_builds.py --bucket "$BUCKET" --service-json service.json \
-            --revisions-dir revs --keep 3 --apply
+            --revisions-dir revs --keep 3 --apply \
+            --project "$GCP_PROJECT" --region "$REGION" --service "$SERVICE"
 
   # Separate job so only IT holds issues: write. Publish=false runs never alert (a rehearsal is not
   # a production event; the refused drops are in the build job's step summary instead). ANY failed
