@@ -148,7 +148,11 @@ version stays 2 and older files read as `{}`).
   after a complete page-mode pass (changed 2026-12-20; the report counts what the old rule would have
   dropped as `known_ids_would_drop`, not applied). The only absence-based drop is a complete sitemap
   (section 8). A fetched item that is sold out or unpriced is dropped as before (it was observed). A
-  PARTIAL non-incremental feed is carried whole (`partial_not_incremental`). The shrink guard
+  PARTIAL non-incremental feed is carried whole (`partial_not_incremental`). A whole-feed
+  (non-incremental, OK) read has no sitemap either, so base rows absent from it are carried too
+  (`feed_absent_would_drop` reports what the old rule would have dropped; the workflow currently
+  produces no such feeds). A carried store zeroes its `retained`, `sitemap_dropped` and
+  would-drop fields. The shrink guard
   still applies; a carried-over store does not advance its cursor.
 - Embedders: `RealEmbedder` calls the production loaders (`dense_search.load_text_encoder`,
   `get_clip_encoder`: ONNX by default), pinned by `tests/test_incremental_embedder_parity.py`
@@ -173,8 +177,8 @@ version stays 2 and older files read as `{}`).
   25,000 items. A non-429, non-challenge error (`http_error` or 404) with >= 24,000 handles known
   switches the store to sitemap-driven fetching (`crawl: sitemap`): the sitemap handles not yet known
   are fetched one by one within the shared request budget (7d), the rest queued in the persisted
-  handle map. While queued, `known_ids` is not authoritative (nothing is
-  dropped); when the queue is empty the crawl becomes `complete`. Same etiquette as everywhere.
+  handle map. `known_ids` never drops a row, queued or not (only a
+  complete sitemap does); when the queue is empty the crawl becomes `complete`. Same etiquette as everywhere.
 - State schema 3: the row JSON is one utf-8 blob plus offsets. The v2 fixed-width unicode column
   cost 4 bytes x the longest row x rows and a full copy for the checksum. v2 files stay readable.
   The builder loads one store raw pages at a time (`FeedStore.loader`).

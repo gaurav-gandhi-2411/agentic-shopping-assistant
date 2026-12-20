@@ -298,6 +298,9 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         # rows the retired known_ids absence rule would have dropped (known_authoritative or no
         # sitemap): REPORTED ONLY, they are carried. 0 when that rule would not have applied.
         "known_ids_would_drop": 0,
+        # whole-feed (non-incremental) stores: base rows absent from the feed that the old rule
+        # would have dropped; REPORTED ONLY, they are carried.
+        "feed_absent_would_drop": 0,
         "state_rows": 0,  # rows the previous state (the base) held for this store
         # Sitemap-drop rule, every incremental store: base rows with a handle in / not in the
         # current full sitemap (0/0 when the sitemap was unavailable), and rows dropped for it.
@@ -358,6 +361,14 @@ def build_incremental(
             rep["carried_over"] = len(prev_rows)
             rep["kept"] = len(prev_rows)
             rep["carry_reason"] = reason
+            # a carried store dropped and retained nothing: no field may claim otherwise
+            for k in (
+                "retained",
+                "sitemap_dropped",
+                "known_ids_would_drop",
+                "feed_absent_would_drop",
+            ):
+                rep[k] = 0
             out_rows.extend(prev_rows[k] for k in sorted(prev_rows))
 
         if feed is not None and feed.status == PARTIAL and not feed.incremental:
@@ -448,7 +459,14 @@ def build_incremental(
             rep["sitemap_dropped"] = len(sitemap_dropped)
             rep["sitemap_absent_refetched"] = len(plan.drop & set(items))
         else:
-            rep["sitemap_note"] = "no_sitemap"  # whole-feed fetch: absent ids drop by themselves
+            # Whole-feed (legacy fetch_pass) read: it has no sitemap, and absence from a feed never
+            # proves a product gone (architect rule), so unfetched base rows are carried. The count
+            # the old rule would have dropped is reported only (``feed_absent_would_drop``).
+            rep["sitemap_note"] = "no_sitemap"
+            unknown = {i for i, it in items.items() if not it["availability_known"]}
+            retained = {i for i in prev_rows if i not in items or i in unknown}
+            rep["feed_absent_would_drop"] = sum(1 for i in retained if i not in items)
+            rep["retained"] = len(retained)
         kept_ids = unchanged | set(prepared) | retained
         # Rows dropped because the full sitemap no longer lists them are verified removals, not a
         # suspicious shrink: they must not trip the guard (mohanlalsons: ~94% of its rows are gone).
@@ -545,6 +563,7 @@ def build_incremental(
         "carried_over",
         "retained",
         "known_ids_would_drop",
+        "feed_absent_would_drop",
         "availability_unknown",
         "state_rows",
         "base_matched",
@@ -594,6 +613,7 @@ def to_markdown(report: dict[str, Any]) -> str:
         "carried_over",
         "retained",
         "known_ids_would_drop",
+        "feed_absent_would_drop",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",
