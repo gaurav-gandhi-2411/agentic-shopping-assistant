@@ -9,9 +9,9 @@
 # Install against the PyTorch CPU index so torch never resolves to a CUDA build:
 #   pip install --index-url https://download.pytorch.org/whl/cpu \
 #       --extra-index-url https://pypi.org/simple -r requirements-export.txt
-torch==2.15.0
+torch==2.16.0
 sentence-transformers==5.7.0
-transformers==5.10.4
+transformers==5.27.1
 # transformers 5.10.4 constrains tokenizers to <0.23; the runtime pin in requirements.txt is the
 # same version so the tokenizer.json written here is read by the identical library.
 tokenizers==0.22.2
@@ -19,4 +19,4 @@ onnx==1.23.2
 onnxruntime==1.32.0
 numpy==2.4.6
 pillow==13.0.0
-tqdm==4.70.1
+tqdm==4.70.2
