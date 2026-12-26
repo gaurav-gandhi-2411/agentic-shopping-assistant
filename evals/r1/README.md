@@ -131,8 +131,9 @@ Script order, for reference:
 | pass | scripts |
 |---|---|
 | first | `gen.py`, `topup.py`, `process.py`, `finalize.py` |
-| second | `gen2.py`, `dedupe2.py`, `prep_screen.py`, `prep_screen2.py`, `run_judges.sh` (`judge.py`), `resample.py`, `split.py`, `summary.py` |
+| second | `gen2.py`, `dedupe2.py`, `prep_screen.py`, `prep_screen2.py`, `run_judges.sh` (`judge.py`), `analyze.py`, `resample.py`, `split.py`, `summary.py` |
 
 Each pass has its own work directory, and the second reads the first pass's outputs from `DIR/in/`.
-`common.py` and `consensus.py` are shared modules. `summary.py` also reads `judge_stats.json`, which
-was written by a one-off analysis script (using `consensus.py`) that is not in `build_scripts/`.
+`common.py` and `consensus.py` are shared modules. `analyze.py` writes `judge_stats.json`, which
+`summary.py` reads. It needs `screen_input700.jsonl` and `in/queries.jsonl`, which are not committed.
+One-off timing and probe scripts from the build are not in `build_scripts/`.
