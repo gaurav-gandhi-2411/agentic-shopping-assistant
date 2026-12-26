@@ -24,6 +24,29 @@ section 4. They do not repeat the launch gate in section 3.
   (exit 0) allow the rollout.
 - **Dead links:** n=40 from carried-over rows, plus n=40 overall.
 
+### Amendment 2026-12-27: sitemap first for stores with no saved crawl position
+
+Architect and GG decision, recorded before any run it applies to. **It changes the fetch procedure only.
+The thresholds, the verdict rules and the request limits in this document and in
+`incremental-build-rules.md` are unchanged.**
+
+- **Why.** The seeded served index carries no saved crawl positions. Without a position a store starts a
+  page crawl, which never reads a sitemap. Only a complete sitemap can drop a row, so nothing could be
+  dropped and the verdict would be INCONCLUSIVE whatever the stores answered.
+- **What changes.** A store that has rows in the previous state but no saved position reads its sitemap
+  first. It then starts the page crawl with what is left of the same per-store request budget.
+- **What a sitemap read allows.** A complete sitemap makes the existing drop rule run (every child
+  answered 200 and parsed, and at least 80% of the previous row count is listed). An incomplete, missing,
+  empty or errored sitemap drops nothing: the store's rows are carried over.
+- **What stays the same.**
+  - Pages never prove absence. No store, libas included, drops a row because a page pass did not list it.
+  - The budgets: 60 requests per store, 40 for the 13 slow stores, 70 for libas, with the same gaps and
+    the same stop on HTTP 429. Sitemap requests count against the budget.
+  - A store with a saved position behaves exactly as before.
+- **Consequence for the report.** Requests saved by page mode are measured only for stores that already
+  have a position. A run in which every store starts without one reports none saved.
+- Positions from earlier dry runs are not reused.
+
 ## 2. Ranking quality and live behaviour
 
 - **nDCG@5 (consensus labels):** the new index is at least -0.03 against the current served index.
