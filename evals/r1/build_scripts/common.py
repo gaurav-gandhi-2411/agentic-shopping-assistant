@@ -3,6 +3,7 @@ from __future__ import annotations
 # Shared constants, prompts and taggers for the R1 query-set build scripts (see ../README.md).
 import argparse
 import json
+import os
 import re
 import urllib.request
 from pathlib import Path
@@ -48,6 +49,26 @@ SYSTEM = (
 )
 
 
+def is_inside_frozen(path: Path) -> bool:
+    """Return True if path is evals/r1/ or lies under it.
+
+    Compares the path text, then filesystem identity (os.path.samefile) of the path and each of
+    its parents, which catches other spellings such as extended-length or UNC admin-share forms.
+    Not complete: an alias rooted below evals/r1/ (a network share or substituted drive that
+    points into a subdirectory of it) has no parent equal to evals/r1/ and can go unnoticed, as
+    can a filesystem that does not report stable file identities.
+    """
+    if path == REPO_R1_DIR or REPO_R1_DIR in path.parents:
+        return True
+    for candidate in (path, *path.parents):
+        try:
+            if os.path.samefile(candidate, REPO_R1_DIR):
+                return True
+        except OSError:  # does not exist yet; its parents are still checked
+            continue
+    return False
+
+
 def parse_cli(description: str, argv: list[str] | None = None) -> tuple[Path, list[str]]:
     """Return (resolved work dir, positional args); refuse a work dir inside evals/r1/."""
     ap = argparse.ArgumentParser(description=description)
@@ -55,7 +76,7 @@ def parse_cli(description: str, argv: list[str] | None = None) -> tuple[Path, li
     ap.add_argument("args", nargs="*", help="script-specific positional arguments")
     ns = ap.parse_intermixed_args(argv)
     work = ns.work_dir.resolve()
-    if work == REPO_R1_DIR or REPO_R1_DIR in work.parents:
+    if is_inside_frozen(work):
         ap.error("--work-dir must be outside evals/r1/ (those files are frozen)")
     return work, ns.args
 
@@ -215,3 +236,7 @@ SCHEMA = {
         "required": ["query", "hinglish", "gender", "has_budget"],
     },
 }
+
+
+if __name__ == "__main__":  # run_judges.sh calls this before it writes anything
+    parse_cli("Exit non-zero if --work-dir is inside evals/r1/")
