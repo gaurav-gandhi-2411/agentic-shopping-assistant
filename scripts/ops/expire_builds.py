@@ -24,6 +24,13 @@ Re-check: the snapshot files are only a plan. With ``--apply``, immediately befo
 Knative v1 endpoint, with the deployer's access token from the environment; the publisher
 identity cannot read Cloud Run) and a build the fresh data references is skipped. A failed or empty
 fresh fetch stops marking at once (exit non-zero, the remaining builds are reported as skipped).
+
+Safety net (verifier MED-2): a build that ALREADY carries a ``customTime`` on any object but is
+referenced (snapshot or the fresh read) is on the lifecycle rule's delete path. It is reported in
+``marked_but_referenced``; with ``--apply`` its ``customTime`` is moved FORWARD to 2100-01-01 (GCS
+allows customTime only to increase, never to be removed or lowered; ``daysSinceCustomTime >= 1``
+then never matches) and the run exits ``EXIT_MARKED_REFERENCED`` so the ``alert`` job raises an
+issue. A rescued build is retained until an owner cleans it up by hand; it is not reported again.
 """
 
 from __future__ import annotations
@@ -51,7 +58,10 @@ TOKEN_ENV_DEFAULT = "RUN_ACCESS_TOKEN"  # noqa: S105 - the NAME of an env var, n
 DEFAULT_KEEP = 3
 HTTP_TIMEOUT_S = 30
 MAX_PAGES = 100
-EXIT_OK, EXIT_USAGE, EXIT_INPUT, EXIT_STORE = 0, 2, 3, 4
+EXIT_OK, EXIT_USAGE, EXIT_INPUT, EXIT_STORE, EXIT_MARKED_REFERENCED = 0, 2, 3, 4, 5
+# Rescue target: far enough that ``daysSinceCustomTime >= 1`` can never match. GCS lets customTime
+# only increase, so a rescued build stays until an owner cleans it up by hand.
+FAR_FUTURE = datetime(2100, 1, 1, tzinfo=timezone.utc)
 
 RunState = tuple[dict[str, Any], dict[str, dict[str, Any]]]
 HttpGet = Callable[[str, Mapping[str, str]], Any]
@@ -291,13 +301,69 @@ def plan(
     referenced = referenced_build_ids(service, revisions)
     selected = select_builds_to_expire(complete, referenced, keep)
     marked = {b for b in selected if store.custom_time_of(b) is not None}
+    # A referenced build that already carries ANY customTime (one object is enough: the lifecycle
+    # rule is per object) is on the delete path although a revision pins it (verifier MED-2).
+    marked_but_referenced = marked_and_referenced(store, referenced)
     return {
         "builds": complete,
         "keep_newest": complete[-keep:],
         "referenced": sorted(referenced),
         "expire": without_marked(selected, marked),  # newly marked by this run
         "already_marked": sorted(marked),  # waiting for the lifecycle rule
+        "marked_but_referenced": marked_but_referenced,  # --apply rescues these, exit non-zero
     }
+
+
+def marked_and_referenced(store: rs.BuildStore, referenced: Collection[str]) -> list[str]:
+    """Referenced builds with ANY object whose ``customTime`` is before ``FAR_FUTURE``.
+
+    A build already rescued (every marked object at ``FAR_FUTURE``) is safe and not reported again,
+    so a rescued build that stays referenced does not fail the job every day.
+    """
+    return [b for b in on_delete_path(store) if b in referenced]
+
+
+def on_delete_path(store: rs.BuildStore) -> list[str]:
+    """Builds with ANY object whose ``customTime`` is before ``FAR_FUTURE`` (lifecycle will match)."""
+    return sorted(
+        b
+        for b in store.list_build_ids()
+        if any(t is not None and t < FAR_FUTURE for t in store.object_custom_times(b).values())
+    )
+
+
+def rescue_marked_referenced(
+    store: rs.BuildStore, snapshot_hits: list[str], fetcher: RunFetcher
+) -> dict[str, Any]:
+    """Move ``customTime`` forward to ``FAR_FUTURE`` on every referenced, already marked build.
+
+    ``snapshot_hits`` come from the plan; the fresh Cloud Run state may add builds referenced since
+    (one extra read). A failed fresh read does NOT stop the rescue (the snapshot already proves the
+    reference): it is only reported in ``rescue_error``. customTime can only increase, so the
+    marking is permanent: the build is kept until an owner cleans it up manually. A failed write is
+    recorded in ``rescue_failed`` and the other builds are still rescued.
+    """
+    hits = set(snapshot_hits)
+    out: dict[str, Any] = {"rescued": {}, "rescue_failed": {}, "rescue_error": None}
+    if not hits and not on_delete_path(store):
+        return out  # nothing is marked anywhere: no fresh read needed
+    try:
+        service, revisions = fetcher.fetch()
+        fresh = referenced_build_ids(service, revisions)
+        hits |= set(marked_and_referenced(store, fresh))
+    except InputError as exc:
+        out["rescue_error"] = f"fresh re-check failed ({exc}); rescued the snapshot's builds only"
+    for build in sorted(hits):
+        _rescue_one(store, build, out)
+    return out
+
+
+def _rescue_one(store: rs.BuildStore, build: str, out: dict[str, Any]) -> None:
+    """Rescue one build into ``out["rescued"]``; a failed write goes to ``out["rescue_failed"]``."""
+    try:
+        out["rescued"][build] = store.extend_custom_time(build, FAR_FUTURE)
+    except Exception as exc:  # noqa: BLE001 - google exceptions are imported lazily; alerted in main
+        out["rescue_failed"][build] = f"{type(exc).__name__}: {exc}"
 
 
 def mark_with_recheck(
@@ -307,11 +373,13 @@ def mark_with_recheck(
 
     Per build (not once per run) so the window between "checked" and "marked" is one API round
     trip; a handful of builds a day makes the extra reads negligible. A build the fresh data
-    references is skipped. If a fresh read fails or is unusable nothing further is marked and the
-    remaining builds are returned in ``skipped_unchecked`` with ``error`` set.
+    references is skipped; if it is nevertheless on the delete path (partly marked) it is also
+    returned in ``referenced_on_delete_path``. If a fresh read fails or is unusable nothing further
+    is marked and the remaining builds are returned in ``skipped_unchecked`` with ``error`` set.
     """
     out: dict[str, Any] = {
         "marked": {},
+        "referenced_on_delete_path": [],
         "skipped_referenced": [],
         "skipped_unchecked": [],
         "error": None,
@@ -326,6 +394,9 @@ def mark_with_recheck(
             return out
         if build in fresh:
             out["skipped_referenced"].append(build)
+            times = store.object_custom_times(build).values()
+            if any(t is not None and t < FAR_FUTURE for t in times):
+                out["referenced_on_delete_path"].append(build)
             continue
         out["marked"][build] = store.set_custom_time(build, now)
     return out
@@ -373,9 +444,15 @@ def main(
         base: rs.BuildStore = store if store is not None else rs.GcsBuildStore(args.bucket)
         result = plan(base if args.apply else rs.ReadOnlyStore(base), service, revisions, args.keep)
         if fetcher is not None and args.apply:
+            # Rescue first (most urgent), then the normal marking.
+            result.update(rescue_marked_referenced(base, result["marked_but_referenced"], fetcher))
             result.update(
                 mark_with_recheck(base, result["expire"], fetcher, datetime.now(timezone.utc))
             )
+            late = result.pop("referenced_on_delete_path")
+            result["marked_but_referenced"] = sorted({*result["marked_but_referenced"], *late})
+            for build in late:
+                _rescue_one(base, build, result)
     except (InputError, OSError, ValueError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return EXIT_INPUT
@@ -383,9 +460,34 @@ def main(
         print(f"ERROR: {exc}", file=sys.stderr)
         return EXIT_STORE
     print(json.dumps(result, indent=2, sort_keys=True))
+    failed = result.get("rescue_failed")
+    if failed:
+        print(
+            f"ALERT: rescue FAILED, referenced build(s) may still be deleted: {failed}; "
+            "an owner must act now",
+            file=sys.stderr,
+        )
     if result.get("error"):
         print(f"REFUSED: {result['error']}", file=sys.stderr)
         return EXIT_INPUT
+    if failed:
+        return EXIT_MARKED_REFERENCED
+    if result.get("rescue_error") and on_delete_path(base):
+        # The fresh read failed, so a reference to a marked build cannot be ruled out: alert.
+        print(
+            f"ALERT: {result['rescue_error']}; builds on the delete path: {on_delete_path(base)}",
+            file=sys.stderr,
+        )
+        return EXIT_MARKED_REFERENCED
+    if result["marked_but_referenced"] or result.get("rescued"):
+        # Fails the job so the `alert` job raises an issue: a pinned build was on the delete path.
+        print(
+            "ALERT: build(s) referenced by a revision carried a customTime: "
+            f"{sorted(set(result['marked_but_referenced']) | set(result.get('rescued') or {}))}"
+            + (" (rescued: customTime moved to 2100, owner must clean up by hand)" if args.apply else ""),
+            file=sys.stderr,
+        )
+        return EXIT_MARKED_REFERENCED
     return EXIT_OK
 
 

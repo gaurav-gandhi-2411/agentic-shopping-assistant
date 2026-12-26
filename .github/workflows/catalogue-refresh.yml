@@ -601,6 +601,9 @@ jobs:
     secrets:
       GCP_DEPLOY_WIF_PROVIDER: ${{ secrets.GCP_DEPLOY_WIF_PROVIDER }}
       GCP_DEPLOY_SERVICE_ACCOUNT: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+      # read-only CI index reader, for deploy.yml's index-preflight job (refuses a marked build)
+      WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
+      WIF_SERVICE_ACCOUNT: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
   # Retention runs ONLY after a successful rollout (new build serving 100 %, post-shift check
   # passed). It sets customTime; the bucket lifecycle rule deletes 1 day later (soft delete is OFF,

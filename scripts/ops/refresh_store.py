@@ -58,12 +58,39 @@ class BuildStore(Protocol):
         ...
 
     def set_custom_time(self, build_id: str, when: datetime) -> int:
-        """Set ``customTime`` on every object of the build; returns the object count."""
+        """Set ``customTime`` on every object of the build that is earlier or unset (never lowers
+        one, as GCS refuses a decrease); returns the number of objects changed."""
         ...
 
     def custom_time_of(self, build_id: str) -> datetime | None:
         """``customTime`` when EVERY object of the build carries one (the earliest), else None."""
         ...
+
+    def object_custom_times(self, build_id: str) -> dict[str, datetime | None]:
+        """``name -> customTime`` (None when unset) for every object of the build.
+
+        The bucket lifecycle rule acts per OBJECT, so "is this build on the delete path" is true
+        when ANY value is set (``custom_time_of`` answers only for a fully marked build).
+        """
+        ...
+
+    def extend_custom_time(self, build_id: str, when: datetime) -> int:
+        """Move ``customTime`` FORWARD to ``when`` on every object that is earlier or unset.
+
+        GCS allows customTime only to increase (never to be removed or moved back), so an object
+        already at or beyond ``when`` is left alone. Returns the number of objects changed.
+        """
+        ...
+
+
+def any_custom_time(store: BuildStore, build_id: str) -> datetime | None:
+    """Earliest ``customTime`` carried by ANY object of the build, else None.
+
+    A build with even one marked object is on the lifecycle rule's delete path (the rule matches
+    per object), so "not marked" must mean that no object carries one.
+    """
+    times = [t for t in store.object_custom_times(build_id).values() if t is not None]
+    return min(times) if times else None
 
 
 def _check_id(build_id: str) -> None:
@@ -142,9 +169,20 @@ class LocalBuildStore:
 
     def set_custom_time(self, build_id: str, when: datetime) -> int:
         # Local stand-in: a hidden sidecar file (excluded from list_objects) holds the time.
+        # GCS refuses a decrease: an already later (e.g. half-rescued) build is left as it is.
+        current = self.custom_time_of(build_id)
+        if current is not None and current >= when:
+            return 0
         n = len(self.list_objects(build_id))
         (self._dir(build_id) / ".customtime").write_text(when.isoformat(), encoding="utf-8")
         return n
+
+    def object_custom_times(self, build_id: str) -> dict[str, datetime | None]:
+        when = self.custom_time_of(build_id)  # the sidecar marks every object at once
+        return {name: when for name in self.list_objects(build_id)}
+
+    def extend_custom_time(self, build_id: str, when: datetime) -> int:
+        return self.set_custom_time(build_id, when)
 
     def custom_time_of(self, build_id: str) -> datetime | None:
         marker = self._dir(build_id) / ".customtime"
@@ -220,19 +258,30 @@ class GcsBuildStore:
             raise StoreError("uploaded object list or sizes differ from the local build")
 
     def set_custom_time(self, build_id: str, when: datetime) -> int:
-        _check_id(build_id)
-        prefix = f"{PREFIX}{build_id}/"
-        n = 0
-        for blob in self._bkt().list_blobs(prefix=prefix):
-            blob.custom_time = when
-            blob.patch()  # metadata only; needs storage.objects.update, never delete
-            n += 1
-        return n
+        # Objects already at or beyond ``when`` are skipped (GCS answers 400 "cannot be decreased"):
+        # a half-rescued build must not crash retention. Returns the number of objects changed.
+        return self.extend_custom_time(build_id, when)
 
     def custom_time_of(self, build_id: str) -> datetime | None:
         _check_id(build_id)
         times = [b.custom_time for b in self._bkt().list_blobs(prefix=f"{PREFIX}{build_id}/")]
         return min(times) if times and all(t is not None for t in times) else None
+
+    def object_custom_times(self, build_id: str) -> dict[str, datetime | None]:
+        _check_id(build_id)
+        prefix = f"{PREFIX}{build_id}/"
+        return {b.name[len(prefix) :]: b.custom_time for b in self._bkt().list_blobs(prefix=prefix)}
+
+    def extend_custom_time(self, build_id: str, when: datetime) -> int:
+        _check_id(build_id)
+        n = 0
+        for blob in self._bkt().list_blobs(prefix=f"{PREFIX}{build_id}/"):
+            if blob.custom_time is not None and blob.custom_time >= when:
+                continue  # GCS refuses a decrease; never lower an object
+            blob.custom_time = when
+            blob.patch()  # metadata only; needs storage.objects.update, never delete
+            n += 1
+        return n
 
 
 class ReadOnlyStore:
@@ -261,3 +310,9 @@ class ReadOnlyStore:
 
     def custom_time_of(self, build_id: str) -> datetime | None:
         return self._inner.custom_time_of(build_id)
+
+    def object_custom_times(self, build_id: str) -> dict[str, datetime | None]:
+        return self._inner.object_custom_times(build_id)
+
+    def extend_custom_time(self, build_id: str, when: datetime) -> int:
+        raise StoreError("read-only store (dry run): extend_custom_time refused")
