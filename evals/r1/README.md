@@ -95,13 +95,13 @@ largest-remainder allocation in each cell. Per-cell counts are in `split_manifes
 - GPU kernels are not guaranteed to give bit-identical results, so a re-run could flip a few borderline
   labels. The committed verdict files are the record.
 - The build scripts were not committed at registration, because they held machine-specific paths.
-  They were added to `build/` on 2026-12-26, with each path replaced by a `--work-dir` argument and
+  They were added to `build_scripts/` on 2026-12-26, with each path replaced by a `--work-dir` argument and
   with prompts, seeds, thresholds and model options unchanged. The configuration is in
   `gen_config.json`.
 
 ## Regenerate and verify
 
-The scripts are in `build/`. Each Python command-line script takes `--work-dir DIR`
+The scripts are in `build_scripts/`. Each Python command-line script takes `--work-dir DIR`
 (`run_judges.sh` takes `DIR` as its argument). They write only to that directory and refuse one
 inside `evals/r1/`.
 
@@ -111,7 +111,7 @@ inside `evals/r1/`.
 ```bash
 mkdir -p ../r1-verify
 cp evals/r1/final_300.jsonl ../r1-verify/
-python evals/r1/build/split.py --work-dir ../r1-verify
+python evals/r1/build_scripts/split.py --work-dir ../r1-verify
 sha256sum ../r1-verify/{dev_120.jsonl,heldout_180.jsonl,split_manifest.json}
 ```
 
@@ -135,4 +135,4 @@ Script order, for reference:
 
 Each pass has its own work directory, and the second reads the first pass's outputs from `DIR/in/`.
 `common.py` and `consensus.py` are shared modules. `summary.py` also reads `judge_stats.json`, which
-was written by a one-off analysis script (using `consensus.py`) that is not in `build/`.
+was written by a one-off analysis script (using `consensus.py`) that is not in `build_scripts/`.

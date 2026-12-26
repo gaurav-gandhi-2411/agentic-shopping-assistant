@@ -1,4 +1,4 @@
-"""Offline checks for the R1 build scripts in evals/r1/build/.
+"""Offline checks for the R1 build scripts in evals/r1/build_scripts/.
 
 Assertions compare hashes and booleans only, so query text (including the held-out set) is never
 printed in test output.
@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 R1_DIR = Path(__file__).resolve().parents[1] / "evals" / "r1"
-BUILD_DIR = R1_DIR / "build"
+BUILD_DIR = R1_DIR / "build_scripts"
 SPLIT_OUTPUTS = ("dev_120.jsonl", "heldout_180.jsonl", "split_manifest.json")
 MACHINE_PATH = re.compile(
     r"(?<![A-Za-z])[A-Za-z]:[\\/]"  # drive path (the lookbehind skips http://)
@@ -72,7 +72,7 @@ def test_committed_files_match_readme_pins() -> None:
         assert _sha256(R1_DIR / name) == pinned, name
 
 
-@pytest.mark.parametrize("relative", ["", "build", "build/out"])
+@pytest.mark.parametrize("relative", ["", "build_scripts", "build_scripts/out"])
 def test_parse_cli_refuses_work_dir_inside_frozen_directory(relative: str) -> None:
     spec = importlib.util.spec_from_file_location("r1_build_common", BUILD_DIR / "common.py")
     assert spec is not None and spec.loader is not None
