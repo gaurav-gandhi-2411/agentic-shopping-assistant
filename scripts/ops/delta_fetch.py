@@ -70,23 +70,9 @@ DEFAULT_REQUESTS_PER_STORE = 60
 # Stores that answered HTTP 429 in run F (mohanlalsons: runs D and F) are paced slower by default:
 # a gap of 3.0 s and 40 requests per run. Not a measured limit; an explicit --store-override for a
 # slug replaces its entry.
-SLOW_STORE_GAP_S = 3.0
+SLOW_STORE_GAP_S = rf.SLOW_STORE_GAP_S  # shared with dead_link_sample: defined in refresh_feed
 SLOW_STORE_REQUESTS = 40
-SLOW_STORES = (
-    "mohanlalsons",
-    "5-elements",
-    "chappers",
-    "fashor",
-    "houseofvian",
-    "jadeblue",
-    "kalpraag",
-    "kraftojodhpur",
-    "powerlook",
-    "silvertraq",
-    "sukkhi",
-    "thejewelbox",
-    "vhaan",
-)
+SLOW_STORES = rf.SLOW_STORES
 # Stores whose override may RAISE the budget above the run's ``requests_per_store``, up to this
 # ceiling. libas only (architect decision 2026-12-18): its sitemap alone needs up to 61 requests
 # (dry run #2, run 50180006926: 61 requests incl. robots.txt, still partial at 60). A raised store
