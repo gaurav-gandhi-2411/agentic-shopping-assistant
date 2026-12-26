@@ -6,11 +6,13 @@ Hermetic: a LocalBuildStore under ``tmp_path`` holding a tiny build (real FAISS 
 from __future__ import annotations
 
 import sys
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import numpy as np
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
@@ -22,6 +24,7 @@ import state_to_build_dir as sb  # noqa: E402
 from src.refresh import state as st  # noqa: E402
 from src.retrieval import index_store  # noqa: E402
 from src.retrieval.build_manifest import write_manifest  # noqa: E402
+from src.retrieval.snapshot import public_catalogue  # noqa: E402
 from tests.test_index_store_gcs import _GCSPatch  # noqa: E402
 from tests.test_state_to_build_dir import _state  # noqa: E402
 
@@ -181,6 +184,58 @@ def test_the_seed_reads_exactly_the_objects_the_prod_loader_reads(tmp_path: Path
     record, state = sfb.seed_with_fallback(_store(root), tmp_path / "dl")
     assert {n: f["key"] for n, f in record["files"].items()} == PROD_OBJECTS
     assert len(state.rows) == 7
+
+
+# The prod index interleaves public stores with these four, which the API hides at load.
+MIXED = {
+    "myntra": 5,
+    "libas": 4,
+    "flipkart": 3,
+    "voylla": 3,
+    "bhasinbrothers": 2,
+    "priyaasi": 1,
+    "snitch": 6,
+}
+
+
+@pytest.mark.parametrize("source", ["legacy", "build"])
+def test_seeded_rows_equal_the_served_rows_per_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """Seed == what the API's own load filter keeps: same counts per store, rows, order, vectors."""
+    root = tmp_path / "bucket"
+    counts = dict(MIXED)
+    if source == "legacy":  # a manifested build can never hold an unregistered store
+        counts["not-in-registry"] = 2
+        _legacy(root, counts)
+        catalogue = root / "unified" / "unified" / "catalogue.parquet"
+    else:
+        _publish(root, BUILD_ID, counts)
+        catalogue = root / "builds" / BUILD_ID / "catalogue.parquet"
+    monkeypatch.delenv("INCLUDE_NON_PUBLIC_STORES", raising=False)
+    served = public_catalogue(pd.read_parquet(catalogue))
+    # the local-development switch must not leak hidden stores into a seed
+    monkeypatch.setenv("INCLUDE_NON_PUBLIC_STORES", "1")
+    record, state = sfb.seed_with_fallback(_store(root), tmp_path / "dl")
+
+    want = {str(k): int(v) for k, v in served["store"].value_counts().items()}
+    assert want == {"libas": 4, "voylla": 3, "snitch": 6}
+    assert dict(Counter(r.store for r in state.rows)) == want == record["rows_per_store"]
+    assert [r.article_id for r in state.rows] == served["article_id"].tolist()
+    vectors = {r.article_id: r for r in _state(counts).rows}
+    for r in state.rows:  # dropping rows must not shift a vector onto another product
+        np.testing.assert_allclose(r.text_vec, vectors[r.article_id].text_vec)
+        np.testing.assert_allclose(r.clip_vec, vectors[r.article_id].clip_vec)
+    assert set(state.store_status) == set(want)
+    assert record["rows"] == 13 and record["index_rows"] == sum(counts.values())
+    assert record["excluded_non_public"] == {k: v for k, v in counts.items() if k not in want}
+
+
+def test_an_index_without_any_public_store_cannot_seed(tmp_path: Path) -> None:
+    root = tmp_path / "bucket"
+    _legacy(root, {"myntra": 3, "flipkart": 2})
+    with pytest.raises(sfb.SeedFromBucketError, match="no row of a public store"):
+        sfb.seed_with_fallback(_store(root), tmp_path / "dl")
 
 
 def test_no_build_falls_back_to_the_legacy_served_layout_and_records_it(tmp_path: Path) -> None:
