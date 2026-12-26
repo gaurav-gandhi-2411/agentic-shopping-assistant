@@ -65,10 +65,27 @@ def run(args: list[str], path: Path, capsys: pytest.CaptureFixture[str]) -> tupl
     return code, cap.out, cap.err
 
 
-def test_shipped_file_is_valid_and_empty(capsys: pytest.CaptureFixture[str]) -> None:
-    code, out, _ = run(["check"], REAL_FILE, capsys)
-    assert code == 0 and "0 entries" in out
-    assert yaml.safe_load(REAL_FILE.read_text(encoding="utf-8"))["entries"] == []
+def test_shipped_file_allows_only_the_approved_pillow_advisory(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """GG approved exactly one id until 2027-01-25; the day after, the file must fail CI again."""
+
+    def shipped(cmd: str, today: str) -> tuple[int, str, str]:
+        code = 0
+        err = ""
+        try:
+            mod.main([cmd, "--file", str(REAL_FILE), "--today", today])
+        except SystemExit as exc:
+            code, err = 1, str(exc.code)
+        return code, capsys.readouterr().out, err
+
+    assert shipped("pip-args", "2026-12-26") == (0, "--ignore-vuln CVE-2026-137940\n", "")
+    assert shipped("check", "2027-01-25")[0] == 0
+    code, _, err = shipped("check", "2027-01-26")
+    assert code == 1 and "EXPIRED on 2027-01-25" in err
+    # the pip-audit step itself also gets no ignore flag once the entry has expired
+    code, out, _ = shipped("pip-args", "2027-01-26")
+    assert code == 1 and out == ""
 
 
 def test_empty_file_ok(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
