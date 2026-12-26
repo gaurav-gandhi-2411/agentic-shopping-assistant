@@ -11,9 +11,14 @@ docs/ops/incremental-build-rules.md section 8). A build without CLIP files canno
 of the state and is refused: seeding with fake CLIP vectors would put wrong vectors in the index.
 
 When the bucket holds NO build with a manifest at all (before the first publish), prod still serves
-the LEGACY layout (``unified/`` + ``clip/unified/``); the five files are then read from there
+the LEGACY layout (``unified/unified/`` + ``unified/clip/unified/``); the five files are then read from there
 (``legacy-served``, no manifest to verify against: ``build_seed`` fails closed on any misalignment).
 A manifested build always wins, and a build that exists but is broken is an error, never a fallback.
+The seed holds EXACTLY the rows prod serves: the stored index also carries the non-public stores
+(myntra, flipkart, bhasinbrothers, priyaasi: 23,018 of 112,425 rows on 2026-12-26), which the API
+drops at load (``src/retrieval/snapshot.py::public_catalogue``). They are dropped here too, after the
+alignment checks, and their per-store counts are recorded.
+
 The source used and each file's size/sha256 are printed and written to ``seed_source.json`` next to
 ``--out``.
 
@@ -27,6 +32,7 @@ import argparse
 import hashlib
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +44,7 @@ for _p in (str(_HERE), str(_HERE.parents[1])):
 import refresh_store as rs  # noqa: E402
 import seed_state_from_served as seed  # noqa: E402
 
+from src.config.store_registry import public_stores  # noqa: E402
 from src.refresh import state as st  # noqa: E402
 from src.retrieval.build_manifest import MANIFEST_NAME, BuildManifest  # noqa: E402
 
@@ -51,13 +58,15 @@ NEEDED = (
 MAX_FILE_BYTES = 2 * 1024**3  # a runner holds one file at a time; refuse anything absurd
 SOURCE_FILE = "seed_source.json"  # written next to --out
 LEGACY_SOURCE = "legacy-served"
-# What prod serves today (INDEX_STORE_URI=gs://<bucket>/unified/ and the CLIP index under clip/unified/).
+# What prod serves today. INDEX_STORE_URI=gs://<bucket>/unified/ is a PREFIX: the loader
+# (src/retrieval/index_store.py) appends `unified/` and `clip/unified/` to it, hence the doubled
+# segment. The bucket also has a root-level clip/ tree (old per-brand indexes) that prod never reads.
 LEGACY_KEYS = {
-    "catalogue.parquet": "unified/catalogue.parquet",
-    "dense.faiss": "unified/dense.faiss",
-    "dense_article_ids.npy": "unified/dense_article_ids.npy",
-    "clip.faiss": "clip/unified/clip.faiss",
-    "clip_article_ids.npy": "clip/unified/clip_article_ids.npy",
+    "catalogue.parquet": "unified/unified/catalogue.parquet",
+    "dense.faiss": "unified/unified/dense.faiss",
+    "dense_article_ids.npy": "unified/unified/dense_article_ids.npy",
+    "clip.faiss": "unified/clip/unified/clip.faiss",
+    "clip_article_ids.npy": "unified/clip/unified/clip_article_ids.npy",
 }
 
 
@@ -122,9 +131,30 @@ def download_build_files(store: rs.BuildStore, build_id: str, dest: Path) -> dic
     return out
 
 
-def _build_state(files: dict[str, Path], label: str) -> st.IndexState:
+def served_rows_only(state: st.IndexState) -> tuple[st.IndexState, dict[str, int]]:
+    """``(state with only the rows prod serves, dropped rows per store)``.
+
+    Same whitelist as the API (``public_stores()``; an unregistered store fails closed), but it
+    ignores ``INCLUDE_NON_PUBLIC_STORES``: that switch is for local development and must never put
+    a hidden store in a seed. A public store that opted out of the refresh keeps its rows, as it
+    keeps being served.
+    """
+    public = public_stores()
+    rows = [r for r in state.rows if r.store in public]
+    dropped = Counter(r.store for r in state.rows if r.store not in public)
+    if not rows:
+        raise SeedFromBucketError("the index holds no row of a public store: nothing to seed")
+    status = {s: v for s, v in state.store_status.items() if s in public}
+    served = st.IndexState(
+        rows, status, state.built_at, state.store_meta, embedder_model=state.embedder_model
+    )
+    return served, dict(sorted(dropped.items()))
+
+
+def _build_state(files: dict[str, Path], label: str) -> tuple[st.IndexState, dict[str, int]]:
+    """The served rows of the five files, plus the non-public rows left out per store."""
     try:
-        return seed.build_seed(
+        state = seed.build_seed(
             files["catalogue.parquet"],
             files["dense.faiss"],
             files["dense_article_ids.npy"],
@@ -133,13 +163,14 @@ def _build_state(files: dict[str, Path], label: str) -> st.IndexState:
         )
     except (seed.SeedError, OSError, ValueError) as exc:
         raise SeedFromBucketError(f"{label} does not line up: {str(exc)[:200]}") from exc
+    return served_rows_only(state)
 
 
 def seed_from_store(store: rs.BuildStore, work_dir: Path) -> tuple[str, st.IndexState]:
     """``(build id, state)`` for the newest build in ``store`` (no legacy fallback)."""
     build_id = newest_build_with_manifest(store)
     files = download_build_files(store, build_id, work_dir / build_id)
-    return build_id, _build_state(files, f"build {build_id}")
+    return build_id, _build_state(files, f"build {build_id}")[0]
 
 
 def seed_with_fallback(
@@ -158,7 +189,7 @@ def seed_with_fallback(
     else:
         source = f"builds/{build_id}"
         files = download_build_files(store, build_id, work_dir / build_id)
-    state = _build_state(files, source)
+    state, excluded = _build_state(files, source)
     record: dict[str, Any] = {
         "source": source,
         "files": {
@@ -171,6 +202,9 @@ def seed_with_fallback(
         },
         "rows": len(state.rows),
         "stores": len({r.store for r in state.rows}),
+        "rows_per_store": dict(sorted(Counter(r.store for r in state.rows).items())),
+        "index_rows": len(state.rows) + sum(excluded.values()),
+        "excluded_non_public": excluded,
     }
     return record, state
 
@@ -201,6 +235,11 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"seeded {record['rows']} rows, {record['stores']} stores "
         f"from {record['source']} -> {a.out}"
+    )
+    left_out = record["excluded_non_public"]
+    print(
+        f"left out {sum(left_out.values())} of {record['index_rows']} index rows (non-public, never "
+        f"served): {', '.join(f'{k}={v}' for k, v in left_out.items()) or 'none'}"
     )
     return 0
 

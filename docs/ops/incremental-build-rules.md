@@ -247,7 +247,9 @@ Any change to them needs a dated amendment here, before the run it would affect.
 - **Base.** The rollout's previous state IS the served catalogue: `scripts/ops/seed_state_from_served.py`
   reads `catalogue.parquet` + `dense.faiss` + `clip.faiss` (read-only) into the state schema (existing
   vectors, `pdp_handle` as the handle, `content_hash` = `served-seed`, `state.SEED_CONTENT_HASH`).
-  It exits 2 when counts, id order or dims disagree.
+  It exits 2 when counts, id order or dims disagree. `seed_from_bucket.py` then keeps only the rows
+  prod serves (stores in `public_stores()`): the stored index also holds four non-public stores
+  (23,018 of 112,425 rows on 2026-12-26) that the API drops at load, leaving the 89,407 served rows.
 - **Rule.** For every store with an incremental feed (partial AND ok), base rows whose handle is absent
   from the store's current sitemap are dropped ONLY when BOTH hold:
   (a) the sitemap read is complete: every product child sitemap answered HTTP 200 and parsed
