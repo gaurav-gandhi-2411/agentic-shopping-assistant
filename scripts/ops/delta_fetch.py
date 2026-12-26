@@ -13,6 +13,10 @@ collection pages, sitemap requests and per-product requests share one budget; de
   fetched, one ``/products/<handle>.js`` each (variant-level ``available``; ``.json`` only as a fail-closed fallback); handles that left the sitemap are GONE (dropped by
   the builder). Unfetched leftovers are picked up next run.
 
+* **sitemap first** (rows in the previous state but NO saved position, e.g. a state seeded from the
+  served index; first-gated-rollout.md, amendment 2026-12-27): one full sitemap read, so the
+  builder's large-drop rule can run, then crawl mode with what is left of the SAME budget.
+
 Etiquette is unchanged and comes from ``refresh_feed.StoreFetcher``: the identified User-Agent,
 robots.txt, <= 1 request/s per domain (``--min-gap`` may only widen it), 429 honours ``Retry-After``
 once when <= 60 s and then STOPS that store for the run (cursor kept, ``partial``), 5xx backoff, no
@@ -144,6 +148,12 @@ PARTIAL = "partial"
 GONE_GUARD_RATIO = 0.5  # more than this share of known handles gone at once: distrust the sitemap
 GONE_GUARD_MIN_KNOWN = 20
 _PARTIAL_OK = (rf.RATE_LIMITED, rf.NETWORK_ERROR)  # stops that keep the progress made so far
+# ``mode`` of a store with rows but no saved position: sitemap read first, then the page crawl.
+SITEMAP_FIRST = "sitemap+crawl"
+# Sitemap answers that only say "no usable sitemap here" (404, or robots.txt disallows it): the page
+# crawl may still go ahead. Any other stop (429, another HTTP error such as 401 / 430 / 5xx, challenge,
+# network, refused redirect) ends the store's run, as it does for a store with a position.
+_SITEMAP_UNUSABLE = (rf.NOT_SHOPIFY, rf.ROBOTS_DISALLOWED)
 
 
 def _usable(resp: rf.HttpResponse, res: rf.FetchResult, what: str) -> bool:
@@ -249,7 +259,13 @@ def _snippet(text: str, n: int = 100) -> str:
 
 
 def load_sitemap(
-    fx: rf.StoreFetcher, record: StoreRecord, res: rf.FetchResult, budget: Budget
+    fx: rf.StoreFetcher,
+    record: StoreRecord,
+    res: rf.FetchResult,
+    budget: Budget,
+    *,
+    strict: bool = False,
+    diag: dict[str, Any] | None = None,
 ) -> tuple[dict[str, str] | None, dict[str, Any]]:
     """``handle -> lastmod`` from sitemap.xml and its product child sitemaps, plus a diagnostics dict
     (statuses, content types, entry counts per type, child verdicts; paths only, no payload).
@@ -257,10 +273,12 @@ def load_sitemap(
     Returns ``(None, diag)`` when a request stopped the store (``res`` holds the reason) or the
     budget ran out before every product sitemap was read (``diag["exhausted"]``; a partial map is
     never returned, it would read as mass removal). Raises ``delta.SitemapError`` for an unsafe
-    document.
+    document. ``strict`` (sitemap-first stores) also raises for a document that is cut off or not a
+    sitemap, and for a product sitemap that may not be followed (another host, not https): some
+    products were then never seen. Pass ``diag`` to keep the evidence when it raises.
     """
     domain = record.domain or ""
-    diag: dict[str, Any] = {}
+    diag = {} if diag is None else diag
     if budget.left < 1:
         diag["exhausted"] = True
         return None, diag
@@ -277,6 +295,8 @@ def load_sitemap(
     # Every child is listed up front, fetched or not: a child that was never requested (budget,
     # MAX_SITEMAPS) or never answered 200 stays ``status None`` / ``parsed False`` and the large-drop
     # rule (src/refresh/incremental.py) reads that as an incomplete sitemap.
+    if strict:
+        delta.require_whole(resp.body, "sitemap.xml", "sitemapindex", "urlset")
     kids = delta.index_children(resp.body, domain)
     diag["children"] = []
     for url, verdict in kids:
@@ -291,6 +311,10 @@ def load_sitemap(
         if verdict == "foreign_host":
             entry["host"] = parts.hostname or ""
         diag["children"].append(entry)
+    if strict:
+        for url, verdict in kids:
+            if verdict in ("foreign_host", "not_https") and "product" in urlsplit(url).path:
+                raise delta.SitemapError(f"a product sitemap was not followed ({verdict})")
     sitemap: dict[str, str] = {}
     followed = 0
     for (url, verdict), entry in zip(kids, diag["children"], strict=True):
@@ -310,6 +334,8 @@ def load_sitemap(
                 chars=len(sub.body),
                 **delta.count_entries(sub.body),
             )
+            if strict:
+                delta.require_whole(sub.body, "a product sitemap", "urlset")
             got = delta.parse_product_sitemap(sub.body)
             entry.update(parsed=True, handles=len(got))
             sitemap.update(got)
@@ -714,6 +740,56 @@ def delta_store(
     return {"crawl": "complete", "next_page": 1, "handles": handles}
 
 
+def sitemap_first(
+    fx: rf.StoreFetcher,
+    record: StoreRecord,
+    res: rf.FetchResult,
+    budget: Budget,
+    info: dict[str, Any],
+) -> bool:
+    """Read the whole sitemap of a store without a saved position; True when the crawl may follow.
+
+    Only a COMPLETE read sets ``sitemap_complete`` and the handle set the builder's large-drop rule
+    needs. The served rows are deliberately NOT recorded as known handles: that would give them
+    today's lastmod as a baseline and their stored prices would never be refetched. For the same
+    reason the ``sitemap_shrink`` guard (a check of the saved handle map) has nothing to compare
+    here; the builder's own checks (every child read, listed >= 80% of the base) decide the drop.
+
+    A missing, invalid, cut-off or empty sitemap is noted in ``info["sitemap_first"]`` and clears the
+    status, so the crawl goes ahead; ``load_feeds`` hands it to the builder as a refused sitemap
+    (nothing dropped, one alert). False leaves the stop reason on ``res``.
+    """
+    diag: dict[str, Any] = {}
+    why = ""
+    try:
+        sitemap, _ = load_sitemap(fx, record, res, budget, strict=True, diag=diag)
+    except delta.SitemapError as exc:
+        sitemap, why = None, f"invalid ({exc})"
+        info["sitemap_error"] = str(exc)
+    if diag.get("children"):
+        info["sitemap_children"] = [
+            {k: c.get(k) for k in ("path", "verdict", "status", "parsed", "handles")}
+            for c in diag["children"]
+        ]
+    if diag.get("exhausted"):  # no position is saved, so the next run starts with the sitemap again
+        res.status = PARTIAL
+        res.detail = f"request budget of {budget.total} used before the sitemap was fully read"
+        return False
+    if sitemap:
+        info.update(
+            _sitemap_handles=sorted(sitemap),
+            sitemap_complete=True,
+            sitemap_product_count=len(sitemap),
+            sitemap_first="complete",
+        )
+        return True
+    if res.status not in (rf.OK, *_SITEMAP_UNUSABLE):
+        return False
+    info["sitemap_first"] = why or res.detail or "lists no products"
+    res.status, res.detail = rf.OK, ""
+    return True
+
+
 def collections_store(
     fx: rf.StoreFetcher,
     record: StoreRecord,
@@ -879,11 +955,15 @@ def fetch_store(
     raw_dir: Path | None,
     product_requests: int = DEFAULT_PRODUCT_REQUESTS,
     lastmod_ratio: float = DEFAULT_LASTMOD_UNUSABLE_RATIO,
+    *,
+    has_base_rows: bool = False,
 ) -> dict[str, Any]:
     """One store, one run. Returns the per-store summary row (``meta`` is None when carried over).
 
     ``requests`` is the ONE per-store budget of the run, shared by feed pages, collection pages,
     sitemap requests and per-product requests (``Budget``; the robots.txt fetch is not counted).
+    ``has_base_rows``: the previous state holds rows for this store; without a saved position it is
+    then read sitemap first (``SITEMAP_FIRST``).
     """
     t0 = time.monotonic()
     res = rf.FetchResult(slug=record.slug, status=rf.OK, fetched_at=fx._now().isoformat())  # noqa: SLF001
@@ -899,13 +979,18 @@ def fetch_store(
         kind, mode = "sitemap", "delta"
     elif kind in ("complete", "sitemap"):
         mode = "delta"
+    elif kind is None and has_base_rows:
+        mode = SITEMAP_FIRST
     else:
         mode = "crawl"
+    crawling = mode in ("crawl", SITEMAP_FIRST)
     if not record.refresh_enabled or record.source_type != "shopify" or not record.domain:
         res.status, res.detail = rf.OPTED_OUT, "refresh_enabled is False or no feed"
     elif fx._check_robots(record, res):  # noqa: SLF001
         budget = Budget(requests, res)
-        if mode == "crawl":
+        if mode == SITEMAP_FIRST and not sitemap_first(fx, record, res, budget, info):
+            pass  # stopped inside the sitemap: no page request, no position saved
+        elif crawling:
             new_meta = crawl_store(fx, record, prev, res, budget, products)
             if (
                 res.status in (rf.HTTP_ERROR, rf.NOT_SHOPIFY)
@@ -915,7 +1000,7 @@ def fetch_store(
                 cap_detail = res.detail
                 res.status, res.detail = rf.OK, ""
                 new_meta = {**new_meta, "crawl": "sitemap"}
-                mode = "crawl+sitemap"
+                mode, crawling = "crawl+sitemap", False
                 info["page_cap"] = cap_detail
                 new_meta = delta_store(
                     fx,
@@ -959,10 +1044,10 @@ def fetch_store(
                 new_meta = collections_store(fx, record, prev, res, budget, products, info)
         else:
             new_meta = collections_store(fx, record, prev, res, budget, products, info)
-    if res.status == rf.OK and mode == "crawl" and new_meta and not new_meta["handles"]:
+    if res.status == rf.OK and crawling and res.pages and new_meta and not new_meta["handles"]:
         res.status, res.detail = rf.EMPTY, "feed returned no products"  # never wipe a store on this
     if res.status == rf.OK:
-        if mode == "crawl" and new_meta and new_meta["crawl"] != "complete":
+        if crawling and new_meta and new_meta["crawl"] != "complete":
             res.status = PARTIAL
             res.detail = f"budget of {requests} requests used; next_page={new_meta['next_page']}"
         elif new_meta and new_meta.get("crawl") == "collections":
@@ -991,9 +1076,17 @@ def fetch_store(
         res.detail += "; no new progress, cursor kept"
         res.status = PARTIAL
         new_meta, products = meta, []
+    elif res.status in _PARTIAL_OK and info.get("sitemap_first") == "complete" and new_meta:
+        # Stopped before the first page, after a complete sitemap: its drops stand, as they do for a
+        # store with a position that stops right after its sitemap (the branch above).
+        res.detail += "; sitemap read completely, no page fetched"
+        res.status = PARTIAL
     else:
         new_meta = None  # a stopped store keeps its previous meta: nothing half-written
         products = []
+    if info.get("sitemap_first", "complete") != "complete":
+        note = f"sitemap not usable, nothing dropped: {info['sitemap_first']}"
+        res.detail = f"{res.detail}; {note}" if res.detail else note
     sitemap_handles = info.pop("_sitemap_handles", None)
     if raw_dir and sitemap_handles is not None:
         (raw_dir / SITEMAP_FILE.format(slug=record.slug)).write_bytes(
@@ -1034,8 +1127,12 @@ def run(
     product_requests_per_store: int = DEFAULT_PRODUCT_REQUESTS,
     lastmod_ratio: float = DEFAULT_LASTMOD_UNUSABLE_RATIO,
     store_overrides: dict[str, tuple[float, int]] | None = None,
+    stores_with_rows: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
-    """Fetch ``slugs`` sequentially, one budgeted pass; return the summary (with per-store meta)."""
+    """Fetch ``slugs`` sequentially, one budgeted pass; return the summary (with per-store meta).
+
+    ``stores_with_rows``: stores the previous state holds rows for (see ``fetch_store``).
+    """
     if min_gap_s < MIN_GAP_S:
         raise ValueError(f"min_gap_s must be >= {MIN_GAP_S} (etiquette: 1 request/s per domain)")
     if requests_per_store < 1:
@@ -1076,6 +1173,7 @@ def run(
             raw_dir,
             min(product_requests_per_store, budget),
             lastmod_ratio,
+            has_base_rows=slug in stores_with_rows,
         )
         row["http_429"] = rec.by_slug_status[slug].get("429", 0)
         row["budget"] = budget
@@ -1170,6 +1268,13 @@ def main(argv: list[str] | None = None) -> int:
         help="previous index-state.npz or fetch-state.json.gz (cursors, handles)",
     )
     ap.add_argument(
+        "--base-state",
+        type=Path,
+        default=None,
+        help="index-state.npz the build will start from: a store with rows there and no saved position "
+        "reads its sitemap first (default: --state-in when that is an .npz)",
+    )
+    ap.add_argument(
         "--state-out",
         type=Path,
         default=None,
@@ -1229,6 +1334,10 @@ def main(argv: list[str] | None = None) -> int:
         slugs = wanted
     try:
         prev_meta = st.read_any_store_meta(args.state_in) if args.state_in else {}
+        base = args.base_state
+        if base is None and args.state_in and args.state_in.suffix == ".npz":
+            base = args.state_in
+        stores_with_rows = st.read_stores_with_rows(base) if base else frozenset()
     except st.StateError as exc:
         print(f"refusing to fetch: {exc}", file=sys.stderr)
         return 2
@@ -1243,6 +1352,7 @@ def main(argv: list[str] | None = None) -> int:
         product_requests_per_store=args.product_requests_per_store,
         lastmod_ratio=args.lastmod_unusable_ratio,
         store_overrides=overrides,
+        stores_with_rows=stores_with_rows,
     )
     args.out.write_text(json.dumps(summary), encoding="utf-8")
     # Crawl progress is saved HERE, before any build runs: a failed or cancelled build must never
