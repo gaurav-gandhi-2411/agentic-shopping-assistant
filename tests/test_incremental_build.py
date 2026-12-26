@@ -147,12 +147,14 @@ def test_changed_search_text_reembeds_both_models():
     assert not np.array_equal(new.clip_vec, old.clip_vec)
 
 
-def test_missing_and_sold_out_items_are_dropped():
+def test_sold_out_items_are_dropped_but_missing_ones_are_carried():
     res1, _ = run([feed("a", [prod(1), prod(2), prod(3)])])
     res2, _ = run([feed("a", [prod(1), prod(3, avail=False), prod(4, price="0")])], prev=res1.state)
     r = store_rep(res2, "a")
-    assert [x.article_id for x in res2.state.rows] == ["1"]
-    assert (r["fetched"], r["kept"], r["dropped"], r["new"]) == (3, 1, 2, 0)
+    # 3 was observed sold out (dropped); 2 is merely absent from the feed (carried, never dropped)
+    assert [x.article_id for x in res2.state.rows] == ["1", "2"]
+    assert (r["fetched"], r["kept"], r["dropped"], r["new"]) == (3, 2, 1, 0)
+    assert (r["retained"], r["feed_absent_would_drop"]) == (1, 1)
 
 
 def test_embedding_is_by_sorted_article_id_with_one_call_per_model_per_store():
@@ -205,15 +207,18 @@ def test_non_ok_store_without_previous_rows_contributes_nothing():
 def test_shrink_guard_carries_over_a_suspiciously_small_ok_feed():
     full = [prod(i) for i in range(1, 41)]
     res1, _ = run([feed("a", full)])
-    res2, emb2 = run([feed("a", full[:5])], prev=res1.state)  # 5 < 50% of 40
+    def sold_out(n: int) -> list[dict]:  # the first n products observed sold out, the rest in stock
+        return [prod(i, avail=False) for i in range(1, n + 1)] + full[n:]
+
+    res2, emb2 = run([feed("a", sold_out(35))], prev=res1.state)  # 5 left < 50% of 40
     r = store_rep(res2, "a")
     assert (r["carry_reason"], r["kept"], r["carried_over"]) == ("shrink_guard", 40, 40)
     assert emb2.text_calls == []
-    res3, _ = run([feed("a", full[:25])], prev=res1.state)  # 25 >= 50%: genuine shrink applied
+    res3, _ = run([feed("a", sold_out(15))], prev=res1.state)  # 25 >= 50%: genuine shrink applied
     assert store_rep(res3, "a")["dropped"] == 15
     # small stores are exempt (below SHRINK_GUARD_MIN_PREVIOUS)
     res4, _ = run([feed("s", [prod(1), prod(2), prod(3)])])
-    res5, _ = run([feed("s", [prod(1)])], prev=res4.state)
+    res5, _ = run([feed("s", [prod(1), prod(2, avail=False), prod(3, avail=False)])], prev=res4.state)
     assert store_rep(res5, "s")["dropped"] == 2
 
 

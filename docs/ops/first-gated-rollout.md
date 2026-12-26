@@ -96,5 +96,10 @@ section 4. They do not repeat the launch gate in section 3.
 - **After traffic shifts:** a post-shift check. If it fails, traffic rolls back automatically to the
   previous revision.
 - **Rollback** means the previous serving revision. Retention runs only after a successful rollout, and
-  never deletes a build that a serving revision references.
+  never marks a build that any existing revision references (see "Retention protection" below).
+- **Retention protection** (architect decision 2026-12-20; not a threshold change). Soft delete on the
+  index bucket stays OFF (zero-cost rule). The protection is: (a) never mark a build that any existing
+  Cloud Run revision (serving or not, tagged or not, any container) or the service template references,
+  nor the 3 newest, re-checked against Cloud Run immediately before each marking; and (b) the 1-day
+  `customTime` delay before the bucket lifecycle rule deletes. A failed or empty re-check marks nothing.
 - **After a successful first rollout:** the daily schedule is enabled in a separate, reviewed change.

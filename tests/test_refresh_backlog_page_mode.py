@@ -185,10 +185,11 @@ def test_run_summary_and_markdown_report_requests_saved_per_store_and_in_total(
     )
     row = out["stores"][0]
     assert (row["backlog"], row["pages_needed"], row["est_requests_saved"]) == (10, 1, 9)
-    assert out["est_requests_saved_total"] == 9
+    assert out["est_requests_saved_by_reason"] == {"backlog": 9}
+    assert out["est_requests_saved_total"] == sum(out["est_requests_saved_by_reason"].values()) == 9
     md = df.to_markdown(out)
     assert "| backlog | 10 | 1 | 1 | 9 |" in md
-    assert "requests saved by page mode (backlog - est. page requests): 9" in md
+    assert "requests saved by page mode, by reason (backlog - est. page requests): backlog=9" in md
     header, sep = md.splitlines()[:2]
     assert header.count("|") == sep.count("|")
 

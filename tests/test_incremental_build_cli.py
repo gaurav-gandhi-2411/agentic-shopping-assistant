@@ -88,23 +88,24 @@ def test_cold_run_then_incremental_run_then_carry_over(tmp_path):
     s2 = next(s for s in r2["stores"] if s["slug"] == SLUG)
     assert (s2["unchanged"], s2["new"], s2["texts_embedded"]) == (2, 0, 0)
 
-    # one product repriced, one removed
+    # one product repriced, one absent from the feed (carried: absence never drops)
     raw, summary = _setup(tmp_path, [_p(1, "Gold Tone Necklace", price="999.00")])
     r3 = _run(tmp_path, raw, summary, "run3", tmp_path / "run2" / "s.npz")
     s3 = next(s for s in r3["stores"] if s["slug"] == SLUG)
     # price-only change: search_text identical, so both stored vectors are reused
     assert (s3["changed"], s3["dropped"], s3["texts_embedded"], s3["vectors_reused"]) == (
         1,
-        1,
+        0,
         0,
         1,
     )
+    assert (s3["retained"], s3["feed_absent_would_drop"]) == (1, 1)
 
     # store rate limited: previous rows untouched and reported
     raw, summary = _setup(tmp_path, [], status="rate_limited")
     r4 = _run(tmp_path, raw, summary, "run4", tmp_path / "run3" / "s.npz")
     assert r4["carried_over_stores"] == {SLUG: "rate_limited"}
-    assert len(st.read_state(tmp_path / "run4" / "s.npz").rows) == 1
+    assert len(st.read_state(tmp_path / "run4" / "s.npz").rows) == 2
 
 
 def test_real_embedder_clip_path_matches_build_clip_index_batching():
