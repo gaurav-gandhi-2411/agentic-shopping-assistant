@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -19,7 +20,9 @@ import seed_from_bucket as sfb  # noqa: E402
 import state_to_build_dir as sb  # noqa: E402
 
 from src.refresh import state as st  # noqa: E402
+from src.retrieval import index_store  # noqa: E402
 from src.retrieval.build_manifest import write_manifest  # noqa: E402
+from tests.test_index_store_gcs import _GCSPatch  # noqa: E402
 from tests.test_state_to_build_dir import _state  # noqa: E402
 
 BUILD_ID = "20261215T020000Z"
@@ -113,14 +116,71 @@ def test_cli_writes_the_state_and_never_modifies_the_store(tmp_path: Path) -> No
     )
 
 
+# Object names as listed in the prod bucket on 2026-12-26. Written out on purpose, never derived from
+# sfb.LEGACY_KEYS: a fixture built from that constant passed while the constant itself was wrong, and
+# the first master rehearsal (run 51976786620) then found no catalogue to seed from.
+PROD_OBJECTS = {
+    "catalogue.parquet": "unified/unified/catalogue.parquet",
+    "dense.faiss": "unified/unified/dense.faiss",
+    "dense_article_ids.npy": "unified/unified/dense_article_ids.npy",
+    "clip.faiss": "unified/clip/unified/clip.faiss",
+    "clip_article_ids.npy": "unified/clip/unified/clip_article_ids.npy",
+}
+
+
 def _legacy(root: Path, counts: dict[str, int] | None = None) -> None:
-    """Lay the five served files out the way prod serves them (unified/ and clip/unified/)."""
+    """Lay the five served files out under the object names prod really has."""
     src = root.parent / "legacy-src"
     sb.export_build_dir(_state(counts or {"libas": 4, "voylla": 3}), src)
-    for name, key in sfb.LEGACY_KEYS.items():
+    for name, key in PROD_OBJECTS.items():
         dest = root.joinpath(*key.split("/"))
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes((src / name).read_bytes())
+
+
+class _DirBlob:
+    """One object of a directory-backed fake bucket; records every name that is downloaded."""
+
+    def __init__(self, root: Path, name: str, seen: set[str]) -> None:
+        self._root, self.name, self._seen = root, name, seen
+
+    def download_to_filename(self, dest: str) -> None:
+        Path(dest).write_bytes((self._root / self.name).read_bytes())
+        self._seen.add(self.name)
+
+
+class _DirBucket:
+    def __init__(self, root: Path, seen: set[str]) -> None:
+        self._root, self._seen = root, seen
+
+    def blob(self, name: str) -> _DirBlob:
+        return _DirBlob(self._root, name, self._seen)
+
+    def list_blobs(self, prefix: str = "") -> list[_DirBlob]:
+        names = (p.relative_to(self._root).as_posix() for p in self._root.rglob("*") if p.is_file())
+        return [self.blob(n) for n in sorted(names) if n.startswith(prefix)]
+
+
+def test_the_seed_reads_exactly_the_objects_the_prod_loader_reads(tmp_path: Path) -> None:
+    """Prod's INDEX_STORE_URI through the REAL loader and the seed must hit the same five objects."""
+    root = tmp_path / "bucket"
+    _legacy(root)
+    # decoys at the names the seed used before the fix; the bucket really has a root-level clip/ tree
+    for key in ("unified/catalogue.parquet", "clip/unified/clip.faiss"):
+        decoy = root.joinpath(*key.split("/"))
+        decoy.parent.mkdir(parents=True, exist_ok=True)
+        decoy.write_bytes(b"decoy")
+    seen: set[str] = set()
+    client = MagicMock()
+    client.bucket.return_value = _DirBucket(root, seen)
+    uri = "gs://asa-demo-indices-stylemaitri-prod/unified/"
+    with _GCSPatch(client):
+        index_store.ensure_index_dir("unified", tmp_path / "processed", uri)
+        index_store.download_supplementary_assets(uri, "unified", tmp_path / "repo")
+    assert seen == set(sfb.LEGACY_KEYS.values()) == set(PROD_OBJECTS.values())
+    record, state = sfb.seed_with_fallback(_store(root), tmp_path / "dl")
+    assert {n: f["key"] for n, f in record["files"].items()} == PROD_OBJECTS
+    assert len(state.rows) == 7
 
 
 def test_no_build_falls_back_to_the_legacy_served_layout_and_records_it(tmp_path: Path) -> None:
@@ -130,9 +190,9 @@ def test_no_build_falls_back_to_the_legacy_served_layout_and_records_it(tmp_path
     assert record["source"] == "legacy-served" and len(state.rows) == 7
     assert record["rows"] == 7 and record["stores"] == 2
     assert set(record["files"]) == set(sfb.LEGACY_KEYS)
-    cat = root / "unified" / "catalogue.parquet"
+    cat = root / "unified" / "unified" / "catalogue.parquet"
     assert record["files"]["catalogue.parquet"]["size_bytes"] == cat.stat().st_size
-    assert record["files"]["clip.faiss"]["key"] == "clip/unified/clip.faiss"
+    assert record["files"]["clip.faiss"]["key"] == "unified/clip/unified/clip.faiss"
     assert {r.content_hash for r in state.rows} == {st.SEED_CONTENT_HASH}
 
 
@@ -157,12 +217,12 @@ def test_a_broken_build_never_falls_back_to_legacy(tmp_path: Path) -> None:
 def test_legacy_misalignment_and_a_missing_file_fail_closed(tmp_path: Path) -> None:
     root = tmp_path / "bucket"
     _legacy(root)
-    ids = root / "unified" / "dense_article_ids.npy"
+    ids = root / "unified" / "unified" / "dense_article_ids.npy"
     arr = np.load(ids)
     np.save(ids, arr[::-1].copy())  # same rows, different order: vectors would misalign
     with pytest.raises(sfb.SeedFromBucketError, match="does not line up"):
         sfb.seed_with_fallback(_store(root), tmp_path / "dl")
-    (root / "clip" / "unified" / "clip.faiss").unlink()
+    (root / "unified" / "clip" / "unified" / "clip.faiss").unlink()
     with pytest.raises(sfb.SeedFromBucketError, match="cannot read legacy"):
         sfb.seed_with_fallback(_store(root), tmp_path / "dl2")
 
@@ -194,7 +254,7 @@ def test_read_key_refuses_traversal_and_missing_keys(tmp_path: Path) -> None:
     root = tmp_path / "bucket"
     _legacy(root)
     store = _store(root)
-    assert store.read_key("unified/dense.faiss", 10**9)
+    assert store.read_key("unified/unified/dense.faiss", 10**9)
     for bad in ("../x", "unified/../../x", "/etc/passwd", "unified\\dense.faiss", "", "a//b", ".h"):
         with pytest.raises(rs.StoreError, match="plain object key"):
             store.read_key(bad, 10**9)

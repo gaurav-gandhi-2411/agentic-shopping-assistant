@@ -11,7 +11,7 @@ docs/ops/incremental-build-rules.md section 8). A build without CLIP files canno
 of the state and is refused: seeding with fake CLIP vectors would put wrong vectors in the index.
 
 When the bucket holds NO build with a manifest at all (before the first publish), prod still serves
-the LEGACY layout (``unified/`` + ``clip/unified/``); the five files are then read from there
+the LEGACY layout (``unified/unified/`` + ``unified/clip/unified/``); the five files are then read from there
 (``legacy-served``, no manifest to verify against: ``build_seed`` fails closed on any misalignment).
 A manifested build always wins, and a build that exists but is broken is an error, never a fallback.
 The source used and each file's size/sha256 are printed and written to ``seed_source.json`` next to
@@ -51,13 +51,15 @@ NEEDED = (
 MAX_FILE_BYTES = 2 * 1024**3  # a runner holds one file at a time; refuse anything absurd
 SOURCE_FILE = "seed_source.json"  # written next to --out
 LEGACY_SOURCE = "legacy-served"
-# What prod serves today (INDEX_STORE_URI=gs://<bucket>/unified/ and the CLIP index under clip/unified/).
+# What prod serves today. INDEX_STORE_URI=gs://<bucket>/unified/ is a PREFIX: the loader
+# (src/retrieval/index_store.py) appends `unified/` and `clip/unified/` to it, hence the doubled
+# segment. The bucket also has a root-level clip/ tree (old per-brand indexes) that prod never reads.
 LEGACY_KEYS = {
-    "catalogue.parquet": "unified/catalogue.parquet",
-    "dense.faiss": "unified/dense.faiss",
-    "dense_article_ids.npy": "unified/dense_article_ids.npy",
-    "clip.faiss": "clip/unified/clip.faiss",
-    "clip_article_ids.npy": "clip/unified/clip_article_ids.npy",
+    "catalogue.parquet": "unified/unified/catalogue.parquet",
+    "dense.faiss": "unified/unified/dense.faiss",
+    "dense_article_ids.npy": "unified/unified/dense_article_ids.npy",
+    "clip.faiss": "unified/clip/unified/clip.faiss",
+    "clip_article_ids.npy": "unified/clip/unified/clip_article_ids.npy",
 }
 
 
