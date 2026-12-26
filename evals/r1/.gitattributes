@@ -1,0 +1,3 @@
+# Pre-registered R1 files: keep bytes exact on every platform so the sha256 values in README.md and
+# split_manifest.json stay valid (no CRLF conversion).
+* -text
