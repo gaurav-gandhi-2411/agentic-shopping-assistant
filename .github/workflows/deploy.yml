@@ -187,7 +187,7 @@ jobs:
           if [ -n "$PREFLIGHT_ATTEMPT" ] && [ "$PREFLIGHT_ATTEMPT" = "$RUN_ATTEMPT" ]; then
             echo "preflight ran in attempt $RUN_ATTEMPT"
           else
-            echo "::error::the build preflight did not run in this run attempt (a stale result from an earlier attempt?). Use 'Re-run all jobs', never 'Re-run failed jobs', for an index rollout."
+            echo "::error::the build preflight did not run in this run attempt (a stale result from an earlier attempt?). Use 'Re-run all jobs', never 'Re-run failed jobs', for an index rollout. If catalogue-refresh started this rollout, re-running all jobs crawls the stores again and publishes a new build; to roll out the build already published, dispatch deploy.yml with index_build_id set to it."
             exit 1
           fi
 

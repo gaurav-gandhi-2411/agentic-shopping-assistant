@@ -426,6 +426,73 @@ def test_deploy_compares_the_attempt_first_in_rollout_mode_only(deploy: dict[str
     assert "::error::" in run and "Re-run all jobs" in run and "exit 1" in run
 
 
+def _bash() -> str:
+    """Git Bash on Windows (``bash`` on PATH may be the WSL stub), else ``bash`` from PATH."""
+    found = shutil.which("bash")
+    if os.name == "nt":
+        git = shutil.which("git")
+        roots = list(Path(git).resolve().parents)[:3] if git else []
+        candidates = [r / "bin" / "bash.exe" for r in roots]
+        stub = found is None or any(s in found.lower() for s in ("system32", "windowsapps"))
+        fallback = None if stub else found
+        found = next((str(c) for c in candidates if c.is_file()), fallback)
+    if found is None:
+        if os.environ.get("CI"):
+            pytest.fail("bash not found in CI")
+        pytest.skip("bash not available")
+    return found
+
+
+def _run_attempt_guard(
+    deploy: dict[str, Any], preflight_attempt: str, run_attempt: str
+) -> subprocess.CompletedProcess[str]:
+    """Execute the guard step's own ``run`` block as a default Linux runner does (``bash -e``)."""
+    step = next(s for s in deploy["jobs"]["deploy"]["steps"] if s.get("name") == ATTEMPT)
+    values = {
+        "${{ needs.index-preflight.outputs.attempt }}": preflight_attempt,
+        "${{ github.run_attempt }}": run_attempt,
+    }
+
+    def substitute(text: str) -> str:
+        for expression, value in values.items():
+            text = text.replace(expression, value)
+        assert "${{" not in text, f"unsubstituted expression in: {text}"
+        return text
+
+    env = {**os.environ, **{k: substitute(v) for k, v in step["env"].items()}}
+    return subprocess.run(  # noqa: S603
+        [_bash(), "--noprofile", "--norc", "-e", "-c", substitute(step["run"])],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("preflight_attempt", "run_attempt", "passes"),
+    [("1", "1", True), ("1", "2", False), ("", "1", False), ("", "", False)],
+)
+def test_attempt_guard_executed(
+    deploy: dict[str, Any], preflight_attempt: str, run_attempt: str, passes: bool
+) -> None:
+    done = _run_attempt_guard(deploy, preflight_attempt, run_attempt)
+    assert (done.returncode == 0) is passes, done.stdout + done.stderr
+
+
+def test_attempt_guard_failure_stops_the_job(deploy: dict[str, Any]) -> None:
+    step = next(s for s in deploy["jobs"]["deploy"]["steps"] if s.get("name") == ATTEMPT)
+    assert "continue-on-error" not in step
+
+
+def test_attempt_guard_message_offers_a_rollout_of_the_published_build(
+    deploy: dict[str, Any],
+) -> None:
+    message = _run_attempt_guard(deploy, "1", "2").stdout
+    assert "Re-run all jobs" in message and "crawls the stores again" in message
+    assert "dispatch deploy.yml with index_build_id" in message
+
+
 def test_catalogue_refresh_rollout_job_passes_the_reader_secrets(refresh: dict[str, Any]) -> None:
     sec = refresh["jobs"]["rollout"]["secrets"]
     assert sec["WIF_PROVIDER"] == "${{ secrets.WIF_PROVIDER }}"
