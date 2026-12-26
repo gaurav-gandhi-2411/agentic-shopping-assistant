@@ -257,7 +257,7 @@ jobs:
 
       - name: Seed artifact (master only)
         if: needs.seed.result == 'success'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: catalogue-refresh-seed
           path: seed
@@ -461,12 +461,12 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: catalogue-refresh-build
           path: build
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: catalogue-refresh-fetch
           path: fetch_dl
@@ -686,14 +686,14 @@ jobs:
           python-version: '3.11'
 
       - name: Summary of the publish job
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: catalogue-refresh-summary
           path: summary_dl
 
       - name: Refused-drop issue (rendered by the build job)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: catalogue-refresh-state
