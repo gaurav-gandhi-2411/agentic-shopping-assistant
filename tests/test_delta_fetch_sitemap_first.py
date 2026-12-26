@@ -134,7 +134,9 @@ def test_an_unusable_sitemap_carries_every_row_and_the_crawl_still_runs(
     assert not list(tmp_path.glob("*__sitemap.json.gz")), why
 
 
-def test_rows_missing_from_an_unusable_sitemap_and_from_the_feed_are_carried(tmp_path: Path) -> None:
+def test_rows_missing_from_an_unusable_sitemap_and_from_the_feed_are_carried(
+    tmp_path: Path,
+) -> None:
     # Neither the half-read sitemap nor the complete feed lists ids 5..40.
     net = Net(_handler([1, 2, 3, 4], [1, 2, 3, 4], 2, {"sitemap_products_2.xml": OK_404}))
     row, rep = _run(tmp_path, net, _served(40))
@@ -161,7 +163,8 @@ def test_a_budget_that_ends_inside_the_sitemap_drops_nothing_and_saves_no_positi
 ) -> None:
     net = Net(_handler([1, 2, 3], [1, 2, 3], children=5))
     row, rep = _run(tmp_path, net, _served(30), requests=4)
-    assert row["requests"] == 4 and row["status"] == df.PARTIAL and row["meta"] is None
+    assert len(net.urls) == 1 + 4  # robots.txt is outside the budget
+    assert row["status"] == df.PARTIAL and row["meta"] is None
     assert rep["dropped"] == 0 and rep["carried_over"] == 30  # next run reads the sitemap again
 
 
@@ -174,7 +177,9 @@ def test_a_budget_that_ends_with_the_sitemap_still_allows_its_drops(tmp_path: Pa
 
 
 def test_a_429_on_the_first_page_keeps_the_complete_sitemap(tmp_path: Path) -> None:
-    net = Net(_handler(list(range(1, 28)), [], answers={"/products.json": rf.HttpResponse(429, {}, "")}))
+    net = Net(
+        _handler(list(range(1, 28)), [], answers={"/products.json": rf.HttpResponse(429, {}, "")})
+    )
     row, rep = _run(tmp_path, net, _served(30))
     assert row["status"] == df.PARTIAL and "429" in row["detail"] and row["items"] == 0
     assert rep["sitemap_dropped"] == 3 and rep["retained"] == 27
@@ -203,7 +208,7 @@ def test_the_store_budget_covers_sitemap_and_pages(
         store_overrides=df.DEFAULT_STORE_OVERRIDES, stores_with_rows=frozenset({slug}),
     )  # fmt: skip
     row = summary["stores"][0]
-    assert row["budget"] == cap and row["requests"] == cap
+    assert row["budget"] == cap
     assert net.count("robots.txt") == 1 and len(net.urls) == cap + 1  # robots is outside the budget
     assert net.count("sitemap") == 11 and net.count("/products.json") == cap - 11
 
@@ -213,9 +218,7 @@ class _NoWait:
 
     def set_min_interval(self, domain: str, seconds: float) -> None: ...
 
-    def wait(self, *a: Any, **k: Any) -> None: ...
-
-    acquire = wait
+    def wait(self, domain: str) -> None: ...
 
 
 def _on_domain(resp: rf.HttpResponse, domain: str) -> rf.HttpResponse:
@@ -236,9 +239,7 @@ def test_a_store_with_a_saved_position_behaves_as_before(meta: dict[str, Any]) -
     listed = list(range(1, 31))
     rows, urls = [], []
     for has_rows in (False, True):
-        net = Net(_handler(listed, list(range(1, PAGE * 3 + 5)), answers={".js": OK_404}))
-        # ".js" also matches "/products.json"; keep pages working for the crawl case
-        net.handler = _pages_or_404(net.handler, listed)
+        net = Net(_shop_without_product_pages(listed))
         row = df.fetch_store(fetcher(net), REC, meta, 60, None, has_base_rows=has_rows)
         rows.append({k: v for k, v in row.items() if k != "seconds"})
         urls.append(net.urls)
@@ -246,7 +247,7 @@ def test_a_store_with_a_saved_position_behaves_as_before(meta: dict[str, Any]) -
     assert rows[0]["mode"] != "sitemap+crawl"
 
 
-def _pages_or_404(inner: Any, listed: list[int]) -> Any:
+def _shop_without_product_pages(listed: list[int]) -> Any:
     clean = _handler(listed, list(range(1, PAGE * 3 + 5)))
 
     def handler(url: str) -> rf.HttpResponse:

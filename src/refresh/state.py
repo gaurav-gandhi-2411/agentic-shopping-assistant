@@ -229,6 +229,16 @@ def read_store_meta(path: Path) -> dict[str, dict]:
     return dict(header.get("store_meta") or {})
 
 
+def read_stores_with_rows(path: Path) -> frozenset[str]:
+    """Slugs that have at least one row in a state file (no vectors loaded). Raises ``StateError``."""
+    read_store_meta(path)  # same header and schema checks
+    try:
+        with np.load(path, allow_pickle=False) as z:
+            return frozenset(str(s) for s in np.unique(z["store"]))
+    except (OSError, ValueError, KeyError) as exc:
+        raise StateError(f"cannot read state file {path}: {exc}") from exc
+
+
 def read_rows_light(path: Path) -> list[tuple[str, str, str, dict]]:
     """``(store, article_id, content_hash, row)`` of every row, WITHOUT loading the vectors.
 
