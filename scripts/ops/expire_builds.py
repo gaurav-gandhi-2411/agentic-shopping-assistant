@@ -340,10 +340,11 @@ def rescue_marked_referenced(
     ``snapshot_hits`` come from the plan; the fresh Cloud Run state may add builds referenced since
     (one extra read). A failed fresh read does NOT stop the rescue (the snapshot already proves the
     reference): it is only reported in ``rescue_error``. customTime can only increase, so the
-    marking is permanent: the build is kept until an owner cleans it up manually.
+    marking is permanent: the build is kept until an owner cleans it up manually. A failed write is
+    recorded in ``rescue_failed`` and the other builds are still rescued.
     """
     hits = set(snapshot_hits)
-    out: dict[str, Any] = {"rescued": {}, "rescue_error": None}
+    out: dict[str, Any] = {"rescued": {}, "rescue_failed": {}, "rescue_error": None}
     if not hits and not on_delete_path(store):
         return out  # nothing is marked anywhere: no fresh read needed
     try:
@@ -353,8 +354,16 @@ def rescue_marked_referenced(
     except InputError as exc:
         out["rescue_error"] = f"fresh re-check failed ({exc}); rescued the snapshot's builds only"
     for build in sorted(hits):
-        out["rescued"][build] = store.extend_custom_time(build, FAR_FUTURE)
+        _rescue_one(store, build, out)
     return out
+
+
+def _rescue_one(store: rs.BuildStore, build: str, out: dict[str, Any]) -> None:
+    """Rescue one build into ``out["rescued"]``; a failed write goes to ``out["rescue_failed"]``."""
+    try:
+        out["rescued"][build] = store.extend_custom_time(build, FAR_FUTURE)
+    except Exception as exc:  # noqa: BLE001 - google exceptions are imported lazily; alerted in main
+        out["rescue_failed"][build] = f"{type(exc).__name__}: {exc}"
 
 
 def mark_with_recheck(
@@ -364,11 +373,13 @@ def mark_with_recheck(
 
     Per build (not once per run) so the window between "checked" and "marked" is one API round
     trip; a handful of builds a day makes the extra reads negligible. A build the fresh data
-    references is skipped. If a fresh read fails or is unusable nothing further is marked and the
-    remaining builds are returned in ``skipped_unchecked`` with ``error`` set.
+    references is skipped; if it is nevertheless on the delete path (partly marked) it is also
+    returned in ``referenced_on_delete_path``. If a fresh read fails or is unusable nothing further
+    is marked and the remaining builds are returned in ``skipped_unchecked`` with ``error`` set.
     """
     out: dict[str, Any] = {
         "marked": {},
+        "referenced_on_delete_path": [],
         "skipped_referenced": [],
         "skipped_unchecked": [],
         "error": None,
@@ -383,6 +394,9 @@ def mark_with_recheck(
             return out
         if build in fresh:
             out["skipped_referenced"].append(build)
+            times = store.object_custom_times(build).values()
+            if any(t is not None and t < FAR_FUTURE for t in times):
+                out["referenced_on_delete_path"].append(build)
             continue
         out["marked"][build] = store.set_custom_time(build, now)
     return out
@@ -435,6 +449,10 @@ def main(
             result.update(
                 mark_with_recheck(base, result["expire"], fetcher, datetime.now(timezone.utc))
             )
+            late = result.pop("referenced_on_delete_path")
+            result["marked_but_referenced"] = sorted({*result["marked_but_referenced"], *late})
+            for build in late:
+                _rescue_one(base, build, result)
     except (InputError, OSError, ValueError) as exc:
         print(f"REFUSED: {exc}", file=sys.stderr)
         return EXIT_INPUT
@@ -442,9 +460,18 @@ def main(
         print(f"ERROR: {exc}", file=sys.stderr)
         return EXIT_STORE
     print(json.dumps(result, indent=2, sort_keys=True))
+    failed = result.get("rescue_failed")
+    if failed:
+        print(
+            f"ALERT: rescue FAILED, referenced build(s) may still be deleted: {failed}; "
+            "an owner must act now",
+            file=sys.stderr,
+        )
     if result.get("error"):
         print(f"REFUSED: {result['error']}", file=sys.stderr)
         return EXIT_INPUT
+    if failed:
+        return EXIT_MARKED_REFERENCED
     if result.get("rescue_error") and on_delete_path(base):
         # The fresh read failed, so a reference to a marked build cannot be ruled out: alert.
         print(

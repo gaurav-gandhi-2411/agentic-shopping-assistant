@@ -6,6 +6,7 @@ removal) and the run exits non-zero so the ``alert`` job raises an issue.
 
 from __future__ import annotations
 
+import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -203,3 +204,76 @@ def test_second_run_after_a_rescue_exits_zero_and_does_not_report_it_again(tmp_p
     assert eb.plan(store, svc, revs)["marked_but_referenced"] == []
     assert times(bucket, bid(1)) == {eb.FAR_FUTURE}
     assert not any(f"builds/{bid(1)}/" in n for n, _ in bucket.patch_log[patches:])
+
+
+# --- a failing rescue, and a reference that appears between the rescue and the marking read -----
+
+
+class ApiError(Exception):
+    """Stands in for a google.api_core error (the script must not need the google libraries)."""
+
+
+def test_a_rescue_that_fails_half_way_is_reported_and_the_other_builds_are_still_rescued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, bucket = world()
+    mark_all(bucket, bid(1))
+    mark_all(bucket, bid(2))
+    real_patch = fg.FakeBlob.patch
+    patched: list[str] = []
+
+    def patch(blob: fg.FakeBlob) -> None:
+        if blob.name.startswith(f"builds/{bid(1)}/"):
+            if patched:  # the first object goes through, the second fails
+                raise ApiError("503 backend error")
+            patched.append(blob.name)
+        real_patch(blob)
+
+    monkeypatch.setattr(fg.FakeBlob, "patch", patch)
+    svc, revs = live_oldest()
+    revs = {**revs, "r-idle": teb.env_rev(teb.pin_env(bid(2)))}
+    args = teb.write_inputs(tmp_path, svc, revs)
+    rc = eb.main([*args, "--apply"], store=store, fetcher=teb.FakeFetcher((svc, revs)))
+    out = capsys.readouterr()
+    report = json.loads(out.out)
+    assert rc == eb.EXIT_MARKED_REFERENCED
+    assert report["rescue_failed"] == {bid(1): "ApiError: 503 backend error"}
+    assert list(report["rescued"]) == [bid(2)]
+    assert times(bucket, bid(2)) == {eb.FAR_FUTURE}
+    assert "rescue FAILED" in out.err and bid(1) in out.err
+
+
+def test_a_partly_marked_build_referenced_only_at_the_marking_read_is_alerted_and_rescued(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, bucket = world()
+    name = sorted(n for n in bucket.objects if n.startswith(f"builds/{bid(1)}/"))[0]
+    bucket.custom_times[name] = EARLIER  # partly marked: still a marking candidate
+    svc = teb.service([{"revisionName": "r-live", "percent": 100}])
+    revs = {"r-live": teb.env_rev(teb.pin_env(bid(5)))}
+    fresh = {**revs, "r-new": teb.env_rev(teb.pin_env(bid(1)))}
+    args = teb.write_inputs(tmp_path, svc, revs)
+    fetcher = teb.FakeFetcher((svc, revs), (svc, fresh))  # 1st: rescue read, then marking reads
+    rc = eb.main([*args, "--apply"], store=store, fetcher=fetcher)
+    report = json.loads(capsys.readouterr().out)
+    assert rc == eb.EXIT_MARKED_REFERENCED
+    assert report["skipped_referenced"] == [bid(1)]
+    assert report["marked_but_referenced"] == [bid(1)]
+    assert list(report["rescued"]) == [bid(1)]
+    assert times(bucket, bid(1)) == {eb.FAR_FUTURE}
+
+
+def test_a_skipped_referenced_build_without_any_customtime_is_not_alerted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store, bucket = world()
+    svc = teb.service([{"revisionName": "r-live", "percent": 100}])
+    revs = {"r-live": teb.env_rev(teb.pin_env(bid(5)))}
+    fresh = {**revs, "r-new": teb.env_rev(teb.pin_env(bid(1)))}
+    args = teb.write_inputs(tmp_path, svc, revs)
+    rc = eb.main([*args, "--apply"], store=store, fetcher=teb.FakeFetcher((svc, fresh)))
+    report = json.loads(capsys.readouterr().out)
+    assert rc == eb.EXIT_OK
+    assert report["skipped_referenced"] == [bid(1)]
+    assert report["marked_but_referenced"] == [] and report["rescued"] == {}
+    assert times(bucket, bid(1)) == {None}
