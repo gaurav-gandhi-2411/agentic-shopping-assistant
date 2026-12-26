@@ -1,8 +1,18 @@
 # Time-boxed advisory allow-list. See SECURITY.md. Validated in CI by scripts/check_advisory_allowlist.py.
 # Every entry is time-boxed (expires <= 30 days after `added`) and needs approver: GG.
 # An expired or malformed entry FAILS CI (scripts/check_advisory_allowlist.py).
-# Ships EMPTY: no advisory is allow-listed. Ids must match the ecosystem (pip: PYSEC-YYYY-N | GHSA-xxxx-xxxx-xxxx | CVE-YYYY-NNNN; npm: GHSA-... | numeric); `added` cannot be in the future.
-entries: []
+# Normally EMPTY (`entries: []`); remove an entry as soon as a fixed release ships. Ids must match the ecosystem (pip: PYSEC-YYYY-N | GHSA-xxxx-xxxx-xxxx | CVE-YYYY-NNNN; npm: GHSA-... | numeric); `added` cannot be in the future.
+entries:
+  - id: CVE-2026-137940            # GHSA-rr9w-vmjp-9cg9; tracking issue: #185
+    ecosystem: pip
+    package: pillow
+    justification: >-
+      No fixed release exists (13.0.0 is the latest; the fix, upstream PR 10641, is unreleased). The
+      crash needs an ImageMath integer divide or modulo by -1 on a mode-I image; this repo never uses
+      ImageMath, and neither does any other package installed in the prod image.
+    added: 2026-12-26
+    expires: 2027-01-25
+    approver: GG
 # Example shape (do not add without GG approval):
 #  - id: PYSEC-2026-0000          # advisory id exactly as pip-audit / npm audit prints it
 #    ecosystem: pip               # pip | npm
