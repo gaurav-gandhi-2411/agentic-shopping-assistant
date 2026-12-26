@@ -3,8 +3,11 @@
 ## Advisory allow-list
 
 `security/advisory-allowlist.yaml` is the only place a known dependency advisory may be ignored in
-CI. It ships **empty** (`entries: []`): today no advisory is allow-listed and `pip-audit` and
-`npm audit --audit-level=high` run with no ignores.
+CI. It is normally **empty** (`entries: []`). Current entries:
+
+| Advisory | Package | Expires | Why | Removal |
+|---|---|---|---|---|
+| CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9) | pillow 13.0.0 | 2027-01-25 | No fixed release yet; the vulnerable ImageMath divide/modulo is never used | #185 |
 
 An entry needs `id`, `ecosystem` (`pip`|`npm`), `package`, `justification` (>= 40 chars, why the
 vulnerable code path is unreachable), `added` (not in the future), `expires` (after `added`, at
