@@ -112,26 +112,74 @@ def test_a_complete_sitemap_allows_drops_even_above_half_of_the_rows(tmp_path: P
     assert rep["previous_known_source"] == "seeded_served" and rep["carry_reason"] == ""
 
 
-@pytest.mark.parametrize(
-    ("answers", "why"),
-    [
-        ({"/sitemap.xml": OK_404}, "missing"),
-        ({"/sitemap.xml": rf.HttpResponse(400, {}, "bad")}, "errored index"),
-        ({"sitemap_products_2.xml": OK_404}, "one child missing"),
-        ({"sitemap_products_2.xml": rf.HttpResponse(400, {}, "bad")}, "one child errored"),
-        ({"sitemap_products_2.xml": rf.HttpResponse(200, {}, "<!DOCTYPE x>")}, "one child invalid"),
-        ({"/sitemap.xml": rf.HttpResponse(200, {}, "<urlset></urlset>")}, "empty"),
-    ],
-)
-def test_an_unusable_sitemap_carries_every_row_and_the_crawl_still_runs(
+UNUSABLE = [
+    ({"/sitemap.xml": OK_404}, "missing"),
+    ({"/sitemap.xml": rf.HttpResponse(200, {}, "")}, "index empty body"),
+    ({"/sitemap.xml": rf.HttpResponse(200, {}, "<urlset></urlset>")}, "lists nothing"),
+    (
+        {"/sitemap.xml": rf.HttpResponse(200, {}, sitemap_index("sitemap_products_1.xml")[:-15])},
+        "index cut off",
+    ),
+    (
+        {
+            "/sitemap.xml": rf.HttpResponse(
+                200,
+                {},
+                sitemap_index("sitemap_products_1.xml").replace(
+                    "</sitemapindex>",
+                    "<sitemap><loc>https://cdn.example/sitemap_products_2.xml</loc></sitemap></sitemapindex>",
+                ),
+            )
+        },
+        "a product child on another host",
+    ),
+    ({"sitemap_products_2.xml": OK_404}, "one child missing"),
+    ({"sitemap_products_2.xml": rf.HttpResponse(200, {}, "")}, "one child empty body"),
+    ({"sitemap_products_2.xml": rf.HttpResponse(200, {}, "<html>hi</html>")}, "one child HTML"),
+    ({"sitemap_products_2.xml": rf.HttpResponse(200, {}, "<!DOCTYPE x>")}, "one child invalid"),
+    (
+        {
+            "sitemap_products_2.xml": rf.HttpResponse(
+                200, {}, product_sitemap({f"h{n}": LM for n in range(2, 40, 2)})[:-9]
+            )
+        },
+        "one child cut off",
+    ),
+]
+
+
+@pytest.mark.parametrize(("answers", "why"), UNUSABLE, ids=[w for _, w in UNUSABLE])
+def test_an_unusable_sitemap_carries_every_row_alerts_and_the_crawl_still_runs(
     tmp_path: Path, answers: dict[str, rf.HttpResponse], why: str
 ) -> None:
-    net = Net(_handler([1, 2, 3, 4], [1, 2, 3, 4], children=2, answers=answers))
-    row, rep = _run(tmp_path, net, _served(4))
-    assert row["status"] == rf.OK and row["items"] == 4, why
-    assert not row.get("sitemap_complete") and "sitemap" in row["detail"], why
-    assert rep["sitemap_dropped"] == 0 and rep["dropped"] == 0 and rep["kept"] == 4, why
-    assert not list(tmp_path.glob("*__sitemap.json.gz")), why
+    """Listed >= 80% of the base in every child case, so only the completeness check protects the rows."""
+    listed = list(range(1, 201))
+    net = Net(_handler(listed, [1, 2, 3, 4], children=2, answers=answers))
+    row = df.fetch_store(fetcher(net), REC, None, 60, tmp_path, has_base_rows=True)
+    res = inc.build_incremental(
+        load_feeds({"stores": [row]}, tmp_path), _served(40), _prepare, _Emb()
+    )
+    rep = res.report["stores"][0]
+    assert row["status"] == rf.OK and row["items"] == 4
+    assert not row.get("sitemap_complete") and "sitemap not usable" in row["detail"]
+    assert rep["sitemap_dropped"] == 0 and rep["dropped"] == 0 and rep["kept"] == 40
+    assert rep["sitemap_note"] == "sitemap_not_complete"
+    assert [a["slug"] for a in res.report["sitemap_alerts"]] == [REC.slug]
+    assert not list(tmp_path.glob("*__sitemap.json.gz"))
+
+
+def test_a_trailing_comment_or_a_self_closed_child_is_still_a_whole_sitemap(tmp_path: Path) -> None:
+    index = (
+        sitemap_index("sitemap_products_1.xml", "sitemap_products_2.xml") + "\n<!-- made by x -->\n"
+    )
+    answers = {
+        "/sitemap.xml": rf.HttpResponse(200, {}, index),
+        "sitemap_products_2.xml": rf.HttpResponse(
+            200, {}, '<?xml version="1.0"?><urlset xmlns="x"/>'
+        ),
+    }
+    row, rep = _run(tmp_path, Net(_handler([*range(1, 75)], [], 2, answers)), _served(40), 3)
+    assert row["sitemap_complete"] is True and rep["sitemap_note"] == "applied"
 
 
 def test_rows_missing_from_an_unusable_sitemap_and_from_the_feed_are_carried(
@@ -145,16 +193,24 @@ def test_rows_missing_from_an_unusable_sitemap_and_from_the_feed_are_carried(
 
 
 @pytest.mark.parametrize(
-    "resp", [rf.HttpResponse(429, {}, ""), rf.HttpResponse(403, {}, "checking your browser")]
+    "resp",
+    [
+        rf.HttpResponse(429, {}, ""),
+        rf.HttpResponse(403, {}, "checking your browser"),
+        rf.HttpResponse(430, {}, "rejected"),
+        rf.HttpResponse(401, {}, "no"),
+        rf.HttpResponse(500, {}, "oops"),
+    ],
+    ids=["429", "challenge", "430", "401", "500"],
 )
 @pytest.mark.parametrize("where", ["/sitemap.xml", "sitemap_products_2.xml"])
-def test_a_429_or_challenge_on_the_sitemap_stops_the_store(
+def test_a_refusal_on_the_sitemap_stops_the_store(
     tmp_path: Path, resp: rf.HttpResponse, where: str
 ) -> None:
     net = Net(_handler([1, 2], [1, 2], children=2, answers={where: resp}))
     row, rep = _run(tmp_path, net, _served(30))
     assert net.count("/products.json") == 0  # no request after the store said stop
-    assert row["meta"] is None and row["status"] in (rf.RATE_LIMITED, rf.CHALLENGE)
+    assert row["meta"] is None and row["status"] in (rf.RATE_LIMITED, rf.CHALLENGE, rf.HTTP_ERROR)
     assert rep["dropped"] == 0 and rep["carried_over"] == 30
 
 

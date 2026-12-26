@@ -139,8 +139,8 @@ version stays 2 and older files read as `{}`).
   `crawl: complete` on a short or empty page. An empty first page is `empty`, never a complete crawl.
 - Sitemap first (2026-12-27; rows in the previous state, no saved position): one full sitemap read, so
   the drop rule of section 8 can run, then crawl mode with the rest of the same budget. A 429,
-  challenge or network error on the sitemap stops the store; a missing, errored, invalid or empty
-  sitemap drops nothing and the crawl goes ahead.
+  other HTTP error, challenge or network error on the sitemap stops the store. A missing (404), invalid,
+  cut-off or empty sitemap is a refused drop (`sitemap_not_complete`, an alert) and the crawl goes ahead.
 - Delta mode (crawl complete): `sitemap.xml` -> `sitemap_products_*.xml` (same site only, https;
   regex-parsed, DOCTYPE/ENTITY rejected). NEW handles and handles whose sitemap `lastmod` is later than
   the stored sitemap lastmod (7d) are fetched one by one (`/products/<handle>.json`) within the shared

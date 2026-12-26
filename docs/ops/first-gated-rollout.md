@@ -37,7 +37,8 @@ The thresholds, the verdict rules and the request limits in this document and in
   first. It then starts the page crawl with what is left of the same per-store request budget.
 - **What a sitemap read allows.** A complete sitemap makes the existing drop rule run (every child
   answered 200 and parsed, and at least 80% of the previous row count is listed). An incomplete, missing,
-  empty or errored sitemap drops nothing: the store's rows are carried over.
+  empty, cut-off or errored sitemap drops no row for being absent, and the refusal is an alert or a
+  stopped store in the report. As before, a product the crawl fetches and finds sold out is dropped.
 - **What stays the same.**
   - Pages never prove absence. No store, libas included, drops a row because a page pass did not list it.
   - The budgets: 60 requests per store, 40 for the 13 slow stores, 70 for libas, with the same gaps and
