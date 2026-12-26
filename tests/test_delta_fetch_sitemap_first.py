@@ -133,6 +133,26 @@ UNUSABLE = [
         },
         "a product child on another host",
     ),
+    (
+        {
+            "/sitemap.xml": rf.HttpResponse(
+                200,
+                {},
+                sitemap_index("sitemap_products_1.xml", "sitemap_products_2.xml").replace(
+                    "https://", "http://", 1
+                ),
+            )
+        },
+        "a product child that is not https",
+    ),
+    (
+        {
+            "sitemap_products_2.xml": rf.HttpResponse(
+                200, {}, sitemap_index("sitemap_products_1.xml")
+            )
+        },
+        "an index where a child belongs",
+    ),
     ({"sitemap_products_2.xml": OK_404}, "one child missing"),
     ({"sitemap_products_2.xml": rf.HttpResponse(200, {}, "")}, "one child empty body"),
     ({"sitemap_products_2.xml": rf.HttpResponse(200, {}, "<html>hi</html>")}, "one child HTML"),
@@ -180,6 +200,27 @@ def test_a_trailing_comment_or_a_self_closed_child_is_still_a_whole_sitemap(tmp_
     }
     row, rep = _run(tmp_path, Net(_handler([*range(1, 75)], [], 2, answers)), _served(40), 3)
     assert row["sitemap_complete"] is True and rep["sitemap_note"] == "applied"
+
+
+def test_an_uppercase_closing_tag_is_still_a_whole_sitemap(tmp_path: Path) -> None:
+    child = product_sitemap({f"h{n}": LM for n in range(2, 41, 2)}).replace(
+        "</urlset>", "</URLSET>"
+    )
+    answers = {"sitemap_products_2.xml": rf.HttpResponse(200, {}, child)}
+    row, rep = _run(tmp_path, Net(_handler([*range(1, 41)], [], 2, answers)), _served(40), 3)
+    assert row["sitemap_complete"] is True and rep["sitemap_note"] == "applied"
+
+
+def test_a_sitemap_robots_txt_disallows_is_not_fetched_and_the_crawl_still_runs(
+    tmp_path: Path,
+) -> None:
+    robots = rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /sitemap.xml\n")
+    clean = _handler([1, 2, 3, 4], [1, 2, 3, 4])
+    net = Net(lambda url: robots if url.endswith("/robots.txt") else clean(url))
+    row, rep = _run(tmp_path, net, _served(4))
+    assert net.count("sitemap") == 0 and net.count("/products.json") >= 1
+    assert row["status"] == rf.OK and row["items"] == 4
+    assert rep["sitemap_note"] == "sitemap_not_complete" and rep["dropped"] == 0
 
 
 def test_rows_missing_from_an_unusable_sitemap_and_from_the_feed_are_carried(
@@ -301,6 +342,23 @@ def test_a_store_with_a_saved_position_behaves_as_before(meta: dict[str, Any]) -
         urls.append(net.urls)
     assert rows[0] == rows[1] and urls[0] == urls[1]
     assert rows[0]["mode"] != "sitemap+crawl"
+
+
+@pytest.mark.parametrize(
+    "child",
+    [
+        product_sitemap({f"h{n}": LM for n in range(1, 31)})[:-9],
+        product_sitemap({f"h{n}": LM for n in range(1, 31)}) + "<html></html>",
+    ],
+    ids=["cut off", "trailing html"],
+)
+def test_the_whole_document_check_does_not_reach_a_store_with_a_saved_position(child: str) -> None:
+    """The amendment covers stores without a position only; the others read sitemaps as before."""
+    net = Net(_handler([], [], answers={"sitemap_products_1.xml": rf.HttpResponse(200, {}, child)}))
+    meta = {"crawl": "complete", "next_page": 1, "handles": {f"h{n}": [str(n), LM, LM] for n in range(1, 31)}}  # fmt: skip
+    row = df.fetch_store(fetcher(net), REC, meta, 60, None, has_base_rows=True)
+    assert row["mode"] == "delta" and row["status"] == rf.OK
+    assert row["sitemap_complete"] is True
 
 
 def _shop_without_product_pages(listed: list[int]) -> Any:
