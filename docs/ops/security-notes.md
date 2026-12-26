@@ -37,7 +37,9 @@ account), not a change. Update this file whenever a pool, provider or binding ch
   `builds/`). Soft delete is OFF (zero-cost rule).
 - **The protection:** retention never marks a build referenced by any existing revision, and it re-checks
   before each write. The `index-preflight` job refuses to deploy a marked build. These two rules plus the
-  1-day delay are the protection (see DEPLOY.md and first-gated-rollout.md section 4).
+  1-day delay are the protection (see DEPLOY.md and first-gated-rollout.md section 4). They do not
+  cover a build marked between the preflight and the new revision: the later rescue is best-effort
+  there (DEPLOY.md, operating note b).
 - **Owner impersonation:** the owner account cannot impersonate these service accounts from a workstation
   (`iam.serviceAccounts.getAccessToken` is denied). That is intended: their writes happen only from master
   CI.
