@@ -79,6 +79,8 @@ def test_shipped_file_allows_only_the_approved_pillow_advisory(
             code, err = 1, str(exc.code)
         return code, capsys.readouterr().out, err
 
+    entries = yaml.safe_load(REAL_FILE.read_text(encoding="utf-8"))["entries"]
+    assert [(e["ecosystem"], e["id"]) for e in entries] == [("pip", "CVE-2026-137940")]
     assert shipped("pip-args", "2026-12-26") == (0, "--ignore-vuln CVE-2026-137940\n", "")
     assert shipped("check", "2027-01-25")[0] == 0
     code, _, err = shipped("check", "2027-01-26")
