@@ -92,4 +92,12 @@ The thresholds, the verdict rules and the request limits in this document and in
   Cloud Run revision (serving or not, tagged or not, any container) or the service template references,
   nor the 3 newest, re-checked against Cloud Run immediately before each marking; and (b) the 1-day
   `customTime` delay before the bucket lifecycle rule deletes. A failed or empty re-check marks nothing.
+- **Marked-build refusal** (verifier MED-2; not a threshold change). Before any Cloud Run change,
+  `deploy.yml`'s `index-preflight` job refuses a build that is missing, has no manifest, or carries a
+  `customTime` on any object (read-only CI reader; fails closed). If retention ever finds a marked build
+  that a revision references, it moves its `customTime` to 2100 and fails the job (alert issue). That
+  rescue is best-effort, not a guarantee, for a build marked between the preflight and the new
+  revision: retention runs only after a successful publish and rollout. Do not start a manual index
+  rollout while a `catalogue-refresh` run is in progress, and after a manual rollout of an old build
+  check that its objects carry no `customTime` (DEPLOY.md, operating note b).
 - **After a successful first rollout:** the daily schedule is enabled in a separate, reviewed change.
