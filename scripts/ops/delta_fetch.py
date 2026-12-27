@@ -147,7 +147,8 @@ SITEMAP_INVALID = "sitemap_invalid"
 PARTIAL = "partial"
 GONE_GUARD_RATIO = 0.5  # more than this share of known handles gone at once: distrust the sitemap
 GONE_GUARD_MIN_KNOWN = 20
-_PARTIAL_OK = (rf.RATE_LIMITED, rf.NETWORK_ERROR)  # stops that keep the progress made so far
+# stops that keep the progress made so far
+_PARTIAL_OK = (rf.RATE_LIMITED, rf.NETWORK_ERROR, rf.BUDGET_USED)
 # ``mode`` of a store with rows but no saved position: sitemap read first, then the page crawl.
 SITEMAP_FIRST = "sitemap+crawl"
 # Sitemap answers that only say "no usable sitemap here" (404, or robots.txt disallows it): the page
@@ -184,12 +185,15 @@ def _get(fx: rf.StoreFetcher, url: str, res: rf.FetchResult) -> rf.HttpResponse 
 
 class Budget:
     """Requests left for one store in one run, counted from ``res.requests`` (so 429/5xx retries
-    count too). Callers test ``left`` before each request; the robots.txt fetch is not counted."""
+    and redirect hops count too). Callers test ``left`` before each request, and the fetcher itself
+    refuses to go past the total (``res.request_cap``): a hard cap. The robots.txt fetch is not
+    counted."""
 
     def __init__(self, total: int, res: rf.FetchResult) -> None:
         self.total = total
         self._res = res
         self._base = res.requests
+        res.request_cap = self._base + total
 
     @property
     def used(self) -> int:
@@ -288,6 +292,8 @@ def load_sitemap(
         diag["exhausted"] = True
         return None, diag
     resp = _get(fx, f"https://{domain}/sitemap.xml", res)
+    if res.status == rf.BUDGET_USED:
+        diag["exhausted"] = True
     if resp is None or not _usable(resp, res, "sitemap.xml"):
         return None, diag
     diag["index"] = {
@@ -329,6 +335,8 @@ def load_sitemap(
                 return None, diag
             followed += 1
             sub = _get(fx, url, res)
+            if res.status == rf.BUDGET_USED:
+                diag["exhausted"] = True
             if sub is None:
                 return None, diag
             entry["status"] = sub.status  # recorded even when the answer is not usable
@@ -1090,6 +1098,8 @@ def fetch_store(
     else:
         new_meta = None  # a stopped store keeps its previous meta: nothing half-written
         products = []
+        if res.status == rf.BUDGET_USED:  # our own cap, not a failure of the store
+            res.status, res.detail = PARTIAL, f"request budget of {requests} used: {res.detail}"
     if info.get("sitemap_first", "complete") != "complete":
         note = f"sitemap not usable, nothing dropped: {info['sitemap_first']}"
         res.detail = f"{res.detail}; {note}" if res.detail else note
