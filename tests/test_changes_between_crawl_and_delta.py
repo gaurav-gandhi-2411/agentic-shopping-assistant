@@ -144,14 +144,17 @@ def test_an_older_date_is_still_recorded_on_the_first_sitemap_run(tmp_path: Path
     assert _fetched(net) == ["h7.js"]
 
 
-def _capped_shop(date: str, listed: int = N) -> Net:
-    """The feed answers its page cap after two pages (20 products); the sitemap lists ``listed``."""
+def _capped_shop(date: str, dates: dict[int, str] | None = None) -> Net:
+    """The feed answers its page cap after two pages (20 products); the sitemap lists all
+    ``N``, dated ``date`` except for ``dates``."""
     inner = _shop({}).handler
 
     def handler(url: str) -> rf.HttpResponse:
         if "sitemap_products_" in url:
             return rf.HttpResponse(
-                200, {}, product_sitemap({f"h{n}": date for n in range(1, listed + 1)})
+                200,
+                {},
+                product_sitemap({f"h{n}": (dates or {}).get(n, date) for n in range(1, N + 1)}),
             )
         if "/collections.json" in url:
             return rf.HttpResponse(200, {}, json.dumps({"collections": []}))
@@ -189,3 +192,42 @@ def test_a_page_capped_store_that_dates_everything_now_gets_complete(
         kinds.append(meta["crawl"])
     assert kinds[0] == "sitemap" and kinds[-1] == "complete"
     assert set(meta["handles"]) == {f"h{n}" for n in range(1, N + 1)}
+
+
+def test_a_change_during_a_page_capped_crawl_of_several_days_is_fetched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """h1 is crawled on day 1 and changes; day 2 meets the page cap and reads the sitemap."""
+    monkeypatch.setattr(df, "PAGE_CAP_ITEMS", 20)
+    one = _run(_capped_shop(BEFORE), None, 1, tmp_path, NOW)
+    assert one["meta"]["crawl"] == "partial" and len(one["meta"]["handles"]) == 10
+    net = _capped_shop(BEFORE, {1: AFTER})
+    row = _run(net, one["meta"], 60, tmp_path)
+    assert "h1.js" in _fetched(net) and row["meta"]["crawled_at"] == NOW.isoformat()
+
+
+def test_a_newer_date_seen_in_the_crawl_run_is_fetched_by_the_next_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(df, "PAGE_CAP_ITEMS", 20)
+    first = _capped_shop(BEFORE, {1: AFTER})
+    row = _run(first, None, 60, tmp_path, NOW)
+    assert "h1.js" not in _fetched(first) and row["meta"]["handles"]["h1"][2] == ""
+    second = _capped_shop(BEFORE, {1: AFTER})
+    _run(second, row["meta"], 60, tmp_path)
+    assert _fetched(second) == ["h1.js"]
+
+
+@pytest.mark.parametrize("crawl", ["partial", "sitemap", "complete"])
+def test_an_old_position_is_never_given_a_crawl_time(tmp_path: Path, crawl: str) -> None:
+    """Today's date on it would hide every change since its real crawl."""
+    old = {"crawl": crawl, "next_page": 2, "handles": {"h1": ["1", BEFORE, ""]}}
+    shop = _shop({}) if crawl == "partial" else _capped_shop(BEFORE)  # the latter has collections
+    row = _run(shop, old, 60, tmp_path)
+    assert row["meta"]["handles"] and "crawled_at" not in row["meta"]
+
+
+def test_a_product_without_a_sitemap_date_is_not_refetched(tmp_path: Path) -> None:
+    net = _shop({7: ""})
+    row = _run(net, _crawl(tmp_path), 60, tmp_path)
+    assert _fetched(net) == [] and row["changed"] == 0
