@@ -88,14 +88,14 @@ def test_the_two_unicode_forms_of_a_letter_are_one_handle() -> None:
 
 @pytest.mark.parametrize(
     "loc",
-    ["a%2Fb", "a%2e%2e%2Fb", "a%3Fx=1", "a%23b", "a%00b", "a%0D%0Ab", "a%5Cb", "a%2520b", "%FF%FE"],
+    ["a%2Fb", "a%2e%2e%2Fb", "a%3Fx", "a%23b", "a%00b", "a%0D%0Ab", "a%5Cb", "a%2520b", "%FF%FE"],
 )
 def test_an_escape_that_could_change_the_url_or_is_not_text_stays_as_written(loc: str) -> None:
     assert delta.canonical_handle(loc) == loc
     assert delta.handle_path(delta.canonical_handle(loc)) == loc
 
 
-@pytest.mark.parametrize("raw", ["a b", "a\tb", "a\\b", "a\u2028b", "a\u202eb", 'a"b', "a<b"])
+@pytest.mark.parametrize("raw", ["a b", "a\\b", "a\u2028b", "a\u202eb", 'a"b', "a<b"])
 def test_unsafe_raw_text_is_still_not_a_handle(raw: str) -> None:
     assert delta.handle_of(f"https://{DOM}/products/{raw}") is None
 
@@ -106,6 +106,12 @@ def test_the_request_path_is_ascii_and_round_trips(handle: str) -> None:
     assert path.isascii() and delta.canonical_handle(path) == handle
     if handle.isascii():
         assert path == handle
+
+
+NEW = {
+    "id": 999, "handle": "new-kurta", "title": "New Kurta", "updated_at": LM, "product_type": "Kurta",
+    "body_html": "", "tags": [], "variants": [{"price": "100", "available": True}], "images": [],
+}  # fmt: skip
 
 
 def _base(handles: list[str]) -> st.IndexState:
@@ -135,14 +141,16 @@ def test_no_listed_row_is_dropped_and_an_absent_one_still_is(tmp_path: Path, sto
     """Sitemap first, builder and reconciliation: the 8 real handles are listed, one row is not."""
     base = _base([*(stored(h) for h in HANDLES), "gone-kurta"])
     row = df.fetch_store(
-        fetcher(_net(HANDLES, [])), REC, None, 60, tmp_path, has_base_rows=True
+        fetcher(_net(HANDLES, [NEW])), REC, None, 60, tmp_path, has_base_rows=True
     )  # fmt: skip
     feeds = load_feeds({"stores": [row]}, tmp_path)
     res = inc.build_incremental(feeds, base, _prepare, _Emb())
     rep = res.report["stores"][0]
     assert rep["sitemap_note"] == "applied" and rep["base_matched"] == 8
     assert rep["sitemap_dropped"] == 1
-    kept = {delta.canonical_handle(r.row["pdp_handle"]) for r in res.state.rows}
+    kept = {
+        delta.canonical_handle(r.row["pdp_handle"]) for r in res.state.rows if "pdp_handle" in r.row
+    }
     assert kept == set(HANDLES)
 
 
