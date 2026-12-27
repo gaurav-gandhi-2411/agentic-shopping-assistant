@@ -352,13 +352,13 @@ def test_a_store_with_a_saved_position_behaves_as_before(meta: dict[str, Any]) -
     ],
     ids=["cut off", "trailing html"],
 )
-def test_the_whole_document_check_does_not_reach_a_store_with_a_saved_position(child: str) -> None:
-    """The amendment covers stores without a position only; the others read sitemaps as before."""
+def test_the_whole_document_check_also_covers_a_store_with_a_saved_position(child: str) -> None:
+    """Reversed 2026-12-27: until then only stores without a position were checked."""
     net = Net(_handler([], [], answers={"sitemap_products_1.xml": rf.HttpResponse(200, {}, child)}))
     meta = {"crawl": "complete", "next_page": 1, "handles": {f"h{n}": [str(n), LM, LM] for n in range(1, 31)}}  # fmt: skip
     row = df.fetch_store(fetcher(net), REC, meta, 60, None, has_base_rows=True)
-    assert row["mode"] == "delta" and row["status"] == rf.OK
-    assert row["sitemap_complete"] is True
+    assert row["mode"] == "delta" and row["status"] == df.SITEMAP_INVALID
+    assert not row.get("sitemap_complete")
 
 
 def _shop_without_product_pages(listed: list[int]) -> Any:
