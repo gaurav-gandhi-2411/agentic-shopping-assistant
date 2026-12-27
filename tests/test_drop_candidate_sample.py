@@ -125,6 +125,7 @@ def test_redirect_hops_cannot_pass_the_budget(tmp_path: Path) -> None:
     got = _by_store(out)[A]
     assert got["statuses"][dc.BUDGET_USED] > 0 and got["dead"] == 0
     assert got["unverifiable"] == 10
+    assert sum(r["requests"] for r in out["rows"]) == 10  # a blocked request was never sent
 
 
 def test_a_store_without_a_complete_sitemap_has_no_candidates(tmp_path: Path) -> None:

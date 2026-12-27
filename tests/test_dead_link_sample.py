@@ -197,3 +197,14 @@ def test_check_records_the_requests_and_the_final_url_of_each_link() -> None:
     rows = dl.check(sample, get, _throttle())["rows"]
     assert [r["requests"] for r in rows] == [1, 2, 0]
     assert [r["final_url"] for r in rows] == [f"{a}/products/x", f"{a}/collections/all", ""]
+
+
+def test_a_request_without_an_answer_still_counts() -> None:
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(404, {}, "")
+        raise rf.NetworkError("timeout")
+
+    sample = [{"store": "a", "article_id": "1", "url": "https://a.example/products/x"}]
+    row = dl.check(sample, get, _throttle())["rows"][0]
+    assert (row["status"], row["requests"]) == ("network_error", 1)

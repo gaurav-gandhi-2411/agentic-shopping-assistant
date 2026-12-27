@@ -116,16 +116,16 @@ def run(
         site = rf.site_key(parts.hostname or "")
         if parts.path != "/robots.txt":
             if room.get(site, 0) < 1:
-                capped.add(site)
+                capped.add(url)
                 raise rf.NetworkError("request budget used")
             room[site] -= 1
         return http_get(url, headers, timeout)
 
     report = dl.check(sample, get, throttle or rf.DomainThrottle(1.0 / GAP_S))
     for row in report["rows"]:
-        site = rf.site_key(str(STORE_REGISTRY[row["store"]].domain))
-        if row["status"] == "network_error" and site in capped:
+        if row["status"] == "network_error" and row["final_url"] in capped:
             row["status"] = BUDGET_USED
+            row["requests"] -= 1  # the blocked one was not sent
     return report
 
 
