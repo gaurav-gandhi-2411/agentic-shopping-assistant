@@ -44,6 +44,10 @@ The thresholds, the verdict rules and the request limits in this document and in
   - The budgets: 60 requests per store, 40 for the 13 slow stores, 70 for libas, with the same gaps and
     the same stop on HTTP 429. Sitemap requests count against the budget.
   - A store with a saved position behaves exactly as before.
+    **Amended 2026-12-27 (GG and architect decision; not part of the master rehearsal):** stores with a
+    saved position apply the same sitemap completeness checks. A sitemap that is empty, HTML, cut off or
+    has a product child on another host or without https stops the store: rows and position are kept and
+    one alert is raised. It no longer falls back to collections in that case.
 - **Consequence for the report.** Requests saved by page mode are measured only for stores that already
   have a position. A run in which every store starts without one reports none saved.
 - Positions from earlier dry runs are not reused.
