@@ -306,6 +306,7 @@ CRAWL_STATE_FILE = "crawl_state.json.gz"
 CRAWL_STATE_VERSION = 1
 MAX_CRAWL_STATE_CHARS = 512 * 1024**2  # decompressed; 38 stores were about 2.4 MB compressed
 _CRAWL_KINDS = frozenset({"partial", "complete", "sitemap", "collections"})
+_MAX_PAGE = 10_000  # far above the 100 pages any feed serves; a larger number is damage
 
 
 def _canonical_json(value: object) -> bytes:
@@ -327,13 +328,51 @@ def write_crawl_state(stores: dict[str, dict], catalogue: Path, path: Path) -> N
     path.write_bytes(gzip.compress(_canonical_json(payload), mtime=0))
 
 
+def _is_page(value: object) -> bool:
+    return type(value) is int and 1 <= value <= _MAX_PAGE
+
+
+def _is_count(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _valid_collections(coll: object) -> bool:
+    """The collection cursor ``collections_store`` writes (``delta_fetch``)."""
+    if not isinstance(coll, dict):
+        return False
+    names, counts = coll.get("names"), coll.get("counts")
+    yields, idx = coll.get("yields"), coll.get("idx")
+    return (
+        isinstance(names, list)
+        and all(isinstance(n, str) for n in names)
+        and isinstance(counts, dict)
+        and all(_is_count(c) for c in counts.values())
+        and isinstance(yields, list)
+        and all(_is_count(y) for y in yields)
+        and type(idx) is int
+        and 0 <= idx <= len(names)
+        and _is_count(coll.get("cur_added"))
+        and _is_page(coll.get("page"))
+        and _is_page(coll.get("disc_page"))
+    )
+
+
 def _valid_position(meta: object) -> bool:
-    if not isinstance(meta, dict) or meta.get("crawl") not in _CRAWL_KINDS:
+    """Whether ``delta_fetch`` can use this position; anything odd is refused here, because there
+    it would crash the fetch of every store or stall one store for good."""
+    if not isinstance(meta, dict):
         return False
-    page, handles = meta.get("next_page"), meta.get("handles")
-    if type(page) is not int or page < 1 or not isinstance(handles, dict):
+    kind, handles = meta.get("crawl"), meta.get("handles")
+    if not isinstance(kind, str) or kind not in _CRAWL_KINDS or not isinstance(handles, dict):
         return False
-    return all(isinstance(v, list) and len(v) >= 2 for v in handles.values())
+    if not _is_page(meta.get("next_page")) or not _is_page(meta.get("page_next", 1)):
+        return False
+    if meta.get("coll") is not None and not _valid_collections(meta["coll"]):
+        return False
+    return all(
+        isinstance(v, list) and len(v) in (2, 3) and all(isinstance(x, str) for x in v)
+        for v in handles.values()
+    )
 
 
 def parse_crawl_state(data: bytes, catalogue_sha256: str) -> dict[str, dict]:
@@ -347,7 +386,15 @@ def parse_crawl_state(data: bytes, catalogue_sha256: str) -> dict[str, dict]:
         payload = json.loads(text)
         version, stores = payload["version"], payload["stores"]
         owner, digest = payload["catalogue_sha256"], payload["stores_sha256"]
-    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError) as exc:
+    except (
+        OSError,
+        EOFError,
+        zlib.error,
+        ValueError,
+        KeyError,
+        TypeError,
+        RecursionError,
+    ) as exc:
         raise StateError(f"crawl positions unreadable: {type(exc).__name__}") from exc
     if version != CRAWL_STATE_VERSION:
         raise StateError(f"unsupported crawl positions version {version!r}")

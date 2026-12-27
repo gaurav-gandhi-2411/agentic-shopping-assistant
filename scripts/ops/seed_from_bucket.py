@@ -182,6 +182,9 @@ def restore_positions(
         found = st.parse_crawl_state(data, hashlib.sha256(catalogue.read_bytes()).hexdigest())
     except (st.StateError, rs.StoreError) as exc:
         return f"ignored ({str(exc)[:200]}): every store starts with its sitemap"
+    except Exception as exc:  # noqa: BLE001 - a transport error of an OPTIONAL object: the rows are
+        # already verified, and a failed seed would stop the whole run (google errors vary by type)
+        return f"ignored ({type(exc).__name__}): every store starts with its sitemap"
     usable = {r.store for r in state.rows}  # only public stores are left at this point
     state.store_meta = {s: m for s, m in found.items() if s in usable}
     return f"restored for {len(state.store_meta)} of {len(usable)} stores"
