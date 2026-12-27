@@ -15,16 +15,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 sys.path.insert(0, str(Path(__file__).parent))
 import delta_fetch as df  # noqa: E402
 import refresh_feed as rf  # noqa: E402
+import refresh_index as ri  # noqa: E402
+from incremental_build import load_feeds  # noqa: E402
 from test_delta_fetch import (  # noqa: E402
     DOM,
     REC,
     ROBOTS,
     Net,
+    _Emb,
+    _prepare,
+    _prev,
     fetcher,
     js_product,
     product_sitemap,
     sitemap_index,
 )
+
+from src.refresh import incremental as inc  # noqa: E402
 
 LM = "2026-12-01T00:00:00+00:00"
 PAGE = 3
@@ -135,10 +142,58 @@ def test_a_sitemap_cut_short_by_the_cap_is_incomplete_and_drops_nothing(
     assert not list(tmp_path.glob("*__sitemap.json.gz"))
 
 
-@pytest.mark.parametrize("kind", ["500", "redirect"])
-def test_the_cap_alone_reads_as_partial_not_as_a_store_failure(kind: str) -> None:
-    row = df.fetch_store(fetcher(Net(_failing(kind, 1))), REC, None, 1, None, has_base_rows=True)
+@pytest.mark.parametrize("has_rows", [True, False], ids=["sitemap first", "crawl"])
+def test_the_cap_alone_reads_as_partial(has_rows: bool) -> None:
+    net = Net(_failing("redirect", 1))
+    row = df.fetch_store(fetcher(net), REC, None, 1, None, has_base_rows=has_rows)
     assert row["status"] == df.PARTIAL and "budget of 1" in row["detail"]
+
+
+@pytest.mark.parametrize("kind", ["500", "503"])
+@pytest.mark.parametrize("has_rows", [True, False], ids=["sitemap first", "crawl"])
+def test_a_server_error_with_nothing_fetched_is_a_failure_not_a_fresh_store(
+    has_rows: bool, kind: str
+) -> None:
+    """``partial`` counts as fresh in the publish gate (refresh_index.FRESH_STATUSES)."""
+    row = df.fetch_store(
+        fetcher(Net(_failing(kind, 1))), REC, None, 1, None, has_base_rows=has_rows
+    )
+    assert row["status"] == rf.HTTP_ERROR and f"HTTP {kind}" in row["detail"]
+    assert row["status"] not in ri.FRESH_STATUSES
+
+
+@pytest.mark.parametrize("position", ["sitemap first", "delta"])
+def test_a_failing_child_sitemap_still_alerts_at_the_cap(tmp_path: Path, position: str) -> None:
+    net = Net(_failing("500", 3))  # index, child 1, then child 2 fails on the last request
+    row = df.fetch_store(
+        fetcher(net), REC, POSITIONS[position], 3, tmp_path, has_base_rows=position != "delta"
+    )
+    base = _prev(5)
+    res = inc.build_incremental(load_feeds({"stores": [row]}, tmp_path), base, _prepare, _Emb())
+    assert _budgeted(net) == 3 and row["status"] == rf.HTTP_ERROR
+    assert [a["reason"] for a in res.report["sitemap_alerts"]] == ["sitemap_child_failed"]
+    assert len(res.state.rows) == 5
+
+
+@pytest.mark.parametrize(
+    "location", ["https://evil.example/x", f"http://{DOM}/x", None], ids=["foreign", "http", "none"]
+)
+def test_a_refused_redirect_on_the_last_request_is_still_refused(location: str | None) -> None:
+    def handler(url: str) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return ROBOTS
+        return rf.HttpResponse(302, {"location": location} if location else {}, "")
+
+    net = Net(handler)
+    row = df.fetch_store(fetcher(net), REC, None, 1, None)
+    assert _budgeted(net) == 1 and row["status"] == rf.REDIRECT_REFUSED
+
+
+def test_a_redirect_loop_that_ends_on_the_last_request_is_still_refused() -> None:
+    budget = 1 + rf.MAX_REDIRECTS
+    net = Net(_failing("redirect", 1))
+    row = df.fetch_store(fetcher(net), REC, None, budget, None)
+    assert _budgeted(net) == budget and row["status"] == rf.REDIRECT_REFUSED
 
 
 def test_a_retry_inside_the_budget_still_happens() -> None:
