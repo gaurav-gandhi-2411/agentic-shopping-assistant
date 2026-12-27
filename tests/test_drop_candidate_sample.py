@@ -171,6 +171,27 @@ def test_the_workflow_runs_it_after_both_samples_and_keeps_the_result() -> None:
     assert max(i for i, r in enumerate(runs) if "dead_link_sample.py" in r) < at
     assert steps[at]["continue-on-error"] is True and "needs.seed.result" in steps[at]["if"]
     assert f"{A}=15" in runs[at] and "set -o pipefail" in runs[at]
+    assert f"--cap {A}=60" in runs[at] and runs[at].count("--cap") == 1
     assert runs[at].count("--earlier dead_links") == 2
     upload = next(s for s in steps if s.get("with", {}).get("name") == "catalogue-refresh-state")
     assert "dead_links_dropped.json" in upload["with"]["path"]
+
+
+def _summary(tmp: Path, **run: int) -> None:
+    f = json.loads((tmp / "fetch.json").read_text(encoding="utf-8"))
+    (tmp / "fetch.json").write_text(json.dumps({**f, **run}), encoding="utf-8")
+
+
+def test_a_fetch_held_back_leaves_room_inside_the_normal_budget(tmp_path: Path) -> None:
+    """Dispatched with a lower override (fetch budget 40 here), the store's normal 60 is the cap."""
+    args = [*_files(tmp_path, used=41), "--quota", f"{A}=15", "--quota", f"{B}=8"]
+    _summary(tmp_path, requests_per_store=60)
+    out = _run(tmp_path, [*args, "--cap", f"{A}=60"], Shop())
+    assert _by_store(out)[A]["sampled"] == 15 and _by_store(out)[A]["requests_left"] == 19
+    assert _by_store(out)[B]["sampled"] == 0  # no cap given: its recorded budget counts
+
+
+def test_a_cap_never_passes_the_run_limit(tmp_path: Path) -> None:
+    args = [*_files(tmp_path, used=41), "--quota", f"{A}=15", "--cap", f"{A}=60"]
+    _summary(tmp_path, requests_per_store=45)
+    assert _by_store(_run(tmp_path, args, Shop()))[A]["sampled"] == 4

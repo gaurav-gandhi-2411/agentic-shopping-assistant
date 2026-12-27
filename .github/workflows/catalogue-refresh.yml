@@ -406,6 +406,8 @@ jobs:
       # Rows the sitemap no longer lists: dropped by this build, or carried because the drop was
       # refused. The two samples above cannot contain a dropped row. Master runs from the seed only.
       # Stays inside each store's request budget for the run. Report only, never a gate.
+      # theamethyststore needs all its 60 for the fetch: dispatch with store_overrides
+      # theamethyststore=2.0:35 to leave room; the cap below is its normal budget.
       - name: Dead-link sample (drop candidates)
         if: steps.build.outcome == 'success' && needs.seed.result == 'success'
         continue-on-error: true
@@ -414,6 +416,7 @@ jobs:
           python scripts/ops/drop_candidate_sample.py --seed seed/index-state.npz --raw-dir raw \
             --fetch-summary fetch.json --earlier dead_links.json --earlier dead_links_carried.json \
             --quota theamethyststore=15 --quota jadeblue=8 --quota mohanlalsons=8 --quota kalpraag=8 \
+            --cap theamethyststore=60 \
             --out dead_links_dropped.json | tee dead_links_dropped.md
           { echo "## Dead-link sample (drop candidates)"; cat dead_links_dropped.md; } >> "$GITHUB_STEP_SUMMARY"
 

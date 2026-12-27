@@ -11,6 +11,8 @@ refused the drop (a store below the 0.8 floor).
 
 Politeness: the refresh's per-store request budget stays the cap for the WHOLE run. Requests already used by
 the fetch and by the earlier samples are subtracted, redirect hops count, and what does not fit is not sent.
+A store whose fetch was held back with ``--store-override`` records that lower budget; ``--cap SLUG=N``
+names its normal one, never above the run's ``requests_per_store``.
 One request per 3 s per domain (the slow stores' gap); robots.txt and stop-on-429 as in ``dl.check``.
 """
 
@@ -66,9 +68,14 @@ def candidates(
     return out
 
 
-def requests_left(fetch: dict[str, Any], earlier: list[dict[str, Any]]) -> dict[str, int]:
+def requests_left(
+    fetch: dict[str, Any], earlier: list[dict[str, Any]], caps: dict[str, int]
+) -> dict[str, int]:
     """Requests each store has left in this run after the fetch and the earlier samples."""
-    left = {s["slug"]: int(s["budget"]) - int(s["requests"]) for s in fetch["stores"]}
+    budget = {s["slug"]: int(s["budget"]) for s in fetch["stores"]}
+    for slug, cap in caps.items():
+        budget[slug] = min(cap, int(fetch["requests_per_store"]))
+    left = {s["slug"]: budget[s["slug"]] - int(s["requests"]) for s in fetch["stores"]}
     for report in earlier:
         for row in report["rows"]:
             if row["store"] in left and row["status"] not in NOT_SENT:
@@ -141,14 +148,20 @@ def summarise(
     return out
 
 
-def parse_quota(specs: list[str]) -> dict[str, int]:
-    """``["slug=15", ...]``; ValueError for an unknown store, a bad number or more than 40 in all."""
+def _pairs(specs: list[str]) -> dict[str, int]:
+    """``["slug=15", ...]``; ValueError for an unknown or repeated store or a bad number."""
     out: dict[str, int] = {}
     for spec in specs:
         slug, _, n = spec.partition("=")
         if slug not in STORE_REGISTRY or not n.isdigit() or int(n) < 1 or slug in out:
             raise ValueError(f"{spec!r}: expected SLUG=N with a known store, each store once")
         out[slug] = int(n)
+    return out
+
+
+def parse_quota(specs: list[str]) -> dict[str, int]:
+    """The links wanted per store, at most ``dl.MAX_URLS`` in all (else ValueError)."""
+    out = _pairs(specs)
     if sum(out.values()) > dl.MAX_URLS:
         raise ValueError(f"at most {dl.MAX_URLS} links in all")
     return out
@@ -161,6 +174,7 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     ap.add_argument("--raw-dir", required=True, type=Path)
     ap.add_argument("--fetch-summary", required=True, type=Path)
     ap.add_argument("--quota", required=True, action="append", metavar="SLUG=N")
+    ap.add_argument("--cap", action="append", default=[], metavar="SLUG=N")
     ap.add_argument("--earlier", action="append", type=Path, default=[])
     ap.add_argument("--out", required=True, type=Path)
     a = ap.parse_args(argv)
@@ -170,7 +184,7 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
         # A missing earlier report means its requests are unknown: refuse rather than overspend.
         earlier = [json.loads(p.read_text(encoding="utf-8")) for p in a.earlier]
         rows = candidates(a.seed, a.raw_dir, fetch, list(quota))
-        left = requests_left(fetch, earlier)
+        left = requests_left(fetch, earlier, _pairs(a.cap))
     except (OSError, ValueError, KeyError, TypeError, st.StateError) as exc:
         print(f"bad input: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
         return 2
