@@ -194,7 +194,7 @@ def is_newer(sitemap_lastmod: str, known_lastmod: str) -> bool:
 
 
 def plan_delta(
-    sitemap: dict[str, str], known: dict[str, list[str]]
+    sitemap: dict[str, str], known: dict[str, list[str]], crawled_at: str = ""
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     """``(new, changed, gone, baseline)`` handle lists, each sorted.
 
@@ -202,7 +202,8 @@ def plan_delta(
     store meta). ``lastmod`` is a baseline of the SITEMAP's own clock: product ``updated_at`` is a
     different clock (run C: nearly every product looked changed when the two were compared), so
     ``changed`` is "sitemap lastmod later than the stored sitemap lastmod". A known handle with no
-    stored lastmod gets one recorded now (``baseline``) and is NOT refetched.
+    stored lastmod was fetched by the crawl: a lastmod later than ``crawled_at`` (when that crawl
+    started, "" if unknown) is a change; any other is recorded now (``baseline``), NOT refetched.
     """
     new = sorted(h for h in sitemap if h not in known)
     changed, baseline = [], []
@@ -211,7 +212,9 @@ def plan_delta(
             continue
         stored = known[h][2] if len(known[h]) > 2 else ""
         if not stored:
-            if sitemap[h]:
+            if sitemap[h] and crawled_at and is_newer(sitemap[h], crawled_at):
+                changed.append(h)
+            elif sitemap[h]:
                 baseline.append(h)
         elif is_newer(sitemap[h], stored):
             changed.append(h)
