@@ -30,6 +30,7 @@ from src.config.store_registry import STORE_REGISTRY  # noqa: E402
 from src.refresh import state as st  # noqa: E402
 from src.retrieval.build_manifest import load_manifest, write_manifest  # noqa: E402
 from src.retrieval.pinned_build import ALLOWED_FILES  # noqa: E402
+from tests.test_state_to_build_dir import _state  # noqa: E402
 
 SLUG = "voylla"
 DOM = STORE_REGISTRY[SLUG].domain
@@ -259,6 +260,7 @@ COLL = {
     "yields": [5, 0],
     "cur_added": 1,
 }
+COLL_POS = {"crawl": "collections", "via": "collections", "next_page": 1}
 KINDS = {
     "partial": {"crawl": "partial", "next_page": 3},
     "complete": {"crawl": "complete", "next_page": 6},
@@ -266,10 +268,13 @@ KINDS = {
     "sitemap": {"crawl": "sitemap", "next_page": 1, "coll_done": False, "coll": COLL},
     "collections": {"crawl": "collections", "via": "collections", "next_page": 1, "coll": COLL},
     "collections done": {"crawl": "complete", "via": "collections", "next_page": 1},
+    "cursor past the last": {**COLL_POS, "coll": {**COLL, "idx": 2, "page": 1}},
+    "nothing discovered yet": {**COLL_POS, "coll": {**COLL, "names": [], "idx": 0}},
+    "no collection cursor": {"crawl": "sitemap", "next_page": 1, "coll": None},
 }
 
 
-def _round_trip(tmp_path: Path, stores: dict) -> dict:
+def _round_trip(tmp_path: Path, stores: dict) -> tuple[dict, list[str]]:
     catalogue, path = tmp_path / "catalogue.parquet", tmp_path / st.CRAWL_STATE_FILE
     catalogue.write_bytes(b"rows")
     st.write_crawl_state(stores, catalogue, path)
@@ -279,7 +284,7 @@ def _round_trip(tmp_path: Path, stores: dict) -> dict:
 @pytest.mark.parametrize("kind", KINDS)
 def test_every_kind_of_position_comes_back_unchanged(tmp_path: Path, kind: str) -> None:
     stores = {SLUG: {**KINDS[kind], "handles": HANDLES}}
-    assert _round_trip(tmp_path, stores) == stores
+    assert _round_trip(tmp_path, stores) == (stores, [])
 
 
 OK = {"crawl": "partial", "next_page": 3, "handles": HANDLES}
@@ -306,6 +311,13 @@ BAD = {
     "coll counts is a list": {**OK, "coll": {**COLL, "counts": [1]}},
     "coll yields holds text": {**OK, "coll": {**COLL, "yields": ["x"]}},
     "coll page 0": {**OK, "coll": {**COLL, "page": 0}},
+    "coll disc_page 0": {**OK, "coll": {**COLL, "disc_page": 0}},
+    "coll cur_added is text": {**OK, "coll": {**COLL, "cur_added": "x"}},
+    "coll counts holds text": {**OK, "coll": {**COLL, "counts": {"a": "x"}}},
+    "coll counts negative": {**OK, "coll": {**COLL, "counts": {"a": -1}}},
+    "coll name is a number": {**OK, "coll": {**COLL, "names": ["a", 7]}},
+    "coll name is not a handle": {**OK, "coll": {**COLL, "names": ["a", "\ud800"]}},
+    "handle entry too long": {**OK, "handles": {"h1": ["1", LM, LM, LM]}},
 }
 
 
@@ -313,8 +325,8 @@ BAD = {
 def test_a_position_the_fetch_could_not_use_is_refused_not_a_crash(
     tmp_path: Path, case: str
 ) -> None:
-    with pytest.raises(st.StateError, match="malformed for voylla"):
-        _round_trip(tmp_path, {"libas": OK, SLUG: BAD[case]})
+    # only the damaged store loses its position
+    assert _round_trip(tmp_path, {"libas": OK, SLUG: BAD[case]}) == ({"libas": OK}, [SLUG])
 
 
 @pytest.mark.parametrize(
@@ -374,3 +386,55 @@ def test_the_plain_seed_function_restores_positions_too(tmp_path: Path) -> None:
     _refresh(tmp_path, bucket, 0, budget=2)
     _, state = sfb.seed_from_store(rs.LocalBuildStore(bucket), tmp_path / "g")
     assert state.store_meta[SLUG]["next_page"] == 3
+
+
+def test_one_damaged_store_does_not_cost_the_others_their_position(tmp_path: Path) -> None:
+    bucket = tmp_path / "bucket"
+    d = tmp_path / "src"
+    sb.export_build_dir(_state({"libas": 4, SLUG: 3}), d)
+    (d / st.CRAWL_STATE_FILE).unlink()
+    st.write_crawl_state(
+        {"libas": OK, SLUG: BAD["coll counts negative"]},
+        d / "catalogue.parquet",
+        d / st.CRAWL_STATE_FILE,
+    )
+    build_id = START.strftime("%Y%m%dT%H%M%SZ")
+    manifest = mbm.make_manifest(
+        d, build_id=build_id, git_sha="deadbeef", built_at=START, previous=None
+    )
+    write_manifest(d, manifest)
+    rs.LocalBuildStore(bucket).create_build(d, build_id)
+    record, state = _seed(bucket, tmp_path / "h")
+    assert state.store_meta == {"libas": OK} and len(state.rows) == 7
+    said = record["crawl_positions"]
+    assert said.startswith("ignored") and SLUG in said and "restored for 1 of 2" in said
+
+
+@pytest.mark.parametrize("count", [-1, 1e999, None, "many", True, 2.9])
+def test_an_odd_collection_count_is_never_saved(tmp_path: Path, count: object) -> None:
+    """``products_count`` is the store's own number; discovery stops here with the cursor saved."""
+    page = [{"handle": f"c{n}", "products_count": 5} for n in range(PAGE)]
+    page[3]["products_count"] = count
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(200, {}, "User-agent: *\nAllow: /\n")
+        return rf.HttpResponse(200, {}, json.dumps({"collections": page}))
+
+    position = {"crawl": "collections", "via": "collections", "next_page": 1, "handles": HANDLES}
+    summary = df.run(
+        [SLUG], {SLUG: position}, None, get, requests_per_store=1, sleep=lambda s: None
+    )
+    meta = summary["stores"][0]["meta"]
+    assert set(meta["coll"]["counts"]) == {f"c{n}" for n in range(PAGE)}
+    assert _round_trip(tmp_path, {SLUG: meta}) == ({SLUG: meta}, [])
+
+
+def test_a_fetch_state_from_before_canonical_handles_is_refused(tmp_path: Path) -> None:
+    """Continued with ``prev_run_id`` it would carry handles in the sitemap's percent-encoded form."""
+    path = tmp_path / "fetch-state.json.gz"
+    path.write_bytes(gzip.compress(json.dumps({"version": 1, "stores": {SLUG: OK}}).encode()))
+    with pytest.raises(st.StateError, match="unsupported fetch-state version 1"):
+        st.read_fetch_state(path)
+    st.write_fetch_state({SLUG: OK}, path)
+    assert st.read_fetch_state(path) == {SLUG: OK}
