@@ -53,6 +53,15 @@ BAD: dict[str, dict[str, rf.HttpResponse]] = {
             )
         )
     },
+    "capital P on another host": {
+        "/sitemap.xml": _ok(
+            TWO.replace(
+                "</sitemapindex>",
+                "<sitemap><loc>https://cdn.example/sitemap_Products_3.xml</loc></sitemap></sitemapindex>",
+            )
+        )
+    },
+    "no sitemap (404)": {"/sitemap.xml": rf.HttpResponse(404, {}, "Not Found")},
     "child not https": {"/sitemap.xml": _ok(TWO.replace("https://", "http://", 1))},
     "child empty": {"sitemap_products_2.xml": _ok("")},
     "child html": {"sitemap_products_2.xml": _ok("<html>down</html>")},
@@ -143,3 +152,47 @@ def test_a_page_capped_crawl_that_meets_a_cut_off_sitemap_keeps_its_pages_and_al
     assert row["status"] == df.PARTIAL and row["items"] == 20
     assert rep["sitemap_dropped"] == 0
     assert [a["reason"] for a in report["sitemap_alerts"]] == ["sitemap_not_complete"]
+
+
+@pytest.mark.parametrize("position", POSITIONS)
+@pytest.mark.parametrize("failure", ["429", "network"])
+def test_a_child_that_stops_the_run_alerts_and_keeps_everything(
+    tmp_path: Path, failure: str, position: str
+) -> None:
+    """The store stays ``partial`` with its position; without the alert nobody would know."""
+    inner = _handler(LISTED, [], children=2)
+
+    def handler(url: str) -> rf.HttpResponse:
+        if "sitemap_products_2.xml" in url:
+            if failure == "network":
+                raise rf.NetworkError("timed out")
+            return rf.HttpResponse(429, {}, "")
+        return inner(url)
+
+    row = df.fetch_store(fetcher(Net(handler)), REC, _meta(position), 60, tmp_path)
+    rep, report = _build(row, tmp_path)
+    assert row["status"] == df.PARTIAL and row["meta"] == _meta(position)
+    assert rep["dropped"] == 0 and rep["retained"] == N
+    assert [a["reason"] for a in report["sitemap_alerts"]] == ["sitemap_not_complete"]
+
+
+@pytest.mark.parametrize("position", POSITIONS)
+@pytest.mark.parametrize("budget", [1, 2])
+def test_our_own_budget_ending_inside_the_sitemap_does_not_alert(
+    tmp_path: Path, budget: int, position: str
+) -> None:
+    net = Net(_handler(LISTED, [], children=2))
+    row = df.fetch_store(fetcher(net), REC, _meta(position), budget, tmp_path)
+    rep, report = _build(row, tmp_path)
+    assert row["status"] == df.PARTIAL and rep["dropped"] == 0
+    assert not report["sitemap_alerts"]
+
+
+def test_a_product_child_with_a_capital_p_is_followed() -> None:
+    answers = {
+        "/sitemap.xml": _ok(sitemap_index("sitemap_Products_1.xml")),
+        "sitemap_Products_1.xml": _ok(product_sitemap({f"h{n}": LM for n in IDS})),
+    }
+    net = Net(_handler([], [], answers=answers))
+    row = df.fetch_store(fetcher(net), REC, _meta("complete"), 60, None)
+    assert row["sitemap_complete"] is True and net.count("sitemap_Products_1.xml") == 1
