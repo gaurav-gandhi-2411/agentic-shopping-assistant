@@ -105,3 +105,44 @@ The thresholds, the verdict rules and the request limits in this document and in
   rollout while a `catalogue-refresh` run is in progress, and after a manual rollout of an old build
   check that its objects carry no `customTime` (DEPLOY.md, operating note b).
 - **After a successful first rollout:** the daily schedule is enabled in a separate, reviewed change.
+
+## 5. Corroborated large-drop rule (architect and GG decision; PRE-REGISTERED 2026-12-27)
+
+Recorded before the master rehearsal and before any code for it exists. **It does not apply to that
+rehearsal**, which runs under the rules above, unchanged. It applies from the first run after it is
+built, tested, verified and merged.
+
+It is general: it names no store except the page-capped exclusion below. It replaces the earlier proposal
+to drop rows on a verified-complete page pass alone, which was never built.
+
+**Rule.** When a store's complete sitemap lists fewer than 0.8 x the previous row count, the drops are
+allowed only if ALL of these hold:
+
+- (a) **Sitemap complete**, under the completeness checks of the sitemap-first change (PR #188).
+- (b) **Page pass agrees.** A verified-complete page pass (it ran to a short or empty final page, with no
+  non-200 response) whose product count agrees with the sitemap count within 5%.
+- (c) **The rows are really dead.** In a random sample of 40 would-be-dropped rows, drawn with a fixed
+  seed, at least 36 are dead under the dead-link gate's definition (section 3).
+
+**If any condition fails**, all of the store's rows are carried and an alert is raised.
+
+- A store whose page listing is capped (libas, 25,000 items) never qualifies.
+- The extra requests count against the store's existing request budget. No budget is raised.
+- Listing at least 0.8 x the previous rows: the existing rule applies as before.
+
+**How unstated cases are read until the architect decides otherwise.** Each reading is the one that
+drops less:
+
+- "Within 5%" is relative to the sitemap count: `abs(pages - sitemap) * 100 <= sitemap * 5`, counting
+  distinct products.
+- A sampled link that is alive or unverifiable is not dead, so it counts against the 36.
+- Fewer than 40 would-be-dropped rows: no sample of 40 exists, so (c) fails and the rows are carried.
+- All three conditions are met in one run. A budget that ends before all three are checked is a failed
+  condition.
+
+**Known consequence, not resolved here.** Condition (c) needs at least 40 requests, and more when a link
+redirects. The 13 slow stores have 40 requests per run in total, so none of them can also read a sitemap
+and its pages in the same run: they can never qualify in one run. jadeblue, the only store below the 0.8
+floor on the 2026-12-14 numbers (4,626 listed, 8,023 rows), is one of them. A store with 60 requests has at
+most 20 left for its sitemap and its pages. Letting the evidence build up over several runs would need its
+own dated amendment here, including how old the evidence may be.
