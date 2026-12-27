@@ -274,7 +274,14 @@ def test_large_drop_alert_is_rendered_in_build_and_opened_only_by_the_alert_job(
 
 def test_no_workflow_secret_is_read_besides_the_token_and_the_two_deploy_secrets() -> None:
     text = WF.read_text(encoding="utf-8")
-    for allowed in ("secrets.GITHUB_TOKEN", "secrets.GCP_DEPLOY_WIF_PROVIDER", "secrets.GCP_DEPLOY_SERVICE_ACCOUNT"):
+    # + the two read-only CI index reader secrets, forwarded to deploy.yml's index-preflight (MED-2)
+    for allowed in (
+        "secrets.GITHUB_TOKEN",
+        "secrets.GCP_DEPLOY_WIF_PROVIDER",
+        "secrets.GCP_DEPLOY_SERVICE_ACCOUNT",
+        "secrets.WIF_PROVIDER",
+        "secrets.WIF_SERVICE_ACCOUNT",
+    ):
         text = text.replace(allowed, "")
     assert "secrets." not in text and "inherit" not in text
 
