@@ -1149,9 +1149,48 @@ cannot be detected; the backstops are the traffic/tag check, the template check 
 delay (asserted by a test). Bucket soft delete stays OFF (zero-cost rule, architect decision
 2026-12-20): this rule plus the 1-day delay is the protection. A build
 is marked only once (re-marking daily pushed its deletion back forever; found by the simulation test,
-now a regression test). Known gap: a marked build cannot be un-marked, so a manual rollback to a
-revision older than the 3 newest builds is not supported once the 1 day passes. A refresh that fails
-for 10 days sets nothing and deletes nothing: serving build and the 3 newest survive (simulation).
+now a regression test). A marked build cannot be un-marked (GCS lets customTime only increase), so a
+manual rollback to a revision older than the 3 newest builds is not supported once the 1 day passes.
+A refresh that fails for 10 days sets nothing and deletes nothing: serving build and the 3 newest
+survive (simulation).
+
+**Marked-build gap (verifier MED-2), closed except for a timing window (operating note b).** Retention never re-examines a build that already
+carries a customTime, so rolling out such a build (`deploy.yml` by hand, or `index_build_id` from
+`catalogue-refresh.yml`) would pin a revision whose build the lifecycle rule deletes within a day.
+Two layers now: (1) `deploy.yml`'s `index-preflight` job (index rollout mode, both triggers; the
+deploy job `needs` it, so it runs before any deployer auth or Cloud Run command) runs
+`scripts/ops/check_build_usable.py` as the read-only CI index reader (`WIF_PROVIDER` /
+`WIF_SERVICE_ACCOUNT`, `roles/storage.objectViewer`, passed explicitly by `catalogue-refresh.yml`)
+and refuses a build that is missing, has no `build_manifest.json`, or has a customTime on ANY
+object; any read or auth error, an empty listing or a missing reader secret also fails (nothing is
+deployed). (2) Safety net in `expire_builds.py`: a referenced build that already carries a
+customTime (snapshot or fresh read) is reported in `marked_but_referenced` and, with `--apply`,
+rescued by moving its customTime forward to 2100-01-01 (the only direction GCS allows), and the run
+exits 5 so the `alert` job opens an issue. A rescued build is kept until an owner removes it by
+hand (it is not reported again). Soft delete stays OFF (zero-cost rule); this rule plus the
+1-day customTime delay is the protection. Verified live on 2026-12-20 on the probe object
+`_probe/customtime-probe-20261220.txt`, set by the owner account because the owner cannot
+impersonate the publisher. GCS accepted `customTime=2100-01-01T00:00:00Z`, and a later attempt to
+set 2099-01-01 was refused with `HTTP 400: Custom time cannot be decreased`. The probe object stays in
+place: there is no lifecycle rule outside `builds/`, and an owner may delete it.
+
+Operating notes. (a) Use "Re-run all jobs" for an index rollout: GitHub reuses an old `success` of
+`index-preflight` when only `deploy` is re-run, so `deploy`'s first step compares the attempt the
+preflight ran in with the current one and fails with an error if they differ. For a rollout started
+by `catalogue-refresh.yml`, "Re-run all jobs" crawls the stores again and publishes a new build; to
+roll out the build already published, dispatch `deploy.yml` with `index_build_id` set to it. (b) There
+is a narrow window between the preflight and the creation of the revision, and a build marked inside
+it is not reliably rescued: retention runs only after a successful publish and rollout, there is no
+schedule today, and even a daily run would come about 24 h later, which races the 1-day delay. In
+this window the rescue is best-effort, not a guarantee. So do not start a manual index rollout while
+a `catalogue-refresh` run is in progress (the concurrency groups `deploy-prod` and
+`catalogue-refresh` differ, so nothing stops the overlap), and after a manual rollout of an old build
+check that its objects carry no customTime.
+(c) A rescued build (customTime 2100) is refused by the preflight by design: roll it out by hand only
+after an owner has checked it. (d) `set_custom_time` skips objects already at or beyond the target (GCS
+refuses a decrease), so a half-rescued build cannot crash retention. (e) Exit code 5 of
+`expire_builds.py` also means: the fresh Cloud Run read failed while a build was on the delete path
+(marked, before 2100), so a reference could not be ruled out.
 
 **Revisions and Artifact Registry.** No workflow deletes a Cloud Run revision: deletion is a manual GG step.
 `deploy.yml`'s `revision-count` job (after a successful deploy or rollout) runs a read-only `gcloud run revisions list`
