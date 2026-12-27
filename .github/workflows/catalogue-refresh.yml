@@ -403,6 +403,20 @@ jobs:
             --out dead_links_carried.json | tee -a dead_links_carried.md
           { echo "## Dead-link sample (carried-over rows only)"; cat dead_links_carried.md; } >> "$GITHUB_STEP_SUMMARY"
 
+      # Rows the sitemap no longer lists: dropped by this build, or carried because the drop was
+      # refused. The two samples above cannot contain a dropped row. Master runs from the seed only.
+      # Stays inside each store's request budget for the run. Report only, never a gate.
+      - name: Dead-link sample (drop candidates)
+        if: steps.build.outcome == 'success' && needs.seed.result == 'success'
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          python scripts/ops/drop_candidate_sample.py --seed seed/index-state.npz --raw-dir raw \
+            --fetch-summary fetch.json --earlier dead_links.json --earlier dead_links_carried.json \
+            --quota theamethyststore=15 --quota jadeblue=8 --quota mohanlalsons=8 --quota kalpraag=8 \
+            --out dead_links_dropped.json | tee dead_links_dropped.md
+          { echo "## Dead-link sample (drop candidates)"; cat dead_links_dropped.md; } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload state and report (artifacts only)
         if: always()
         uses: actions/upload-artifact@v4
@@ -419,6 +433,7 @@ jobs:
             dead_links.json
             dead_link_sample_carried.json
             dead_links_carried.json
+            dead_links_dropped.json
             fetch.json
             fetch-state.json.gz
             issue.json
