@@ -128,7 +128,8 @@ allowed only if ALL of these hold:
 
 - A store whose page listing is capped (libas, 25,000 items) never qualifies.
 - The extra requests count against the store's existing request budget. No budget is raised.
-- Listing at least 0.8 x the previous rows: the existing rule applies as before.
+- ~~Listing at least 0.8 x the previous rows: the existing rule applies as before.~~ Replaced the same day
+  by section 5.2: the corroborated rule applies when any of three triggers holds.
 
 **How unstated cases are read until the architect decides otherwise.** Each reading is the one that
 drops less:
@@ -178,8 +179,8 @@ drops less:
   expires, so a store cannot be sampled again and again until a sample passes.
 - Only rows that were would-be-dropped when the sample was drawn, and still are, may be dropped. Later ones
   are carried, and the next run judges them under the usual rule.
-- A store that lists at least 0.8 x its previous rows again leaves this procedure, and its evidence is
-  discarded.
+- ~~A store that lists at least 0.8 x its previous rows again leaves this procedure, and its evidence is
+  discarded.~~ Replaced by section 5.2: it leaves when none of the three triggers holds.
 - A publish run accepts evidence only from runs of this workflow on master.
 
 **The rehearsals.** The first master rehearsal is **data collection**. It runs before the changes that the
@@ -187,3 +188,48 @@ rollout will use, so its verdict is reported but never allows the rollout. The v
 rehearsal on the final code, under section 1 unchanged. Section 1 requires it to start from the served index,
 so evidence from earlier publish-off runs must be restorable on its own, without that run's rows. Without
 such evidence a slow store below the floor is untested in the verdict run and counts towards INCONCLUSIVE.
+
+The architect approved these readings as written on 2026-12-27.
+
+### 5.2 Amendment: three triggers (architect decision 2026-12-27; PRE-REGISTERED)
+
+Recorded before the first master rehearsal and before any code for section 5 exists. **This makes the rule
+stricter: more stores need corroboration, none needs less. The verdict thresholds are unchanged**, and so are
+the three conditions, the evidence rules of section 5.1 and the request budgets.
+
+The corroborated large-drop rule applies to a store when ANY of these holds:
+
+- (a) **Size against the rows held:** listed < 0.8 x rows held.
+- (b) **Size against the last count:** listed < 0.8 x the previous listed count, when a previous count is known.
+- (c) **Share to be dropped:** drop candidates > 20% of rows held.
+
+When none holds, the existing rule applies as before.
+
+**Why.** Listed / held compares sizes only, so it misses a catalogue that was replaced. On the 2026-12-20
+sitemaps, mohanlalsons has a size ratio of 0.69 but 94% of its held rows would drop. theamethyststore passes
+the 0.8 floor, yet 32% of its rows would drop, and its sitemap shrank from 17,779 to 12,751 in six days.
+
+**How unstated cases are read until the architect decides otherwise.** Each reading is the one that drops
+less:
+
+- "Rows held" are the store's rows at the start of the run. "Listed" is the product count of this run's
+  complete sitemap. "Drop candidates" are held rows whose handle that sitemap does not list and whose product
+  was not fetched in the run.
+- The comparisons are strict: exactly 0.8 x, or exactly 20%, does not trigger.
+- After (b) triggers, the previous listed count stays at the value from before the fall. It moves to the new
+  count only when the store's drops are allowed under this rule or when no trigger holds. Otherwise the next
+  run would compare the fallen count with itself and drop the rows without evidence.
+- Only complete sitemaps give a previous listed count.
+- A store under the rule leaves it when none of the three triggers holds, and its evidence is discarded.
+
+**Known consequences, measured offline on the 2026-12-20 sitemaps against the 89,407 served rows** (previous
+count = 2026-12-14). They are recorded here and not resolved:
+
+- Ten of the 38 stores trigger: mohanlalsons, jadeblue, kalpraag, chappers, libas, theamethyststore,
+  mortantra, tjori, vastramay and kisah. They hold 18,299 of the 19,648 drop candidates.
+- **libas triggers (c) (35.1%) and can never qualify**, because its page listing is capped. Its 5,164 rows
+  would always be carried. On 2026-12-14 the same number of its rows was absent, 30.7% of the 16,833
+  baseline. A store whose drop is refused counts as untested, and the limit is 15%, so under the unchanged
+  verdict rules a run in which libas triggers is INCONCLUSIVE.
+- chappers has 21 drop candidates, fewer than the 40 a sample needs, so it can never qualify either.
+- The rule judges one run at a time. A store that loses just under 20% in each of several runs never triggers.
