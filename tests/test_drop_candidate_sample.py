@@ -128,6 +128,47 @@ def test_redirect_hops_cannot_pass_the_budget(tmp_path: Path) -> None:
     assert sum(r["requests"] for r in out["rows"]) == 10  # a blocked request was never sent
 
 
+def _links(*handles: str) -> list[dict[str, str]]:
+    host = STORE_REGISTRY[A].domain
+    return [
+        {"store": A, "article_id": str(i), "url": f"https://{host}/products/{h}"}
+        for i, h in enumerate(handles)
+    ]
+
+
+def test_a_blocked_request_never_changes_an_earlier_link_to_the_same_page() -> None:
+    """Link a really reached the shared page and lost the network; link b was blocked before it."""
+    sent: list[str] = []
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(404, {}, "")
+        sent.append(url)
+        if url.endswith("/collections/all"):
+            raise rf.NetworkError("timed out")
+        return rf.HttpResponse(301, {"location": "/collections/all"}, "")
+
+    rows = dc.run(_links("a", "b"), {A: 3}, get)["rows"]
+    assert [(r["status"], r["requests"]) for r in rows] == [
+        ("network_error", 2),
+        ("budget_used", 1),
+    ]
+    assert len(sent) == 3
+
+
+def test_the_same_link_twice_is_counted_for_the_one_that_was_sent() -> None:
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(404, {}, "")
+        raise rf.NetworkError("timed out")
+
+    rows = dc.run(_links("a", "a"), {A: 1}, get)["rows"]
+    assert [(r["status"], r["requests"]) for r in rows] == [
+        ("network_error", 1),
+        ("budget_used", 0),
+    ]
+
+
 def test_a_store_without_a_complete_sitemap_has_no_candidates(tmp_path: Path) -> None:
     shop = Shop()
     out = _run(tmp_path, [*_files(tmp_path, complete=False), "--quota", f"{A}=15"], shop)

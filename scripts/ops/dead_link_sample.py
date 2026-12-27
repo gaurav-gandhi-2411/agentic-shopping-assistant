@@ -48,6 +48,7 @@ from src.config.store_registry import (  # noqa: E402
 )
 
 MAX_URLS = 40
+BUDGET_USED = "budget_used"  # the request was never sent
 SEED = 42  # project-wide determinism rule
 
 
@@ -127,6 +128,10 @@ def make_sample_from_state(
     return _stratified(df.drop_duplicates("article_id"), n)
 
 
+class RequestNotSentError(rf.NetworkError):
+    """Raised by an ``http_get`` that refused to send the request (its budget is used)."""
+
+
 def check(
     sample: list[dict[str, str]],
     http_get: rf.HttpGet = rf.urllib_get,
@@ -145,6 +150,8 @@ def check(
         th.wait(domain)
         try:
             return http_get(url, headers, 20.0)
+        except RequestNotSentError:
+            raise
         except rf.NetworkError:
             return None
 
@@ -185,8 +192,12 @@ def check(
         site = rf.site_key(domain)
         for _ in range(rf.MAX_REDIRECTS + 1):
             host = urlsplit(url).hostname or domain
-            sent.update(requests=sent["requests"] + 1, final_url=url)
-            resp = get(url, host)
+            sent["final_url"] = url
+            try:
+                resp = get(url, host)
+            except RequestNotSentError:
+                return BUDGET_USED
+            sent["requests"] += 1
             if resp is None:
                 return "network_error"
             if resp.status == 429:
@@ -200,10 +211,11 @@ def check(
             host = urlsplit(url).hostname or domain
             read_robots(host, site)
             parser = robots[host]
-            if (
-                host in stopped
-                or host in unreadable
-                or (parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, url))
+            if host in stopped:
+                stopped.add(domain)  # the same store: its other host said stop
+                return "skipped_after_429"
+            if host in unreadable or (
+                parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, url)
             ):
                 return "redirect_refused"
         return "redirect_refused"  # more than MAX_REDIRECTS hops

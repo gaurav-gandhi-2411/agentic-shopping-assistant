@@ -44,7 +44,7 @@ from src.refresh import state as st  # noqa: E402
 GAP_S = 3.0  # the slow stores' gap, used for every store here
 DEAD = ("404", "410")  # docs/ops/first-gated-rollout.md, section 3
 RATE_LIMITED = ("429", "skipped_after_429")
-BUDGET_USED = "budget_used"
+BUDGET_USED = dl.BUDGET_USED
 
 
 def candidates(
@@ -109,24 +109,17 @@ def run(
 ) -> dict[str, Any]:
     """``dl.check`` with a hard cap per store; robots.txt is outside the budget, as in the fetch."""
     room = {rf.site_key(str(STORE_REGISTRY[s].domain)): n for s, n in left.items()}
-    capped: set[str] = set()
 
     def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
         parts = urlsplit(url)
         site = rf.site_key(parts.hostname or "")
         if parts.path != "/robots.txt":
             if room.get(site, 0) < 1:
-                capped.add(url)
-                raise rf.NetworkError("request budget used")
+                raise dl.RequestNotSentError("request budget used")
             room[site] -= 1
         return http_get(url, headers, timeout)
 
-    report = dl.check(sample, get, throttle or rf.DomainThrottle(1.0 / GAP_S))
-    for row in report["rows"]:
-        if row["status"] == "network_error" and row["final_url"] in capped:
-            row["status"] = BUDGET_USED
-            row["requests"] -= 1  # the blocked one was not sent
-    return report
+    return dl.check(sample, get, throttle or rf.DomainThrottle(1.0 / GAP_S))
 
 
 def summarise(
