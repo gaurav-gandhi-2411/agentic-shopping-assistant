@@ -248,6 +248,16 @@ def test_a_cap_without_a_store_failure_keeps_the_position() -> None:
     assert row["status"] == df.PARTIAL and row["meta"] == POSITIONS["partial"]
 
 
+def test_a_network_error_with_nothing_fetched_keeps_the_position() -> None:
+    def handler(url: str) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return ROBOTS
+        raise rf.NetworkError("timed out")
+
+    row = df.fetch_store(fetcher(Net(handler)), REC, POSITIONS["partial"], 5, None)
+    assert row["status"] == df.PARTIAL and row["meta"] == POSITIONS["partial"]
+
+
 def test_a_redirect_to_a_path_robots_txt_forbids_is_refused_at_the_cap() -> None:
     def handler(url: str) -> rf.HttpResponse:
         if url.endswith("/robots.txt"):
