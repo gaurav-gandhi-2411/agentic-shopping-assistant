@@ -279,6 +279,9 @@ jobs:
           PREV_ARG=""
           if [ -f prev/fetch-state.json.gz ]; then PREV_ARG="--state-in prev/fetch-state.json.gz";
           elif [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
+          # Rows but no saved position (a seeded state): that store reads its sitemap first.
+          BASE_ARG=""
+          if [ -f prev/index-state.npz ]; then BASE_ARG="--base-state prev/index-state.npz"; fi
           OVR_ARGS=""
           for o in $(echo "$OVERRIDES" | tr ',' ' '); do OVR_ARGS="$OVR_ARGS --store-override $o"; done
           ONLY_ARG=""
@@ -287,7 +290,7 @@ jobs:
             --requests-per-store "$REQUESTS" --product-requests-per-store "$PRODUCT_REQUESTS" \
             --lastmod-unusable-ratio "$LASTMOD_RATIO" \
             --min-gap "$MIN_GAP" $OVR_ARGS \
-            $PREV_ARG | tee fetch.md
+            $PREV_ARG $BASE_ARG | tee fetch.md
           { echo "## Fetch"; cat fetch.md; } >> "$GITHUB_STEP_SUMMARY"
 
       # Uploaded BEFORE the build: crawl progress must survive a build that fails or is cancelled.

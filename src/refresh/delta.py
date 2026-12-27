@@ -30,6 +30,25 @@ class SitemapError(ValueError):
     """The sitemap text is unusable (entity declarations, wrong shape)."""
 
 
+# The closing root tag (or a self-closed, empty root) at the very end; trailing comments allowed.
+_ROOT_END_RE = re.compile(
+    r"(?:</(urlset|sitemapindex)\s*>|<(urlset|sitemapindex)\b[^<>]*/>)\s*(?:<!--(?:(?!-->).)*-->\s*)*\Z",
+    re.S | re.I,
+)
+
+
+def require_whole(text: str, what: str, *roots: str) -> None:
+    """Raise ``SitemapError`` unless ``text`` is a whole document with one of ``roots`` as its root.
+
+    The regex parsing below reads whatever entries it finds, so an HTML page, an empty body or a
+    file cut off half way answers 200 and simply lists fewer products. Where absence from the
+    sitemap drops rows, that must read as "could not verify".
+    """
+    m = _ROOT_END_RE.search(text)
+    if not m or (m.group(1) or m.group(2)).lower() not in roots:
+        raise SitemapError(f"{what} is cut off or not a sitemap")
+
+
 def _check(text: str) -> None:
     head = text[:4000].lower()
     if "<!doctype" in head or "<!entity" in text.lower():
