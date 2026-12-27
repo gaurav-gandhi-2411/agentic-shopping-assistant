@@ -10,6 +10,8 @@ anything (the vectors are the state's):
     clip.faiss  + clip_article_ids.npy    IndexFlatIP over the state's CLIP text vectors
     bm25.pkl    + bm25_article_ids.npy    BM25 over ``search_text`` (the production tokenizer)
     catalogue.parquet                     the state rows, same order as every id file
+    crawl_state.json.gz                   crawl position per store (for the next seeded run; never
+                                          listed in the manifest, never read by the API)
 
 It is the inverse of ``seed_state_from_served.py`` (a test round-trips them). It refuses (exit 2) an
 empty state, a row without ``search_text``/``article_id``, duplicate (store, article_id) pairs or
@@ -78,6 +80,10 @@ def export_build_dir(state: st.IndexState, out_dir: Path) -> dict[str, int]:
     np.save(str(out_dir / "clip_article_ids.npy"), ids)
     SparseRetriever({}).build_index(cat, out_dir)  # bm25.pkl + bm25_article_ids.npy
     cat.to_parquet(out_dir / "catalogue.parquet")
+    # where each store's crawl stands, so the next bucket-seeded run resumes instead of restarting
+    st.write_crawl_state(
+        state.store_meta, out_dir / "catalogue.parquet", out_dir / st.CRAWL_STATE_FILE
+    )
     return {str(k): int(v) for k, v in cat["store"].value_counts().sort_index().items()}
 
 

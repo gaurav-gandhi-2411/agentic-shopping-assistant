@@ -194,6 +194,13 @@ version stays 2 and older files read as `{}`).
   of the build process): 5,145 MB before, 2,140 MB after; warm start from the 105,740-row state
   2,066 MB. The workflow logs `free -m` and `/usr/bin/time -v` peak RSS around the build.
 
+- Crawl positions also travel with a PUBLISHED build (2026-12-27): `state_to_build_dir.py` writes
+  `crawl_state.json.gz` next to the index files and `seed_from_bucket.py` restores it, so a scheduled
+  run without `prev_run_id` resumes where the last published run stopped. The object is not in the
+  manifest (the API never reads it); it carries its own checksum and the sha256 of the catalogue it
+  belongs to. Missing or invalid: a warning, and every store starts with its sitemap. A build seeded
+  from the legacy layout has none.
+
 ### 7c. Page cap confirmed, collections fallback, comparison (after dry runs A 47783323634 and B 47785291618)
 
 - The page cap is CONFIRMED: libas page 101 answered `HTTP 400 {"errors":"Page * Limit exceeds the 25000 limit."}`.

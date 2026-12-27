@@ -19,6 +19,11 @@ The seed holds EXACTLY the rows prod serves: the stored index also carries the n
 drops at load (``src/retrieval/snapshot.py::public_catalogue``). They are dropped here too, after the
 alignment checks, and their per-store counts are recorded.
 
+A build also carries the crawl position of every store (``crawl_state.json.gz``). It is restored into
+the state, for the public stores that have rows, so the run resumes where the last one stopped. When
+it is missing, unreadable or belongs to another catalogue it is ignored with a warning: the rows are
+seeded all the same and every store starts with its sitemap, as after a legacy seed.
+
 The source used and each file's size/sha256 are printed and written to ``seed_source.json`` next to
 ``--out``.
 
@@ -166,11 +171,29 @@ def _build_state(files: dict[str, Path], label: str) -> tuple[st.IndexState, dic
     return served_rows_only(state)
 
 
+def restore_positions(
+    store: rs.BuildStore, build_id: str, catalogue: Path, state: st.IndexState
+) -> str:
+    """Put the build's crawl positions into ``state.store_meta``; returns what happened."""
+    try:
+        if st.CRAWL_STATE_FILE not in store.list_objects(build_id):
+            return "missing: every store starts with its sitemap"
+        data = store.read_object(build_id, st.CRAWL_STATE_FILE, MAX_FILE_BYTES)
+        found = st.parse_crawl_state(data, hashlib.sha256(catalogue.read_bytes()).hexdigest())
+    except (st.StateError, rs.StoreError) as exc:
+        return f"ignored ({str(exc)[:200]}): every store starts with its sitemap"
+    usable = {r.store for r in state.rows}  # only public stores are left at this point
+    state.store_meta = {s: m for s, m in found.items() if s in usable}
+    return f"restored for {len(state.store_meta)} of {len(usable)} stores"
+
+
 def seed_from_store(store: rs.BuildStore, work_dir: Path) -> tuple[str, st.IndexState]:
     """``(build id, state)`` for the newest build in ``store`` (no legacy fallback)."""
     build_id = newest_build_with_manifest(store)
     files = download_build_files(store, build_id, work_dir / build_id)
-    return build_id, _build_state(files, f"build {build_id}")[0]
+    state = _build_state(files, f"build {build_id}")[0]
+    restore_positions(store, build_id, files["catalogue.parquet"], state)
+    return build_id, state
 
 
 def seed_with_fallback(
@@ -190,6 +213,10 @@ def seed_with_fallback(
         source = f"builds/{build_id}"
         files = download_build_files(store, build_id, work_dir / build_id)
     state, excluded = _build_state(files, source)
+    if source == LEGACY_SOURCE:
+        positions = "none in the legacy layout: every store starts with its sitemap"
+    else:
+        positions = restore_positions(store, build_id, files["catalogue.parquet"], state)
     record: dict[str, Any] = {
         "source": source,
         "files": {
@@ -205,6 +232,7 @@ def seed_with_fallback(
         "rows_per_store": dict(sorted(Counter(r.store for r in state.rows).items())),
         "index_rows": len(state.rows) + sum(excluded.values()),
         "excluded_non_public": excluded,
+        "crawl_positions": positions,
     }
     return record, state
 
@@ -236,6 +264,9 @@ def main(argv: list[str] | None = None) -> int:
         f"seeded {record['rows']} rows, {record['stores']} stores "
         f"from {record['source']} -> {a.out}"
     )
+    positions = record["crawl_positions"]
+    lost = positions.startswith(("missing", "ignored"))
+    print(f"{'::warning::' if lost else ''}crawl positions: {positions}")
     left_out = record["excluded_non_public"]
     print(
         f"left out {sum(left_out.values())} of {record['index_rows']} index rows (non-public, never "

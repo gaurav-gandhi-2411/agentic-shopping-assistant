@@ -14,7 +14,9 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -294,3 +296,67 @@ def read_fetch_state(path: Path) -> dict[str, dict]:
 def read_any_store_meta(path: Path) -> dict[str, dict]:
     """Store meta from a state ``.npz`` or a ``fetch-state.json.gz`` (chosen by suffix)."""
     return read_fetch_state(path) if path.suffix == ".gz" else read_store_meta(path)
+
+
+# Crawl positions of a PUBLISHED build: an extra object in the build directory, next to the index
+# files. It is deliberately not listed in the manifest (the API refuses a build that lists a file it
+# does not know, and never needs this one), so it carries its own checksum and the sha256 of the
+# catalogue it belongs to.
+CRAWL_STATE_FILE = "crawl_state.json.gz"
+CRAWL_STATE_VERSION = 1
+MAX_CRAWL_STATE_CHARS = 512 * 1024**2  # decompressed; 38 stores were about 2.4 MB compressed
+_CRAWL_KINDS = frozenset({"partial", "complete", "sitemap", "collections"})
+
+
+def _canonical_json(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_crawl_state(stores: dict[str, dict], catalogue: Path, path: Path) -> None:
+    """Write the crawl positions that go with ``catalogue`` (the build's catalogue.parquet)."""
+    payload = {
+        "version": CRAWL_STATE_VERSION,
+        "catalogue_sha256": _file_sha256(catalogue),
+        "stores_sha256": hashlib.sha256(_canonical_json(stores)).hexdigest(),
+        "stores": stores,
+    }
+    path.write_bytes(gzip.compress(_canonical_json(payload), mtime=0))
+
+
+def _valid_position(meta: object) -> bool:
+    if not isinstance(meta, dict) or meta.get("crawl") not in _CRAWL_KINDS:
+        return False
+    page, handles = meta.get("next_page"), meta.get("handles")
+    if type(page) is not int or page < 1 or not isinstance(handles, dict):
+        return False
+    return all(isinstance(v, list) and len(v) >= 2 for v in handles.values())
+
+
+def parse_crawl_state(data: bytes, catalogue_sha256: str) -> dict[str, dict]:
+    """The crawl positions in ``data``. Raises ``StateError`` when they are unreadable, altered, or
+    belong to another catalogue: a wrong position would skip products or claim them as known."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as f:
+            text = f.read(MAX_CRAWL_STATE_CHARS + 1)
+        if len(text) > MAX_CRAWL_STATE_CHARS:
+            raise StateError("crawl positions are too large")
+        payload = json.loads(text)
+        version, stores = payload["version"], payload["stores"]
+        owner, digest = payload["catalogue_sha256"], payload["stores_sha256"]
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError) as exc:
+        raise StateError(f"crawl positions unreadable: {type(exc).__name__}") from exc
+    if version != CRAWL_STATE_VERSION:
+        raise StateError(f"unsupported crawl positions version {version!r}")
+    if owner != catalogue_sha256:
+        raise StateError("crawl positions belong to another catalogue")
+    if not isinstance(stores, dict) or (
+        hashlib.sha256(_canonical_json(stores)).hexdigest() != digest
+    ):
+        raise StateError("crawl positions do not match their checksum")
+    if bad := sorted(s for s, m in stores.items() if not _valid_position(m)):
+        raise StateError(f"crawl positions malformed for {', '.join(bad[:5])}")
+    return stores
