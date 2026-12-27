@@ -94,5 +94,71 @@ largest-remainder allocation in each cell. Per-cell counts are in `split_manifes
   with the same options.
 - GPU kernels are not guaranteed to give bit-identical results, so a re-run could flip a few borderline
   labels. The committed verdict files are the record.
-- The build scripts are kept outside the repository, because they contain machine-specific paths.
-  The configuration is in `gen_config.json`.
+- The build scripts were not committed at registration, because they held machine-specific paths.
+  They were added to `build_scripts/` on 2026-12-26, with each path replaced by a `--work-dir` argument and
+  with prompts, seeds, thresholds and model options unchanged. The configuration is in
+  `gen_config.json`.
+
+## Regenerate and verify
+
+The scripts are in `build_scripts/`. Each Python command-line script takes `--work-dir DIR`
+(`run_judges.sh` takes `DIR` as its argument). They write only to that directory and refuse one
+inside `evals/r1/`.
+
+**Split: deterministic and offline, from the committed `final_300.jsonl`.** From the repository root
+(Git Bash or any POSIX shell):
+
+```bash
+mkdir -p ../r1-verify
+cp evals/r1/final_300.jsonl ../r1-verify/
+python evals/r1/build_scripts/split.py --work-dir ../r1-verify
+sha256sum ../r1-verify/dev_120.jsonl ../r1-verify/heldout_180.jsonl ../r1-verify/split_manifest.json
+```
+
+The three hashes must equal the pins in the table above. `tests/test_r1_build_scripts.py` checks
+this.
+
+**Re-sample (`resample.py`): cannot be run from the repository alone.** It needs intermediate files
+that are not committed: the candidate pool (`in/pool_after_topup.jsonl`, `pool_topup2_new.jsonl`),
+the original queries (`in/queries.jsonl`) and the screen input (`screen_input700.jsonl`), besides the
+committed judge verdict files.
+
+**Generation and judging: will not reproduce the pinned hashes.** They need a local Ollama server
+and are not bit-identical across GPU runs. The committed files stay the record.
+
+### Order of the original run
+
+This is reconstructed from the code and from the names, timestamps and contents of the original
+work files. The scripts do not run end to end: some files were copied or renamed by hand. `FIRST`
+and `SECOND` are two separate work directories. `common.py` and `consensus.py` are shared modules.
+
+**First pass** (`--work-dir FIRST`):
+
+1. `gen.py main`
+2. `process.py`
+3. By hand: copy `process_result.json` to `process_result_first_pass.json`. `finalize.py` reads it
+   and no script writes it. The original run also kept `queries_first_pass.jsonl` and
+   `dedupe_log_first_pass.jsonl`, copies of the step 2 outputs that no script reads.
+4. `topup.py`
+5. `process.py topup`
+6. `finalize.py`, which writes `gen_config.json`.
+
+**Second pass** (`--work-dir SECOND`):
+
+1. By hand: copy `queries.jsonl`, `pool_after_topup.jsonl`, `embed_cache.json` and
+   `dedupe_log.jsonl` (no script reads this last one) from `FIRST` to `SECOND/in/`.
+2. By hand: copy `FIRST/gen_config.json` to `SECOND/in/gen_config_r1.json` (renamed). `summary.py`
+   reads it.
+3. By hand: copy `evals/r1/judge_prompt.txt` to `SECOND/`. `judge.py` reads it and no script writes
+   it.
+4. `gen2.py a '<calls per category, as JSON>'`. The counts used are in `gen_config.json` under
+   `topup2`.
+5. `dedupe2.py`, then `prep_screen.py`.
+6. `judge.py` was first run on `screen_input.jsonl` (all 1,072 queries), then stopped when the screen
+   was reduced to 700. The exact commands of that first run are unknown.
+7. `prep_screen2.py`, then `run_judges.sh SECOND`.
+8. `analyze.py` (writes `judge_stats.json`), `resample.py`, `split.py`, `summary.py`.
+
+Unknown: the commands used for the hand copies. The first pass's `summary.md` was also modified
+after `finalize.py` wrote it, and how is unknown. One-off timing and probe scripts from the build
+are not in `build_scripts/`.
