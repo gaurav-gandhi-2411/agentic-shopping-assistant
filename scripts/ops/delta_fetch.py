@@ -204,7 +204,8 @@ def _handles(meta: dict[str, Any]) -> dict[str, list[str]]:
     """``handle -> [product id, product updated_at, sitemap lastmod]``.
 
     The two timestamps are different clocks and are kept apart: ``updated_at`` comes from product
-    JSON, ``lastmod`` (third slot, "" until a sitemap has been seen) is the sitemap's own baseline.
+    JSON, ``lastmod`` (third slot) is what a sitemap date is compared with: the date of the last
+    sitemap that queued the product, or the time a crawl fetched it.
     States written before the baseline existed have two slots and read back with ``""``. Handles are
     read back in canonical form; of two spellings of one handle the entry with a product id wins.
     """
@@ -247,7 +248,9 @@ def crawl_store(
                 products.append(p)
                 if p.get("handle"):
                     h = delta.canonical_handle(str(p["handle"]))
-                    handles[h] = [str(p["id"]), str(p.get("updated_at") or ""), ""]
+                    # The time of this fetch is the baseline: a later sitemap date is a change the
+                    # crawl did not see (an empty one would be recorded as already seen).
+                    handles[h] = [str(p["id"]), str(p.get("updated_at") or ""), res.fetched_at]
         res.pages += 1
         page += 1
         if len(handles) > rf.MAX_ITEMS:
@@ -916,7 +919,7 @@ def collections_store(
                     cur_added += 1
             elif old is None or delta.is_newer(updated, old[1]):
                 products.append(p)
-                handles[handle] = [str(p["id"]), updated, old[2] if old else ""]
+                handles[handle] = [str(p["id"]), updated, res.fetched_at]  # as in crawl_store
                 cur_added += old is None
         if len(batch) < rf.FEED_PAGE_SIZE:
             yields = [*yields, cur_added][-COLL_STALL_PASSES:]

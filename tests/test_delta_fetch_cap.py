@@ -85,7 +85,8 @@ def test_page_cap_error_switches_to_the_sitemap_and_finishes_across_runs(tmp_pat
     assert row1["meta"]["crawl"] == "sitemap" and len(row1["meta"]["handles"]) == CAP + 12
     assert net.count("page=11") == 1  # the capped page was asked once, not hammered
 
-    assert row1["baseline"] == CAP and row1["sitemap_product_count"] == TOTAL
+    # the crawl stored its own fetch time: older sitemap dates are neither recorded nor refetched
+    assert (row1["baseline"], row1["changed"], row1["sitemap_product_count"]) == (0, 0, TOTAL)
     row2 = df.fetch_store(fetcher(Net(capped_site())), REC, row1["meta"], 14, tmp_path)  # 2 + 12
     assert row2["mode"] == "delta" and row2["items"] == 12 and row2["remaining"] == 6
     assert row2["meta"]["crawl"] == "sitemap"  # not authoritative yet: the builder must not drop rows
