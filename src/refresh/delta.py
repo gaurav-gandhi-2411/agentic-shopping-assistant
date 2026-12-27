@@ -144,8 +144,9 @@ def canonical_handle(handle: str) -> str:
 
 
 def handle_path(handle: str) -> str:
-    """A canonical handle as a URL path segment. ASCII handles come back unchanged; an escape
-    ``canonical_handle`` left as written is not encoded twice."""
+    """A canonical handle as a URL path segment. Letters, digits and ``-._~`` come back unchanged,
+    anything else is percent-encoded; an escape ``canonical_handle`` left as written is not
+    encoded twice."""
     return quote(handle, safe="%-._~")
 
 

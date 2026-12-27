@@ -13,10 +13,12 @@ import unicodedata
 from pathlib import Path
 from urllib.parse import quote
 
+import pandas as pd
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 sys.path.insert(0, str(Path(__file__).parent))
+import dead_link_sample as dls  # noqa: E402
 import delta_fetch as df  # noqa: E402
 import drop_reconcile as dr  # noqa: E402
 import refresh_feed as rf  # noqa: E402
@@ -170,13 +172,16 @@ def test_a_known_non_ascii_product_is_neither_new_nor_gone() -> None:
             HANDLES[5]: ["1", LM, LM],
             quote(HANDLES[6]): ["", "", LM],
             HANDLES[6]: ["2", LM, LM],
+            HANDLES[7]: ["3", LM, LM],
+            quote(HANDLES[7]): ["", "", LM],  # the entry with a product id wins either way round
         },
     }
-    net = _net(HANDLES[5:7], [])
+    net = _net(HANDLES[5:8], [])
     row = df.fetch_store(fetcher(net), REC, meta, 60, None)
     assert row["mode"] == "delta" and row["status"] == rf.OK
     assert net.count("/products/") == 0
-    assert row["meta"]["handles"] == {HANDLES[5]: ["1", LM, LM], HANDLES[6]: ["2", LM, LM]}
+    assert (row["new"], row["changed"], row["gone"]) == (0, 0, 0)
+    assert row["meta"]["handles"] == {h: [str(i), LM, LM] for i, h in enumerate(HANDLES[5:8], 1)}
 
 
 def test_a_new_non_ascii_product_is_requested_with_an_encoded_url() -> None:
@@ -186,3 +191,59 @@ def test_a_new_non_ascii_product_is_requested_with_an_encoded_url() -> None:
     asked = [u for u in net.urls if "/products/" in u]
     assert asked and all(u.isascii() for u in asked)
     assert asked[0] == f"https://{DOM}/products/blissterry%E2%84%A2-half-zip.js"
+
+
+NFC = "caf\u00e9-kurta"
+NFD = unicodedata.normalize("NFD", NFC)
+
+
+def _item(n: int, handle: str) -> dict:
+    return {**NEW, "id": n, "handle": handle}
+
+
+def test_the_builder_accepts_a_sitemap_set_in_either_spelling() -> None:
+    rows = {r.article_id: r for r in _base(HANDLES).rows}
+    kids = [{"path": "/sitemap_products_1.xml", "verdict": "ok", "status": 200, "parsed": True, "handles": 8}]  # fmt: skip
+    plan = inc.plan_sitemap_drop(rows, frozenset(quote(h) for h in HANDLES), True, kids)
+    assert plan.note == "applied" and plan.matched == 8 and not plan.drop
+
+
+def test_a_page_crawl_saves_handles_in_canonical_form() -> None:
+    row = df.fetch_store(fetcher(_net([], [_item(1, NFD)])), REC, None, 60, None)
+    assert list(row["meta"]["handles"]) == [NFC]
+
+
+def test_a_page_refresh_recognises_the_feed_spelling_of_a_listed_product() -> None:
+    names = [NFC, *(f"h{i}" for i in range(2, 41))]
+    old = "2026-01-01T00:00:00+00:00"  # every lastmod moved: refreshed in bulk pages
+    meta = {
+        "crawl": "complete",
+        "next_page": 1,
+        "handles": {h: [str(i), old, old] for i, h in enumerate(names, 1)},
+    }
+    feed = [_item(i, NFD if h == NFC else h) for i, h in enumerate(names, 1)]
+    row = df.fetch_store(fetcher(_net(names, feed)), REC, meta, 60, None)
+    assert row["page_mode"] == "complete" and row["items"] == 40
+    assert row["meta"]["handles"] == {h: [str(i), LM, LM] for i, h in enumerate(names, 1)}
+
+
+def test_a_collection_pass_recognises_the_feed_spelling_of_a_listed_product() -> None:
+    shop = _net(["red", NFC], [_item(2, NFD)])
+
+    def handler(url: str) -> rf.HttpResponse:
+        if "/collections.json" in url:
+            cols = [{"handle": "c", "products_count": 1}] if "page=1" in url else []
+            return rf.HttpResponse(200, {}, json.dumps({"collections": cols}))
+        return shop.handler(url)
+
+    net = Net(handler)
+    meta = {"crawl": "sitemap", "next_page": 1, "handles": {"red": ["1", LM, LM]}}
+    row = df.fetch_store(fetcher(net), REC, meta, 60, None)
+    assert row["items"] == 1 and row["meta"]["handles"][NFC][0] == "2"
+    assert not [u for u in net.urls if u.endswith(".js")]  # not asked for again one by one
+
+
+def test_the_dead_link_sample_asks_for_an_encoded_url() -> None:
+    frame = pd.DataFrame([{"article_id": "1", "pdp_handle": HANDLES[5], "store": "blissclub"}])
+    (item,) = dls._stratified(frame, 1)  # noqa: SLF001
+    assert item["url"].endswith("/products/blissterry%E2%84%A2-half-zip")
