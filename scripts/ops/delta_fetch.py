@@ -148,7 +148,7 @@ PARTIAL = "partial"
 GONE_GUARD_RATIO = 0.5  # more than this share of known handles gone at once: distrust the sitemap
 GONE_GUARD_MIN_KNOWN = 20
 # stops that keep the progress made so far
-_PARTIAL_OK = (rf.RATE_LIMITED, rf.NETWORK_ERROR, rf.BUDGET_USED)
+_PARTIAL_OK = (rf.RATE_LIMITED, rf.NETWORK_ERROR, rf.BUDGET_USED, rf.BUDGET_USED_5XX)
 # ``mode`` of a store with rows but no saved position: sitemap read first, then the page crawl.
 SITEMAP_FIRST = "sitemap+crawl"
 # Sitemap answers that only say "no usable sitemap here" (404, or robots.txt disallows it): the page
@@ -267,6 +267,15 @@ def _snippet(text: str, n: int = 100) -> str:
     return " ".join(text[:n].split())
 
 
+def _settle_cap(res: rf.FetchResult, diag: dict[str, Any]) -> None:
+    """A sitemap request stopped by the store's request cap: out of budget, or, when a server error
+    could not be retried, a failed sitemap (which alerts, as it does with budget to spare)."""
+    if res.status == rf.BUDGET_USED:
+        diag["exhausted"] = True
+    elif res.status == rf.BUDGET_USED_5XX:
+        res.status = rf.HTTP_ERROR
+
+
 def load_sitemap(
     fx: rf.StoreFetcher,
     record: StoreRecord,
@@ -292,8 +301,7 @@ def load_sitemap(
         diag["exhausted"] = True
         return None, diag
     resp = _get(fx, f"https://{domain}/sitemap.xml", res)
-    if res.status == rf.BUDGET_USED:
-        diag["exhausted"] = True
+    _settle_cap(res, diag)
     if resp is None or not _usable(resp, res, "sitemap.xml"):
         return None, diag
     diag["index"] = {
@@ -335,8 +343,7 @@ def load_sitemap(
                 return None, diag
             followed += 1
             sub = _get(fx, url, res)
-            if res.status == rf.BUDGET_USED:
-                diag["exhausted"] = True
+            _settle_cap(res, diag)
             if sub is None:
                 return None, diag
             entry["status"] = sub.status  # recorded even when the answer is not usable
@@ -1100,6 +1107,8 @@ def fetch_store(
         products = []
         if res.status == rf.BUDGET_USED:  # our own cap, not a failure of the store
             res.status, res.detail = PARTIAL, f"request budget of {requests} used: {res.detail}"
+        elif res.status == rf.BUDGET_USED_5XX:  # nothing fetched and the store was failing
+            res.status = rf.HTTP_ERROR
     if info.get("sitemap_first", "complete") != "complete":
         note = f"sitemap not usable, nothing dropped: {info['sitemap_first']}"
         res.detail = f"{res.detail}; {note}" if res.detail else note

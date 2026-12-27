@@ -80,7 +80,8 @@ CHALLENGE_MARKERS = (
 OK = "ok"
 OPTED_OUT = "opted_out"
 ROBOTS_DISALLOWED = "robots_disallowed"
-BUDGET_USED = "budget_used"  # the store's request cap left no room for a retry or a redirect hop
+BUDGET_USED = "budget_used"  # the store's request cap left no room for a page or a redirect hop
+BUDGET_USED_5XX = "budget_used_5xx"  # same, for the retry of a server error: the store was failing
 ROBOTS_UNREACHABLE = "robots_unreachable"
 CHALLENGE = "challenge"
 RATE_LIMITED = "rate_limited"
@@ -532,11 +533,11 @@ class StoreFetcher:
         return target
 
     @staticmethod
-    def _capped(result: FetchResult, before: str) -> bool:
+    def _capped(result: FetchResult, before: str, status: str = BUDGET_USED) -> bool:
         """True (and ``result`` set) when the store's request cap is reached."""
         if result.request_cap is None or result.requests < result.request_cap:
             return False
-        result.status, result.detail = BUDGET_USED, f"no request left {before}"
+        result.status, result.detail = status, f"no request left {before}"
         return True
 
     def _page(self, url: str, result: FetchResult) -> HttpResponse | None:
@@ -567,7 +568,13 @@ class StoreFetcher:
             if resp.status in REDIRECT_STATUSES:
                 # urllib_get does not follow: every hop is checked, then sent as a new counted
                 # request through the same throttle and 429 / 5xx policy.
-                if self._capped(result, "to follow a redirect"):
+                # A redirect that would be refused anyway is reported as refused, cap or no cap.
+                followable = redirect_target(url, resp.headers.get("location"), self._site)[0]
+                if (
+                    followable
+                    and hops < MAX_REDIRECTS
+                    and self._capped(result, "to follow a redirect")
+                ):
                     return None
                 target = self._redirect_target(url, resp, hops, result)
                 if target is None:
@@ -595,7 +602,7 @@ class StoreFetcher:
                 continue
             if resp.status >= 500 and not has_challenge_marker(resp):
                 if server_retries < MAX_5XX_RETRIES:
-                    if self._capped(result, f"to retry after HTTP {resp.status}"):
+                    if self._capped(result, f"to retry after HTTP {resp.status}", BUDGET_USED_5XX):
                         return None
                     self._sleep(BACKOFF_BASE_S * 2**server_retries)
                     server_retries += 1
