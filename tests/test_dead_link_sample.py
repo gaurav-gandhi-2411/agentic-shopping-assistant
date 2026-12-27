@@ -177,3 +177,23 @@ def test_check_reports_carried_over_split() -> None:
 
     out = dl.check(sample, get, _throttle())
     assert out["carried_over_sampled"] == 1 and out["status_counts_carried_over"] == {"404": 1}
+
+
+def test_check_records_the_requests_and_the_final_url_of_each_link() -> None:
+    """A later sample subtracts them from the store's budget; a redirect costs one more request."""
+    a = "https://a.example"
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /products/blocked\n")
+        if url.endswith("/moved"):
+            return rf.HttpResponse(302, {"location": "/collections/all"}, "")
+        return rf.HttpResponse(200, {}, "ok")
+
+    sample = [
+        {"store": "a", "article_id": str(n), "url": f"{a}/products/{h}"}
+        for n, h in enumerate(("x", "moved", "blocked"))
+    ]
+    rows = dl.check(sample, get, _throttle())["rows"]
+    assert [r["requests"] for r in rows] == [1, 2, 0]
+    assert [r["final_url"] for r in rows] == [f"{a}/products/x", f"{a}/collections/all", ""]

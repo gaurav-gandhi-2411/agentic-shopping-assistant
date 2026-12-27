@@ -103,12 +103,13 @@ def test_the_sample_is_the_same_every_time(tmp_path: Path) -> None:
 def test_the_fetch_and_the_earlier_samples_count_against_the_budget(tmp_path: Path) -> None:
     args = _files(tmp_path, used=30)
     early = tmp_path / "early.json"
-    rows = [{"store": A, "status": s} for s in ("200", "404", "network_error", "skipped_after_429")]
+    sent = {"200": 4, "404": 1, "network_error": 2, "robots_disallow": 0}  # redirect hops included
+    rows = [{"store": A, "status": s, "requests": n} for s, n in sent.items()]
     early.write_text(json.dumps({"rows": rows}), encoding="utf-8")
     shop = Shop()
     out = _run(tmp_path, [*args, "--quota", f"{A}=15", "--earlier", str(early)], shop)
-    assert len(shop.urls) == 7  # 40 - 30 - 3 requests that were really sent
-    assert _by_store(out)[A]["requests_left"] == 7
+    assert len(shop.urls) == 3  # 40 - 30 - 7 requests that were really sent
+    assert _by_store(out)[A]["requests_left"] == 3
 
 
 def test_no_budget_left_sends_nothing(tmp_path: Path) -> None:
@@ -195,3 +196,74 @@ def test_a_cap_never_passes_the_run_limit(tmp_path: Path) -> None:
     args = [*_files(tmp_path, used=41), "--quota", f"{A}=15", "--cap", f"{A}=60"]
     _summary(tmp_path, requests_per_store=45)
     assert _by_store(_run(tmp_path, args, Shop()))[A]["sampled"] == 4
+
+
+@pytest.mark.parametrize("status", ["429", "skipped_after_429"])
+def test_a_store_that_answered_429_in_an_earlier_sample_is_left_alone(
+    tmp_path: Path, status: str
+) -> None:
+    args = [*_files(tmp_path), "--quota", f"{A}=15", "--quota", f"{B}=8"]
+    early = tmp_path / "early.json"
+    rows = [{"store": A, "status": status, "requests": 1}]
+    early.write_text(json.dumps({"rows": rows}), encoding="utf-8")
+    shop = Shop()
+    out = _by_store(_run(tmp_path, [*args, "--earlier", str(early)], shop))
+    assert (out[A]["sampled"], out[B]["sampled"]) == (0, 8)
+    assert all(STORE_REGISTRY[B].domain in u for u in shop.urls)
+
+
+def test_a_store_that_answered_429_in_the_fetch_is_left_alone(tmp_path: Path) -> None:
+    args = [*_files(tmp_path), "--quota", f"{A}=15", "--cap", f"{A}=60"]
+    f = json.loads((tmp_path / "fetch.json").read_text(encoding="utf-8"))
+    f["stores"][0]["http_429"] = 1
+    (tmp_path / "fetch.json").write_text(json.dumps({**f, "requests_per_store": 60}), "utf-8")
+    shop = Shop()
+    _run(tmp_path, args, shop)
+    assert shop.urls == []
+
+
+def test_an_earlier_report_without_request_counts_is_refused(tmp_path: Path) -> None:
+    early = tmp_path / "early.json"
+    early.write_text(json.dumps({"rows": [{"store": A, "status": "200"}]}), encoding="utf-8")
+    shop = Shop()
+    args = [*_files(tmp_path), "--quota", f"{A}=5", "--earlier", str(early)]
+    assert dc.main(args, get=shop) == 2 and shop.urls == []
+
+
+def test_the_cap_is_the_number_given_not_the_run_limit(tmp_path: Path) -> None:
+    args = [*_files(tmp_path, used=41), "--quota", f"{A}=15", "--cap", f"{A}=45"]
+    _summary(tmp_path, requests_per_store=60)
+    assert _by_store(_run(tmp_path, args, Shop()))[A]["requests_left"] == 4
+
+
+@pytest.mark.parametrize("flag", ["--quota", "--cap"])
+def test_a_repeated_store_is_refused(tmp_path: Path, flag: str) -> None:
+    shop = Shop()
+    args = [*_files(tmp_path), "--quota", f"{B}=1", flag, f"{A}=5", flag, f"{A}=6"]
+    assert dc.main(args, get=shop) == 2 and shop.urls == []
+
+
+@pytest.mark.parametrize(
+    ("status", "column"),
+    [(404, "dead"), (410, "dead"), (200, "alive"), (403, "unverifiable"), (500, "unverifiable")],
+)
+def test_each_answer_lands_in_its_column(tmp_path: Path, status: int, column: str) -> None:
+    out = _run(tmp_path, [*_files(tmp_path), "--quota", f"{A}=5"], Shop(status))
+    got = _by_store(out)[A]
+    assert got[column] == 5 and got["dead"] + got["alive"] + got["unverifiable"] == 5
+    assert len(out["rows"]) == 5
+
+
+def test_www_and_bare_host_share_one_budget(tmp_path: Path) -> None:
+    domain = STORE_REGISTRY[A].domain
+    other = domain[4:] if domain.startswith("www.") else f"www.{domain}"
+    shop = Shop(301, f"https://{other}/products/x")
+    _run(tmp_path, [*_files(tmp_path, used=36), "--quota", f"{A}=4"], shop)
+    assert len(shop.urls) == 4
+
+
+def test_an_unreadable_seed_is_refused(tmp_path: Path) -> None:
+    args = [*_files(tmp_path), "--quota", f"{A}=5"]
+    (tmp_path / "seed.npz").write_bytes(b"broken")
+    shop = Shop()
+    assert dc.main(args, get=shop) == 2 and shop.urls == []

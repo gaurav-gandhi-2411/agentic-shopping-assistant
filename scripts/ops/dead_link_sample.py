@@ -139,6 +139,7 @@ def check(
     stopped: set[str] = set()
     unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
     rows: list[dict[str, Any]] = []
+    sent: dict[str, Any] = {"requests": 0, "final_url": ""}  # of the current link, robots.txt apart
 
     def get(url: str, domain: str) -> rf.HttpResponse | None:
         th.wait(domain)
@@ -184,6 +185,7 @@ def check(
         site = rf.site_key(domain)
         for _ in range(rf.MAX_REDIRECTS + 1):
             host = urlsplit(url).hostname or domain
+            sent.update(requests=sent["requests"] + 1, final_url=url)
             resp = get(url, host)
             if resp is None:
                 return "network_error"
@@ -208,6 +210,7 @@ def check(
 
     for item in sample[:MAX_URLS]:
         domain = item["url"].split("/")[2]
+        sent.update(requests=0, final_url="")
         status: str
         if domain in stopped:
             status = "skipped_after_429"
@@ -222,7 +225,7 @@ def check(
                 status = "robots_disallow"
             else:
                 status = fetch_status(item["url"], domain)
-        rows.append({**item, "status": status})
+        rows.append({**item, "status": status, **sent})
     per_store: dict[str, dict[str, int]] = {}
     for row in rows:
         per_store.setdefault(row["store"], Counter())[row["status"]] += 1  # type: ignore[arg-type]

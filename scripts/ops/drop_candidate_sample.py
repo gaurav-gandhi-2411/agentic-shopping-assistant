@@ -13,6 +13,7 @@ Politeness: the refresh's per-store request budget stays the cap for the WHOLE r
 the fetch and by the earlier samples are subtracted, redirect hops count, and what does not fit is not sent.
 A store whose fetch was held back with ``--store-override`` records that lower budget; ``--cap SLUG=N``
 names its normal one, never above the run's ``requests_per_store``.
+A store that answered 429 earlier in the run is not contacted again.
 One request per 3 s per domain (the slow stores' gap); robots.txt and stop-on-429 as in ``dl.check``.
 """
 
@@ -42,7 +43,7 @@ from src.refresh import state as st  # noqa: E402
 
 GAP_S = 3.0  # the slow stores' gap, used for every store here
 DEAD = ("404", "410")  # docs/ops/first-gated-rollout.md, section 3
-NOT_SENT = ("skipped_after_429", "robots_unreadable", "robots_disallow")
+RATE_LIMITED = ("429", "skipped_after_429")
 BUDGET_USED = "budget_used"
 
 
@@ -76,10 +77,15 @@ def requests_left(
     for slug, cap in caps.items():
         budget[slug] = min(cap, int(fetch["requests_per_store"]))
     left = {s["slug"]: budget[s["slug"]] - int(s["requests"]) for s in fetch["stores"]}
+    for s in fetch["stores"]:
+        if s.get("http_429"):  # a store that asked us to stop is left alone for the whole run
+            left[s["slug"]] = 0
     for report in earlier:
         for row in report["rows"]:
-            if row["store"] in left and row["status"] not in NOT_SENT:
-                left[row["store"]] -= 1
+            if row["store"] in left:
+                left[row["store"]] -= int(row["requests"])  # redirect hops included
+                if row["status"] in RATE_LIMITED:
+                    left[row["store"]] = 0
     return {k: max(v, 0) for k, v in left.items()}
 
 
