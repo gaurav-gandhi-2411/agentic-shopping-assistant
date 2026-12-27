@@ -85,7 +85,9 @@ def test_an_unusable_sitemap_changes_nothing_and_alerts(
     rep, report = _build(row, tmp_path)
     assert row["status"] == df.SITEMAP_INVALID and row["meta"] is None  # the saved position stays
     assert not row.get("sitemap_complete") and not list(tmp_path.glob("*__sitemap.json.gz"))
-    assert net.count("/products") == net.count("sitemap_products_")  # no product or page request
+    assert (
+        net.count("/products") == 0 and net.count("/collections") == 0
+    )  # no product or page request
     assert rep["dropped"] == 0 and rep["sitemap_dropped"] == 0 and rep["carried_over"] == N
     assert rep["sitemap_note"] == "sitemap_not_complete"
     assert [(a["slug"], a["reason"]) for a in report["sitemap_alerts"]] == [

@@ -31,6 +31,7 @@ from src.refresh.gender_hygiene import (
 from src.refresh.state import SEED_CONTENT_HASH, IndexState, StateRow
 
 OK = "ok"
+SITEMAP_INVALID = "sitemap_invalid"  # answered, but not a whole, followable sitemap (delta_fetch)
 PARTIAL = "partial"  # incremental fetch stopped early (budget / 429): progress kept, cursor saved
 SHRINK_GUARD_RATIO = 0.5  # an "ok" store below this share of its previous rows is carried over
 SHRINK_GUARD_MIN_PREVIOUS = 20  # ... but only when it had at least this many rows
@@ -378,8 +379,15 @@ def build_incremental(
             carry("partial_not_incremental")
             continue
         if feed is None or feed.status not in (OK, PARTIAL):
-            # A stopped store is carried whole; a failed child sitemap is still an alert (numbers).
-            if (
+            # A stopped store is carried whole; a failed child sitemap is still an alert (numbers),
+            # and so is a sitemap that answered but was not a whole, followable one.
+            if st_status == SITEMAP_INVALID:
+                plan = SitemapPlan(set(), "sitemap_not_complete", 0, 0, 0, len(prev_rows), None)
+                rep["sitemap_note"] = plan.note
+                alerts.append(
+                    alert_entry(slug, plan, prev_rows, feed.sitemap_children if feed else None)
+                )
+            elif (
                 feed is not None
                 and feed.sitemap_children
                 and not children_complete(feed.sitemap_children)

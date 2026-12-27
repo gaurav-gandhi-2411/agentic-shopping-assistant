@@ -141,6 +141,10 @@ version stays 2 and older files read as `{}`).
   the drop rule of section 8 can run, then crawl mode with the rest of the same budget. A 429,
   other HTTP error, challenge or network error on the sitemap stops the store. A missing (404), invalid,
   cut-off or empty sitemap is a refused drop (`sitemap_not_complete`, an alert) and the crawl goes ahead.
+- Sitemap completeness is one check for every store (2026-12-27), with or without a saved position: a
+  sitemap that answers 200 but is cut off, empty or not a sitemap, or that lists a product sitemap on
+  another host or without https, proves nothing. A store with a position then stops as
+  `sitemap_invalid`: rows and position kept, one alert (`sitemap_not_complete`).
 - Delta mode (crawl complete): `sitemap.xml` -> `sitemap_products_*.xml` (same site only, https;
   regex-parsed, DOCTYPE/ENTITY rejected). NEW handles and handles whose sitemap `lastmod` is later than
   the stored sitemap lastmod (7d) are fetched one by one (`/products/<handle>.json`) within the shared

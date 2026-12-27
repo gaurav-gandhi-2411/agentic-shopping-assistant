@@ -285,7 +285,6 @@ def load_sitemap(
     res: rf.FetchResult,
     budget: Budget,
     *,
-    strict: bool = False,
     diag: dict[str, Any] | None = None,
 ) -> tuple[dict[str, str] | None, dict[str, Any]]:
     """``handle -> lastmod`` from sitemap.xml and its product child sitemaps, plus a diagnostics dict
@@ -294,9 +293,9 @@ def load_sitemap(
     Returns ``(None, diag)`` when a request stopped the store (``res`` holds the reason) or the
     budget ran out before every product sitemap was read (``diag["exhausted"]``; a partial map is
     never returned, it would read as mass removal). Raises ``delta.SitemapError`` for an unsafe
-    document. ``strict`` (sitemap-first stores) also raises for a document that is cut off or not a
-    sitemap, and for a product sitemap that may not be followed (another host, not https): some
-    products were then never seen. Pass ``diag`` to keep the evidence when it raises.
+    document, one that is cut off or not a sitemap, and for a product sitemap that may not be
+    followed (another host, not https): some products were then never seen. Pass ``diag`` to keep
+    the evidence when it raises.
     """
     domain = record.domain or ""
     diag = {} if diag is None else diag
@@ -317,8 +316,7 @@ def load_sitemap(
     # Every child is listed up front, fetched or not: a child that was never requested (budget,
     # MAX_SITEMAPS) or never answered 200 stays ``status None`` / ``parsed False`` and the large-drop
     # rule (src/refresh/incremental.py) reads that as an incomplete sitemap.
-    if strict:
-        delta.require_whole(resp.body, "sitemap.xml", "sitemapindex", "urlset")
+    delta.require_whole(resp.body, "sitemap.xml", "sitemapindex", "urlset")
     kids = delta.index_children(resp.body, domain)
     diag["children"] = []
     for url, verdict in kids:
@@ -333,10 +331,9 @@ def load_sitemap(
         if verdict == "foreign_host":
             entry["host"] = parts.hostname or ""
         diag["children"].append(entry)
-    if strict:
-        for url, verdict in kids:
-            if verdict in ("foreign_host", "not_https") and "product" in urlsplit(url).path:
-                raise delta.SitemapError(f"a product sitemap was not followed ({verdict})")
+    for url, verdict in kids:
+        if verdict in ("foreign_host", "not_https") and "product" in urlsplit(url).path:
+            raise delta.SitemapError(f"a product sitemap was not followed ({verdict})")
     sitemap: dict[str, str] = {}
     followed = 0
     for (url, verdict), entry in zip(kids, diag["children"], strict=True):
@@ -357,8 +354,7 @@ def load_sitemap(
                 chars=len(sub.body),
                 **delta.count_entries(sub.body),
             )
-            if strict:
-                delta.require_whole(sub.body, "a product sitemap", "urlset")
+            delta.require_whole(sub.body, "a product sitemap", "urlset")
             got = delta.parse_product_sitemap(sub.body)
             entry.update(parsed=True, handles=len(got))
             sitemap.update(got)
@@ -589,12 +585,13 @@ def delta_store(
     """
     domain = record.domain or ""
     known = _handles(meta)
+    diag: dict[str, Any] = {}
     try:
-        sitemap, diag = load_sitemap(fx, record, res, budget)
+        sitemap, _ = load_sitemap(fx, record, res, budget, diag=diag)
     except delta.SitemapError as exc:
+        sitemap = None
         res.status, res.detail = SITEMAP_INVALID, str(exc)
         info["sitemap_error"] = str(exc)
-        return meta
     # Per-child evidence (path, verdict, http status, parsed, handle count) for the builder's
     # large-drop rule, kept on every path: a stopped or empty sitemap needs it for the alert too.
     info["sitemap_children"] = [
@@ -785,7 +782,7 @@ def sitemap_first(
     diag: dict[str, Any] = {}
     why = ""
     try:
-        sitemap, _ = load_sitemap(fx, record, res, budget, strict=True, diag=diag)
+        sitemap, _ = load_sitemap(fx, record, res, budget, diag=diag)
     except delta.SitemapError as exc:
         sitemap, why = None, f"invalid ({exc})"
         info["sitemap_error"] = str(exc)
