@@ -7,10 +7,12 @@ build, export, manifest, publish, seed) against a fake shop and a ``LocalBuildSt
 from __future__ import annotations
 
 import gzip
+import hashlib
 import json
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 import pytest
 
@@ -60,6 +62,9 @@ def _product(n: int) -> dict:
 class Shop:
     """The fake store; records every URL."""
 
+    # number -> handle as the feed writes it; every other product is ``p<number>``
+    names: dict[int, str] = {}
+
     def __init__(self) -> None:
         self.urls: list[str] = []
 
@@ -74,13 +79,24 @@ class Shop:
             )
         if "sitemap_products_" in url:
             body = "".join(
-                f"<url><loc>https://{DOM}/products/p{n}</loc><lastmod>{LM}</lastmod></url>"
+                f"<url><loc>https://{DOM}/products/{quote(self.names.get(n, f'p{n}'))}</loc><lastmod>{LM}</lastmod></url>"
                 for n in range(1, TOTAL + 1)
             )
             return rf.HttpResponse(200, {}, f"<urlset>{body}</urlset>")
+        if "/products/" in url:
+            handle = unquote(url.rsplit("/", 1)[1].rsplit(".", 1)[0])
+            n = next(k for k, v in self.names.items() if v == handle)
+            one = {**_product(n), "handle": handle}
+            return rf.HttpResponse(200, {}, json.dumps(one))
         page = int(url.rsplit("page=", 1)[1])
         ids = range((page - 1) * PAGE + 1, min(page * PAGE, TOTAL) + 1)
-        return rf.HttpResponse(200, {}, json.dumps({"products": [_product(n) for n in ids]}))
+        return rf.HttpResponse(
+            200,
+            {},
+            json.dumps(
+                {"products": [{**_product(n), "handle": self.names.get(n, f"p{n}")} for n in ids]}
+            ),
+        )
 
     @property
     def pages(self) -> list[int]:
@@ -216,3 +232,145 @@ def test_the_serving_loader_never_sees_the_file(tmp_path: Path) -> None:
     names = {f.name for f in load_manifest(bucket / "builds" / build).files}
     assert (bucket / "builds" / build / st.CRAWL_STATE_FILE).is_file()
     assert st.CRAWL_STATE_FILE not in names and names <= ALLOWED_FILES
+
+
+def test_non_ascii_products_survive_the_runs_after_the_crawl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The feed writes the handle as text, the sitemap percent-encoded. Read as two products, the
+    second run drops the row while the saved position still calls it known, so it never returns."""
+    names = {4: "necklace-\u2764\ufe0f", 17: "womena-\u2122s-top", 40: "caf\u00e9-set"}
+    monkeypatch.setattr(Shop, "names", names)
+    bucket = tmp_path / "bucket"
+    for day in range(4):
+        _refresh(tmp_path, bucket, day, budget=9)
+    _, state = _seed(bucket, tmp_path / "check")
+    assert sorted(int(r.article_id) for r in state.rows) == list(range(1, TOTAL + 1))
+
+
+HANDLES = {"h1": ["1", LM, LM], "h2": ["2", "", ""]}
+COLL = {
+    "names": ["a", "b"],
+    "counts": {"a": 3},
+    "disc_done": True,
+    "disc_page": 2,
+    "idx": 1,
+    "page": 4,
+    "yields": [5, 0],
+    "cur_added": 1,
+}
+KINDS = {
+    "partial": {"crawl": "partial", "next_page": 3},
+    "complete": {"crawl": "complete", "next_page": 6},
+    "page mode": {"crawl": "complete", "next_page": 1, "page_mode": True, "page_next": 4},
+    "sitemap": {"crawl": "sitemap", "next_page": 1, "coll_done": False, "coll": COLL},
+    "collections": {"crawl": "collections", "via": "collections", "next_page": 1, "coll": COLL},
+    "collections done": {"crawl": "complete", "via": "collections", "next_page": 1},
+}
+
+
+def _round_trip(tmp_path: Path, stores: dict) -> dict:
+    catalogue, path = tmp_path / "catalogue.parquet", tmp_path / st.CRAWL_STATE_FILE
+    catalogue.write_bytes(b"rows")
+    st.write_crawl_state(stores, catalogue, path)
+    return st.parse_crawl_state(path.read_bytes(), hashlib.sha256(b"rows").hexdigest())
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_every_kind_of_position_comes_back_unchanged(tmp_path: Path, kind: str) -> None:
+    stores = {SLUG: {**KINDS[kind], "handles": HANDLES}}
+    assert _round_trip(tmp_path, stores) == stores
+
+
+OK = {"crawl": "partial", "next_page": 3, "handles": HANDLES}
+BAD = {
+    "not a dict": [1],
+    "no kind": {"next_page": 3, "handles": {}},
+    "unknown kind": {**OK, "crawl": "done"},
+    "kind is a list": {**OK, "crawl": []},
+    "page 0": {**OK, "next_page": 0},
+    "page true": {**OK, "next_page": True},
+    "page out of range": {**OK, "next_page": 10**9},
+    "handles is a list": {**OK, "handles": ["h1"]},
+    "handle entry is text": {**OK, "handles": {"h1": "123"}},
+    "handle entry too short": {**OK, "handles": {"h1": ["1"]}},
+    "handle entry with a number": {**OK, "handles": {"h1": [1, LM, LM]}},
+    "page_next is text": {**OK, "page_next": "x"},
+    "page_next negative": {**OK, "page_next": -3},
+    "page_next out of range": {**OK, "page_next": 10**9},
+    "coll is text": {**OK, "coll": "abc"},
+    "coll idx is text": {**OK, "coll": {**COLL, "idx": "z"}},
+    "coll idx negative": {**OK, "coll": {**COLL, "idx": -9}},
+    "coll idx past the end": {**OK, "coll": {**COLL, "idx": 3}},
+    "coll names is a number": {**OK, "coll": {**COLL, "names": 7}},
+    "coll counts is a list": {**OK, "coll": {**COLL, "counts": [1]}},
+    "coll yields holds text": {**OK, "coll": {**COLL, "yields": ["x"]}},
+    "coll page 0": {**OK, "coll": {**COLL, "page": 0}},
+}
+
+
+@pytest.mark.parametrize("case", BAD)
+def test_a_position_the_fetch_could_not_use_is_refused_not_a_crash(
+    tmp_path: Path, case: str
+) -> None:
+    with pytest.raises(st.StateError, match="malformed for voylla"):
+        _round_trip(tmp_path, {"libas": OK, SLUG: BAD[case]})
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["[" * 200_000, "[]", "7", '{"version": 1}', '{"version": 1, "stores": {', "\u0000"],
+    ids=["deep nesting", "a list", "a number", "missing keys", "cut off", "not json"],
+)
+def test_unreadable_json_is_refused_not_a_crash(text: str) -> None:
+    with pytest.raises(st.StateError, match="unreadable"):
+        st.parse_crawl_state(gzip.compress(text.encode()), "x")
+
+
+def test_damaged_compressed_data_and_a_huge_file_are_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    good = bytearray(gzip.compress(bytes(range(256)) * 40, mtime=0))
+    good[20:40] = b"\xff" * 20  # the header is intact, the deflate stream is not
+    with pytest.raises(st.StateError, match="unreadable"):
+        st.parse_crawl_state(bytes(good), "x")
+    monkeypatch.setattr(st, "MAX_CRAWL_STATE_CHARS", 1000)
+    with pytest.raises(st.StateError, match="too large"):
+        st.parse_crawl_state(gzip.compress(b" " * 1001), "x")
+
+
+@pytest.mark.parametrize("error", [rs.StoreError("too big"), TimeoutError("slow")])
+def test_a_download_problem_never_stops_the_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    bucket = tmp_path / "bucket"
+    _refresh(tmp_path, bucket, 0, budget=2)
+    real = rs.LocalBuildStore.read_object
+
+    def read_object(self: rs.LocalBuildStore, build_id: str, name: str, max_bytes: int) -> bytes:
+        if name == st.CRAWL_STATE_FILE:
+            raise error
+        return real(self, build_id, name, max_bytes)
+
+    monkeypatch.setattr(rs.LocalBuildStore, "read_object", read_object)
+    record, state = _seed(bucket, tmp_path / "e")
+    assert len(state.rows) == 20 and state.store_meta == {}
+    assert record["crawl_positions"].startswith("ignored")
+
+
+def test_a_missing_positions_file_is_a_visible_warning(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bucket = tmp_path / "bucket"
+    _, _, build = _refresh(tmp_path, bucket, 0, budget=2)
+    (bucket / "builds" / build / st.CRAWL_STATE_FILE).unlink()
+    args = ["--local-store", str(bucket), "--work-dir", str(tmp_path / "f")]
+    assert sfb.main([*args, "--out", str(tmp_path / "seed.npz")]) == 0
+    assert "::warning::crawl positions: missing" in capsys.readouterr().out
+
+
+def test_the_plain_seed_function_restores_positions_too(tmp_path: Path) -> None:
+    bucket = tmp_path / "bucket"
+    _refresh(tmp_path, bucket, 0, budget=2)
+    _, state = sfb.seed_from_store(rs.LocalBuildStore(bucket), tmp_path / "g")
+    assert state.store_meta[SLUG]["next_page"] == 3
