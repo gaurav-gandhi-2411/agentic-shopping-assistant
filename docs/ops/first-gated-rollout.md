@@ -43,6 +43,25 @@ section 4. They do not repeat the launch gate in section 3.
   - **Alive:** a final 200, including after an allowed redirect.
   - **Unverifiable:** a refused redirect, a robots.txt disallow, robots.txt unreadable, a network
     error, or skipped after a 429. These links are listed separately with their reason.
+  - Resolution of an unstated case (orchestrator, Dec 20): any final status that is not 200 and not
+    404/410 (403, 401, 5xx, 451, another 4xx, a non-redirect 3xx) is also unverifiable, with the
+    reason `other_status:<code>`. A status that could not be interpreted is never scored as a live
+    link.
+  - Architect decision (Dec 20), registered here before any n=200 gate run: **a product link
+    that redirects to a page that is not a product page is dead.** The rule applies only when at
+    least one allowed (same-site) redirect was followed and the final response is 200. The final URL
+    is a product page when its path, after an optional locale prefix (`/xx` or `/xx-yy`), is
+    `/products/<handle>` or `/collections/<collection>/products/<handle>`, with a non-empty handle.
+    Any other final path is dead, with the reason `redirect_to_non_product:<kind>`. The kinds are:
+    - `homepage`: the path is `/` or only a locale prefix.
+    - `collection`: the path starts with `/collections`.
+    - `search`: the path starts with `/search`.
+    - `other`: any other path.
+
+    A redirect to a different product handle on the same site is alive, because the product is
+    still sold under a new handle. A 200 with no redirect is scored as before. The rule is in the
+    shared checker, so it also applies to the n=40 per-run smoke check. No threshold changes.
+    Implementation detail (not a threshold): path matching ignores the query string, fragment and one trailing slash, decodes percent-escapes once, matches `products`/`collections`/`search` case-insensitively as whole segments, accepts a locale prefix only as the first segment (exactly `xx` or `xx-yy`), and treats an empty segment (`//`) or extra segments after `/products/<handle>` as `other`.
 - **Standard rate:** dead / (n - unverifiable).
   - **Pass:** the point estimate is < 2% AND the Wilson 95% upper bound is < 5%.
 - **Strict rate:** (dead + unverifiable) / n, with its Wilson 95% upper bound. It is always reported
@@ -52,6 +71,21 @@ section 4. They do not repeat the launch gate in section 3.
   seeds are reported.
 - **Per-run smoke check:** the n=40 dead-link sample on every refresh run stays as it is. It is not the
   launch gate.
+- **How it runs:** the `Dead-link launch gate` workflow (`.github/workflows/dead-link-gate.yml`,
+  `workflow_dispatch` only, GitHub runner only), which runs
+  `python scripts/ops/dead_link_sample.py gate`.
+  - **Inputs:** `run_id` (the `Catalogue refresh` run on master that published the rolled-out build;
+    its `index-state.npz` is downloaded from that run's artifact, which is kept 14 days), `seed`
+    (default 42), `resample_seed` (empty = seed + 1) and `n` (default 200; another value needs
+    `allow_non_standard_n` and the result is labelled NON-STANDARD, not the launch gate). The run's
+    rollout job must also have concluded success; otherwise the workflow exits 3.
+  - **Exit code:** 0 = PASS, 1 = FAIL, 2 = INCONCLUSIVE after the resample. 3 = the gate itself
+    errored; it is not a verdict.
+  - **Output:** `dead_link_gate.json` and `dead_link_gate.md` (per-store table, dead list,
+    unverifiable list with reasons, standard and strict rates, Wilson upper bounds, verdict, both
+    seeds), in the step summary and the `dead-link-gate` artifact.
+  - **Pacing:** Crawl-delay is applied per domain (a delay above 30 s counts as a robots disallow);
+    the 13 slow stores of `delta_fetch.SLOW_STORES` are paced at 3.0 s.
 
 ## 4. Rollout mechanics and rollback
 

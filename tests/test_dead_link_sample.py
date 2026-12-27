@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import urllib.robotparser
 from pathlib import Path
 
 import pandas as pd
@@ -177,3 +178,108 @@ def test_check_reports_carried_over_split() -> None:
 
     out = dl.check(sample, get, _throttle())
     assert out["carried_over_sampled"] == 1 and out["status_counts_carried_over"] == {"404": 1}
+
+
+def _timed_throttle() -> tuple[rf.DomainThrottle, list[float]]:
+    """A throttle on a fake clock; the list is the clock, so a get() can stamp its call time."""
+    clock = [0.0]
+
+    def sleep(s: float) -> None:
+        clock[0] += s
+
+    return rf.DomainThrottle(clock=lambda: clock[0], sleep=sleep), clock
+
+
+def _two_pages(
+    robots_body: str,
+) -> tuple[list[dict[str, str]], list[tuple[str, float]], rf.DomainThrottle, rf.HttpGet]:
+    sample = [
+        {"store": "a", "article_id": str(i), "url": f"https://a.example/products/p{i}"}
+        for i in (1, 2)
+    ]
+    th, clock = _timed_throttle()
+    calls: list[tuple[str, float]] = []
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        calls.append((url, clock[0]))
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(200, {}, robots_body)
+        return rf.HttpResponse(200, {}, "ok")
+
+    return sample, calls, th, get
+
+
+def test_check_honours_a_robots_crawl_delay_for_the_project_token() -> None:
+    # final review of #172 (LOW-1): check never applied Crawl-delay
+    sample, calls, th, get = _two_pages(f"User-agent: {rf.ROBOTS_TOKEN}\nCrawl-delay: 7\n")
+    out = dl.check(sample, get, th)
+    assert out["per_store"]["a"] == {"200": 2}
+    pages = [t for u, t in calls if "/products/" in u]
+    assert pages[1] - pages[0] >= 7.0  # the 1 s floor raised to the delay
+
+
+def test_check_keeps_the_one_second_floor_without_a_crawl_delay() -> None:
+    sample, calls, th, get = _two_pages("User-agent: *\nDisallow: /nope\n")
+    dl.check(sample, get, th)
+    pages = [t for u, t in calls if "/products/" in u]
+    assert 1.0 <= pages[1] - pages[0] < 2.0
+
+
+def test_check_refuses_a_crawl_delay_above_the_cap_and_accepts_the_cap() -> None:
+    cap = int(rf.MAX_CRAWL_DELAY_S)
+    sample, calls, th, get = _two_pages(f"User-agent: *\nCrawl-delay: {cap + 1}\n")
+    out = dl.check(sample, get, th)
+    assert out["per_store"]["a"] == {"robots_disallow": 2}
+    assert [u for u, _ in calls] == ["https://a.example/robots.txt"]  # no product page fetched
+    sample, calls, th, get = _two_pages(f"User-agent: *\nCrawl-delay: {cap}\n")
+    assert dl.check(sample, get, th)["per_store"]["a"] == {"200": 2}
+
+
+def test_check_applies_the_slow_store_gap_floor() -> None:
+    sample, calls, th, get = _two_pages("")
+    dl.check(sample, get, th, min_gaps={"a.example": 3.0})
+    pages = [t for u, t in calls if "/products/" in u]
+    assert pages[1] - pages[0] >= 3.0
+
+
+def test_slow_store_gaps_cover_the_thirteen_slow_stores_at_three_seconds() -> None:
+    gaps = dl.slow_store_gaps()
+    assert len(gaps) == 13 and set(gaps.values()) == {3.0}
+    assert gaps[STORE_REGISTRY["mohanlalsons"].domain] == 3.0
+
+
+def test_fourth_redirect_hop_costs_no_robots_rule_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    """final review of #172 (LOW-2): the hop count is checked before the target's robots.txt.
+
+    Only two hosts qualify (bare and www), both already read by hop 1, so the extra cost was a
+    robots rule evaluation (and, for an unread host, a request), not a new fetch; the spy sees it.
+    """
+    consulted: list[str] = []
+    real = dl.urllib.robotparser.RobotFileParser.can_fetch
+
+    def spy(self: urllib.robotparser.RobotFileParser, agent: str, url: str) -> bool:
+        consulted.append(url)
+        return real(self, agent, url)
+
+    monkeypatch.setattr(dl.urllib.robotparser.RobotFileParser, "can_fetch", spy)
+    hosts = ["a.example", "www.a.example"]
+    seen: list[str] = []
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        seen.append(url)
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(200, {}, "User-agent: *\nDisallow:\n")
+        n = sum("/products/" in u for u in seen)  # 1-based product request number
+        return rf.HttpResponse(301, {"location": f"https://{hosts[n % 2]}/products/h{n}"}, "")
+
+    sample = [{"store": "a", "article_id": "1", "url": "https://a.example/products/p"}]
+    out = dl.check(sample, get, _throttle())
+    assert out["per_store"]["a"] == {"redirect_refused": 1}
+    assert sum("/products/" in u for u in seen) == rf.MAX_REDIRECTS + 1  # 1 + 3 allowed hops
+    # rules consulted for the start URL and hops 1-3 only, never for the 4th target
+    assert consulted == [
+        "https://a.example/products/p",
+        "https://www.a.example/products/h1",
+        "https://a.example/products/h2",
+        "https://www.a.example/products/h3",
+    ]

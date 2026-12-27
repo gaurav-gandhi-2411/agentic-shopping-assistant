@@ -65,6 +65,24 @@ MAX_RETRY_AFTER_S = 60.0  # a longer ask than this stops the store instead of st
 MAX_5XX_RETRIES = 2
 BACKOFF_BASE_S = 2.0  # 5xx retry waits: 2 s, then 4 s
 MAX_CRAWL_DELAY_S = 30.0  # a larger robots Crawl-delay than this is treated as "do not crawl"
+# Stores that answered HTTP 429 in runs D/F are paced slower: the fetch (delta_fetch) and the
+# dead-link checks both read this one list. Not a measured limit.
+SLOW_STORE_GAP_S = 3.0
+SLOW_STORES = (
+    "mohanlalsons",
+    "5-elements",
+    "chappers",
+    "fashor",
+    "houseofvian",
+    "jadeblue",
+    "kalpraag",
+    "kraftojodhpur",
+    "powerlook",
+    "silvertraq",
+    "sukkhi",
+    "thejewelbox",
+    "vhaan",
+)
 MAX_BODY_CHARS = 50_000_000  # a hostile or broken feed cannot exhaust runner memory
 
 # Markers seen on bot-management interstitials (same list as scripts/download_shopify.py).
