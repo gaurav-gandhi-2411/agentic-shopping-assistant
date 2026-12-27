@@ -204,8 +204,7 @@ def _handles(meta: dict[str, Any]) -> dict[str, list[str]]:
     """``handle -> [product id, product updated_at, sitemap lastmod]``.
 
     The two timestamps are different clocks and are kept apart: ``updated_at`` comes from product
-    JSON, ``lastmod`` (third slot) is what a sitemap date is compared with: the date of the last
-    sitemap that queued the product, or the time a crawl fetched it.
+    JSON, ``lastmod`` (third slot, "" until a sitemap has been seen) is the sitemap's own baseline.
     States written before the baseline existed have two slots and read back with ``""``. Handles are
     read back in canonical form; of two spellings of one handle the entry with a product id wins.
     """
@@ -248,9 +247,7 @@ def crawl_store(
                 products.append(p)
                 if p.get("handle"):
                     h = delta.canonical_handle(str(p["handle"]))
-                    # The time of this fetch is the baseline: a later sitemap date is a change the
-                    # crawl did not see (an empty one would be recorded as already seen).
-                    handles[h] = [str(p["id"]), str(p.get("updated_at") or ""), res.fetched_at]
+                    handles[h] = [str(p["id"]), str(p.get("updated_at") or ""), ""]
         res.pages += 1
         page += 1
         if len(handles) > rf.MAX_ITEMS:
@@ -600,7 +597,12 @@ def delta_store(
         res.status = SITEMAP_EMPTY
         res.detail = "sitemap lists no products but the state has some: " + diag_summary(diag)
         return meta
-    new, changed, gone, baseline = delta.plan_delta(sitemap, known)
+    crawled_at = str(meta.get("crawled_at") or "")
+    new, changed, gone, baseline = delta.plan_delta(sitemap, known, crawled_at)
+    if crawled_at and crawled_at == res.fetched_at:
+        # The page-capped crawl ran moments ago in this very run: its products are fresh. Their newer
+        # dates stay unrecorded, so the next run compares them again.
+        changed = [h for h in changed if known[h][2]]
     if len(known) >= GONE_GUARD_MIN_KNOWN and len(gone) > GONE_GUARD_RATIO * len(known):
         res.status = SITEMAP_SHRINK
         res.detail = f"{len(gone)} of {len(known)} known products missing from the sitemap"
@@ -631,7 +633,7 @@ def delta_store(
     # A page pass ends only on a short page, so an exact multiple costs one extra (empty) request.
     est_page_requests = len(sitemap) // rf.FEED_PAGE_SIZE + 1
     if not collections_first and len(sitemap) <= PAGE_CAP_ITEMS:
-        stored = sum(1 for h in known if h in sitemap and len(known[h]) > 2 and known[h][2])
+        stored = sum(1 for h in known if h in sitemap and (known[h][2] or crawled_at))
         ratio = len(changed) / stored if stored else 0.0
         info["lastmod_moved_ratio"] = round(ratio, 3)
         resuming = bool(meta.get("page_mode"))
@@ -734,9 +736,11 @@ def delta_store(
     info["remaining"] = len(queue) - done
     info["product_requests"] = done
     # Sitemap-driven first crawl (page cap): the crawl is not "complete" while handles are still
-    # queued (the builder never drops rows from known ids; only a complete sitemap drops).
+    # queued (the builder never drops rows from known ids; only a complete sitemap drops). Only NEW
+    # handles count: where the sitemap dates everything "now", changed ones never run out, and the store
+    # would stay sitemap-driven for ever, without page mode.
     unfinished = meta.get("crawl") in ("sitemap", "collections") or meta.get("via") == "collections"
-    still_crawling = unfinished and info["remaining"] > 0
+    still_crawling = unfinished and done < len(new)
     if still_crawling:
         return {
             "crawl": "sitemap",
@@ -919,7 +923,7 @@ def collections_store(
                     cur_added += 1
             elif old is None or delta.is_newer(updated, old[1]):
                 products.append(p)
-                handles[handle] = [str(p["id"]), updated, res.fetched_at]  # as in crawl_store
+                handles[handle] = [str(p["id"]), updated, old[2] if old else ""]
                 cur_added += old is None
         if len(batch) < rf.FEED_PAGE_SIZE:
             yields = [*yields, cur_added][-COLL_STALL_PASSES:]
@@ -993,6 +997,11 @@ def fetch_store(
     else:
         mode = "crawl"
     crawling = mode in ("crawl", SITEMAP_FIRST)
+    # When this store's crawl started (its first run). The first sitemap run after it has no recorded
+    # dates to compare with; a date later than this is a change the crawl may not have seen.
+    crawled_at = str(prev.get("crawled_at") or "")
+    if not crawled_at and (crawling or kind == "sitemap"):
+        crawled_at = res.fetched_at if not prev.get("handles") else ""
     if not record.refresh_enabled or record.source_type != "shopify" or not record.domain:
         res.status, res.detail = rf.OPTED_OUT, "refresh_enabled is False or no feed"
     elif fx._check_robots(record, res):  # noqa: SLF001
@@ -1008,7 +1017,7 @@ def fetch_store(
             ):  # the page cap (see PAGE_CAP_ITEMS): finish this store from the sitemap instead
                 cap_detail = res.detail
                 res.status, res.detail = rf.OK, ""
-                new_meta = {**new_meta, "crawl": "sitemap"}
+                new_meta = {**new_meta, "crawl": "sitemap", "crawled_at": crawled_at}
                 mode, crawling = "crawl+sitemap", False
                 info["page_cap"] = cap_detail
                 new_meta = delta_store(
@@ -1053,6 +1062,8 @@ def fetch_store(
                 new_meta = collections_store(fx, record, prev, res, budget, products, info)
         else:
             new_meta = collections_store(fx, record, prev, res, budget, products, info)
+    if new_meta is not None and new_meta is not prev and crawled_at:
+        new_meta = {**new_meta, "crawled_at": crawled_at}
     if res.status == rf.OK and crawling and res.pages and new_meta and not new_meta["handles"]:
         res.status, res.detail = rf.EMPTY, "feed returned no products"  # never wipe a store on this
     if res.status == rf.OK:

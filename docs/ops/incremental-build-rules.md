@@ -226,9 +226,10 @@ version stays 2 and older files read as `{}`).
   change) gets the lastmod RECORDED and is not refetched (`baseline` count); only handles new to the
   state are fetched on that first delta run. Evidence: run C compared lastmod with `updated_at` and
   nearly every product looked changed (daivik 2,644 of ~2,645).
-  Changed 2026-12-27: a crawl now stores the time it fetched the product, so a sitemap date after the
-  crawl is a change and is refetched; before, a change made between the crawl and the first sitemap run
-  was recorded as already seen. Only a state written before this has handles with nothing stored.
+  Changed 2026-12-27: the position keeps the time the crawl started (`crawled_at`). On the first sitemap
+  run a date later than that is a change and is refetched; before, a change made between the crawl and
+  that run was recorded as already seen. A position without `crawled_at` behaves as before. A page-capped
+  store is `complete` once its new handles are fetched, whatever is queued as changed.
   Measured on the 2026-12-20 run: in 36 of 38 stores (all but virgio and mohanlalsons) more than 95% of
   the dates are within 10 minutes of the newest, so the date is the time of the request. Those stores
   take page mode (`lastmod_unusable`) on every sitemap run, now including the first.

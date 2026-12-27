@@ -1,13 +1,14 @@
 """A product changed after the crawl fetched it, but before the first sitemap-driven run, is refetched.
 
-The crawl used to store no date, so the first sitemap run recorded the product's new date as already
-seen. Hermetic: fake HTTP; the clock stands at ``NOW``, the time of the crawl."""
+The first sitemap run used to record every date it saw as already seen. The position now keeps the
+time of the crawl (``crawled_at``) for that one comparison. Hermetic: fake HTTP; the clock stands at
+``NOW``, the time of the crawl, or at ``LATER``, the next day."""
 
 from __future__ import annotations
 
 import json
 import sys
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ from test_delta_fetch import (  # noqa: E402
 N = 30
 BEFORE = (NOW - timedelta(days=9)).isoformat()
 AFTER = (NOW + timedelta(hours=5)).isoformat()
+LATER = NOW + timedelta(days=1)
 
 
 @pytest.fixture(autouse=True)
@@ -65,18 +67,24 @@ def _crawl(tmp_path: Path) -> dict:
     return row["meta"]
 
 
+def _run(net: Net, meta: dict | None, budget: int, raw: Path, when: datetime = LATER) -> dict:
+    fx = fetcher(net)
+    fx._now = lambda: when
+    return df.fetch_store(fx, REC, meta, budget, raw)
+
+
 def _fetched(net: Net) -> list[str]:
     return [u.rsplit("/", 1)[1] for u in net.urls if "/products/" in u]
 
 
 def test_a_change_after_the_crawl_is_fetched_by_the_first_sitemap_run(tmp_path: Path) -> None:
     net = _shop({7: AFTER})
-    row = df.fetch_store(fetcher(net), REC, _crawl(tmp_path), 60, tmp_path)
+    row = _run(net, _crawl(tmp_path), 60, tmp_path)
     assert _fetched(net) == ["h7.js"] and row["changed"] == 1
     assert row["meta"]["handles"]["h7"][2] == AFTER
 
     again = _shop({7: AFTER})
-    df.fetch_store(fetcher(again), REC, row["meta"], 60, tmp_path)
+    _run(again, row["meta"], 60, tmp_path)
     assert _fetched(again) == []  # once
 
 
@@ -84,15 +92,15 @@ def test_a_change_the_budget_did_not_reach_stays_queued(tmp_path: Path) -> None:
     meta = _crawl(tmp_path)
     changed = {7: AFTER, 9: AFTER}
     first = _shop(changed)
-    row = df.fetch_store(fetcher(first), REC, meta, 3, tmp_path)  # index, child, one product
+    row = _run(first, meta, 3, tmp_path)  # index, child, one product
     second = _shop(changed)
-    df.fetch_store(fetcher(second), REC, row["meta"], 60, tmp_path)
+    _run(second, row["meta"], 60, tmp_path)
     assert sorted(_fetched(first) + _fetched(second)) == ["h7.js", "h9.js"]
 
 
 def test_an_unchanged_store_is_not_refetched_after_the_crawl(tmp_path: Path) -> None:
     net = _shop({})
-    row = df.fetch_store(fetcher(net), REC, _crawl(tmp_path), 60, tmp_path)
+    row = _run(net, _crawl(tmp_path), 60, tmp_path)
     assert row["status"] == rf.OK and _fetched(net) == [] and not net.count("products.json")
 
 
@@ -100,36 +108,84 @@ def test_a_sitemap_that_dates_everything_now_goes_to_page_mode(tmp_path: Path) -
     """36 of 38 stores on 2026-12-20: the date is the time of the request, so it says nothing. Their
     first sitemap run now refreshes in bulk pages; before, it refreshed nothing."""
     net = _shop(dict.fromkeys(range(1, N + 1), AFTER))
-    row = df.fetch_store(fetcher(net), REC, _crawl(tmp_path), 60, tmp_path)
+    row = _run(net, _crawl(tmp_path), 60, tmp_path)
     assert row["page_mode"] == "complete" and row["items"] == N and _fetched(net) == []
 
 
 def test_a_position_saved_before_this_change_still_records_the_date_only(tmp_path: Path) -> None:
     meta = _crawl(tmp_path)
-    meta["handles"] = {h: [v[0], v[1], ""] for h, v in meta["handles"].items()}
+    del meta["crawled_at"]
     net = _shop({7: AFTER})
-    row = df.fetch_store(fetcher(net), REC, meta, 60, tmp_path)
+    row = _run(net, meta, 60, tmp_path)
     assert _fetched(net) == [] and row["baseline"] == N
 
 
-def test_a_collection_product_carries_its_fetch_time_too(tmp_path: Path) -> None:
-    """Collections without a sitemap: a refetched product gets a new time, never the old date."""
+def test_a_crawl_over_several_days_compares_with_its_first_day(tmp_path: Path) -> None:
+    """h1 was fetched on day 1 and changed before the crawl ended on day 2."""
+    one = df.fetch_store(fetcher(_shop({})), REC, None, 2, tmp_path)
+    assert one["meta"]["crawl"] == "partial"
+    two = _run(_shop({}), one["meta"], 60, tmp_path)
+    assert two["meta"]["crawl"] == "complete"
+    assert two["meta"]["crawled_at"] == one["meta"]["crawled_at"] == NOW.isoformat()
+    net = _shop({1: AFTER})
+    _run(net, two["meta"], 60, tmp_path, LATER + timedelta(days=1))
+    assert _fetched(net) == ["h1.js"]
+
+
+def test_an_older_date_is_still_recorded_on_the_first_sitemap_run(tmp_path: Path) -> None:
+    """Dates without a time, or a store clock behind ours: from then on the store's own clock counts."""
+    today = NOW.date().isoformat()
+    first = _shop(dict.fromkeys(range(1, N + 1), today))
+    row = _run(first, _crawl(tmp_path), 60, tmp_path, NOW + timedelta(minutes=5))
+    assert _fetched(first) == [] and row["baseline"] == N
+    assert {v[2] for v in row["meta"]["handles"].values()} == {today}
+    net = _shop({**dict.fromkeys(range(1, N + 1), today), 7: LATER.date().isoformat()})
+    _run(net, row["meta"], 60, tmp_path)
+    assert _fetched(net) == ["h7.js"]
+
+
+def _capped_shop(date: str, listed: int = N) -> Net:
+    """The feed answers its page cap after two pages (20 products); the sitemap lists ``listed``."""
+    inner = _shop({}).handler
 
     def handler(url: str) -> rf.HttpResponse:
-        if url.endswith("/robots.txt"):
-            return ROBOTS
+        if "sitemap_products_" in url:
+            return rf.HttpResponse(
+                200, {}, product_sitemap({f"h{n}": date for n in range(1, listed + 1)})
+            )
         if "/collections.json" in url:
-            cols = [{"handle": "c", "products_count": 2}] if url.endswith("page=1") else []
-            return rf.HttpResponse(200, {}, json.dumps({"collections": cols}))
-        assert "/collections/c/products.json" in url, url
-        return rf.HttpResponse(200, {}, json.dumps({"products": [product(1), product(2)]}))
+            return rf.HttpResponse(200, {}, json.dumps({"collections": []}))
+        if "/products.json" in url and int(url.rsplit("page=", 1)[1]) > 2:
+            return rf.HttpResponse(400, {}, "Page * Limit exceeds the 25000 limit.")
+        return inner(url)
 
-    old = {"h1": ["1", "2026-01-01T00:00:00+00:00", BEFORE]}
-    fx = fetcher(Net(handler))
-    res = rf.FetchResult(slug=REC.slug, status=rf.OK, fetched_at=NOW.isoformat())
-    assert fx._check_robots(REC, res)
-    got = df.collections_store(fx, REC, {"handles": old}, res, df.Budget(20, res), [], {})
-    assert {h: v[2] for h, v in got["handles"].items()} == {
-        "h1": NOW.isoformat(),
-        "h2": NOW.isoformat(),
-    }
+    return Net(handler)
+
+
+def test_a_page_capped_store_does_not_refetch_what_it_crawled_in_the_same_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(df, "PAGE_CAP_ITEMS", 20)
+    net = _capped_shop(AFTER)
+    row = df.fetch_store(fetcher(net), REC, None, 60, tmp_path)
+    assert sorted(_fetched(net)) == sorted(
+        f"h{n}.js" for n in range(21, N + 1)
+    )  # the new ones only
+    assert row["meta"]["crawl"] == "complete"
+
+
+def test_a_page_capped_store_that_dates_everything_now_gets_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Changed products must not keep it sitemap-driven: that blocks page mode, and the same few
+    products were refetched every day while the others never were."""
+    monkeypatch.setattr(df, "PAGE_CAP_ITEMS", 20)
+    meta, kinds = None, []
+    for day in range(4):  # 3 feed requests + 2 sitemap + 1 collections, then a few products a day
+        when = NOW + timedelta(days=day)
+        net = _capped_shop((when + timedelta(minutes=1)).isoformat())
+        row = _run(net, meta, 9, tmp_path, when)
+        meta = row["meta"]
+        kinds.append(meta["crawl"])
+    assert kinds[0] == "sitemap" and kinds[-1] == "complete"
+    assert set(meta["handles"]) == {f"h{n}" for n in range(1, N + 1)}
