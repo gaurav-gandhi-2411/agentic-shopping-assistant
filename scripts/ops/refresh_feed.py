@@ -352,6 +352,12 @@ class StoreFetcher:
             return False, f"robots.txt disallows {parts.path}"
         return True, ""
 
+    def _known_refused(self, url: str) -> bool:
+        """Whether a robots.txt ALREADY read (or refused) forbids ``url``; sends nothing."""
+        host = urlsplit(url).hostname or ""
+        seen = host in self._robots or host in self._refused
+        return seen and not self.robots_allows(url)[0]
+
     def _fetch(self, url: str) -> HttpResponse:
         domain = urlsplit(url).hostname or ""
         self._throttle.wait(domain)
@@ -569,10 +575,13 @@ class StoreFetcher:
                 # urllib_get does not follow: every hop is checked, then sent as a new counted
                 # request through the same throttle and 429 / 5xx policy.
                 # A redirect that would be refused anyway is reported as refused, cap or no cap.
+                # An alias whose robots.txt was never read stays a cap stop: reading it now would
+                # be one more request.
                 followable = redirect_target(url, resp.headers.get("location"), self._site)[0]
                 if (
                     followable
                     and hops < MAX_REDIRECTS
+                    and not self._known_refused(followable)
                     and self._capped(result, "to follow a redirect")
                 ):
                     return None

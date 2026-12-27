@@ -149,6 +149,9 @@ GONE_GUARD_RATIO = 0.5  # more than this share of known handles gone at once: di
 GONE_GUARD_MIN_KNOWN = 20
 # stops that keep the progress made so far
 _PARTIAL_OK = (rf.RATE_LIMITED, rf.NETWORK_ERROR, rf.BUDGET_USED, rf.BUDGET_USED_5XX)
+# of those, the ones that say nothing against the store when NOTHING was fetched: a server error at
+# the cap is not one of them (``partial`` counts as fresh in the publish gate)
+_PARTIAL_OK_EMPTY = (rf.RATE_LIMITED, rf.NETWORK_ERROR, rf.BUDGET_USED)
 # ``mode`` of a store with rows but no saved position: sitemap read first, then the page crawl.
 SITEMAP_FIRST = "sitemap+crawl"
 # Sitemap answers that only say "no usable sitemap here" (404, or robots.txt disallows it): the page
@@ -1091,13 +1094,13 @@ def fetch_store(
     ):  # after a page cap new_meta already holds this run's crawled pages: keep them on any stop
         res.detail += f"; partial progress kept ({len(products)} products)"
         res.status = PARTIAL  # the cursor/handles in new_meta match exactly what was fetched
-    elif res.status in _PARTIAL_OK and meta:
+    elif res.status in _PARTIAL_OK_EMPTY and meta:
         # Stopped before any new progress. The previous cursor stays (partial, not carried over):
         # raw pages restored from an earlier run whose build never finished still get built.
         res.detail += "; no new progress, cursor kept"
         res.status = PARTIAL
         new_meta, products = meta, []
-    elif res.status in _PARTIAL_OK and info.get("sitemap_first") == "complete" and new_meta:
+    elif res.status in _PARTIAL_OK_EMPTY and info.get("sitemap_first") == "complete" and new_meta:
         # Stopped before the first page, after a complete sitemap: its drops stand, as they do for a
         # store with a position that stops right after its sitemap (the branch above).
         res.detail += "; sitemap read completely, no page fetched"
