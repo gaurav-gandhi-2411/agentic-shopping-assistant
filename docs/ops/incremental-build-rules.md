@@ -317,5 +317,6 @@ Any change to them needs a dated amendment here, before the run it would affect.
   followed child answered 200 and parsed; the first gated run records the children for real.
 - **Amendment 2026-12-27 (pre-registered, not built yet).** Below the 0.8 floor, a drop will be allowed only
   when a complete sitemap, a verified-complete page pass and a dead-link sample all agree:
-  `first-gated-rollout.md` section 5. Until that is merged, the rule above applies unchanged and every such
+  `first-gated-rollout.md` section 5; the evidence may be collected over several runs and is valid for
+  7 days (section 5.1). Until that is merged, the rule above applies unchanged and every such
   drop is refused. It does not apply to the master rehearsal.

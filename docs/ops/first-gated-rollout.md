@@ -137,12 +137,53 @@ drops less:
   distinct products.
 - A sampled link that is alive or unverifiable is not dead, so it counts against the 36.
 - Fewer than 40 would-be-dropped rows: no sample of 40 exists, so (c) fails and the rows are carried.
-- All three conditions are met in one run. A budget that ends before all three are checked is a failed
-  condition.
+- ~~All three conditions are met in one run. A budget that ends before all three are checked is a failed
+  condition.~~ Replaced the same day by section 5.1, before any run or code.
 
-**Known consequence, not resolved here.** Condition (c) needs at least 40 requests, and more when a link
+**Known consequence, resolved by section 5.1.** Condition (c) needs at least 40 requests, and more when a link
 redirects. The 13 slow stores have 40 requests per run in total, so none of them can also read a sitemap
 and its pages in the same run: they can never qualify in one run. jadeblue, the only store below the 0.8
 floor on the 2026-12-14 numbers (4,626 listed, 8,023 rows), is one of them. A store with 60 requests has at
 most 20 left for its sitemap and its pages. Letting the evidence build up over several runs would need its
 own dated amendment here, including how old the evidence may be.
+
+### 5.1 Amendment: evidence over several runs (architect decision 2026-12-27; PRE-REGISTERED)
+
+Recorded before the first master rehearsal and before any code for section 5 exists. **No threshold and no
+verdict rule changes.** The 0.8 floor, the 5% agreement, the sample of 40 with at least 36 dead, the libas
+exclusion, the +-15% reconciliation and the verdict order of `scripts/ops/drop_reconcile.py` stay as they
+are. What changes is that the evidence for one store may be collected over several runs, so that a slow store
+can qualify and its rows are not kept indefinitely.
+
+- **Evidence state, per store:** the sitemap count, the progress and result of the page pass, and the sample
+  with its results. It is saved and restored the same way as the crawl positions, in publish-off runs too.
+- **Validity: 7 days.** Older evidence is expired.
+- **On the run that drops**, all of these hold:
+  - the sitemap read in that run is complete (condition (a));
+  - its count agrees within 5% with the stored count of a verified-complete page pass (condition (b));
+  - the 40-row sample, drawn with a fixed seed, is finished and at least 36 rows are dead (condition (c)).
+- **Until all conditions hold:** all of the store's rows are carried and an alert stays open.
+- **Expired or inconsistent evidence** restarts the collection for that store.
+- **Budgets:** the per-run request budgets are unchanged and remain hard caps.
+
+**How unstated cases are read until the architect decides otherwise.** Again, each reading is the one that
+drops less:
+
+- The 7 days are counted from the oldest piece of evidence used: the first page of the page pass or the first
+  sampled link, whichever is older.
+- A non-200 response during the page pass voids that pass. It starts again at page 1 in a later run.
+- The sample is drawn once per collection, from the rows that are would-be-dropped at that moment. A sampled
+  row that the sitemap lists again before the drop counts as not dead.
+- A finished sample with fewer than 36 dead is a result, not inconsistent evidence. It stands until it
+  expires, so a store cannot be sampled again and again until a sample passes.
+- Only rows that were would-be-dropped when the sample was drawn, and still are, may be dropped. Later ones
+  are carried, and the next run judges them under the usual rule.
+- A store that lists at least 0.8 x its previous rows again leaves this procedure, and its evidence is
+  discarded.
+- A publish run accepts evidence only from runs of this workflow on master.
+
+**The rehearsals.** The first master rehearsal is **data collection**. It runs before the changes that the
+rollout will use, so its verdict is reported but never allows the rollout. The verdict run is a second
+rehearsal on the final code, under section 1 unchanged. Section 1 requires it to start from the served index,
+so evidence from earlier publish-off runs must be restorable on its own, without that run's rows. Without
+such evidence a slow store below the floor is untested in the verdict run and counts towards INCONCLUSIVE.
