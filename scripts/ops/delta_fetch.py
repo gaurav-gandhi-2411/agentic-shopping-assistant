@@ -205,12 +205,16 @@ def _handles(meta: dict[str, Any]) -> dict[str, list[str]]:
 
     The two timestamps are different clocks and are kept apart: ``updated_at`` comes from product
     JSON, ``lastmod`` (third slot, "" until a sitemap has been seen) is the sitemap's own baseline.
-    States written before the baseline existed have two slots and read back with ``""``.
+    States written before the baseline existed have two slots and read back with ``""``. Handles are
+    read back in canonical form; of two spellings of one handle the entry with a product id wins.
     """
-    return {
-        str(h): [str(v[0]), str(v[1]), str(v[2]) if len(v) > 2 else ""]
-        for h, v in (meta.get("handles") or {}).items()
-    }
+    out: dict[str, list[str]] = {}
+    for h, v in (meta.get("handles") or {}).items():
+        entry = [str(v[0]), str(v[1]), str(v[2]) if len(v) > 2 else ""]
+        key = delta.canonical_handle(str(h))
+        if key not in out or (entry[0] and not out[key][0]):
+            out[key] = entry
+    return out
 
 
 def crawl_store(
@@ -242,7 +246,8 @@ def crawl_store(
             if isinstance(p, dict) and p.get("id") is not None:
                 products.append(p)
                 if p.get("handle"):
-                    handles[str(p["handle"])] = [str(p["id"]), str(p.get("updated_at") or ""), ""]
+                    h = delta.canonical_handle(str(p["handle"]))
+                    handles[h] = [str(p["id"]), str(p.get("updated_at") or ""), ""]
         res.pages += 1
         page += 1
         if len(handles) > rf.MAX_ITEMS:
@@ -512,7 +517,7 @@ def page_refresh(
         for p in batch:
             if isinstance(p, dict) and p.get("id") is not None:
                 products.append(p)
-                h = str(p.get("handle") or "")
+                h = delta.canonical_handle(str(p.get("handle") or ""))
                 if h:
                     seen.add(h)
                     handles[h] = [str(p["id"]), str(p.get("updated_at") or ""), sitemap.get(h, "")]
@@ -684,7 +689,7 @@ def delta_store(
         if not room():
             break
         # ``.js`` carries variant-level ``available``; ``.json`` (single product) does not.
-        r = _get(fx, f"https://{domain}/products/{handle}.js", res)
+        r = _get(fx, f"https://{domain}/products/{delta.handle_path(handle)}.js", res)
         if r is None:
             break
         done += 1
@@ -704,7 +709,7 @@ def delta_store(
         if not room():
             done -= 1  # not processed: stays queued
             break
-        r2 = _get(fx, f"https://{domain}/products/{handle}.json", res)
+        r2 = _get(fx, f"https://{domain}/products/{delta.handle_path(handle)}.json", res)
         if r2 is None:
             break
         if r2.status == 404:
@@ -901,7 +906,8 @@ def collections_store(
         for p in batch:
             if not isinstance(p, dict) or p.get("id") is None or not p.get("handle"):
                 continue
-            handle, updated = str(p["handle"]), str(p.get("updated_at") or "")
+            handle = delta.canonical_handle(str(p["handle"]))
+            updated = str(p.get("updated_at") or "")
             old = handles.get(handle)
             if sitemap is not None:
                 if old is None and handle in sitemap:  # only what the sitemap lists is tracked

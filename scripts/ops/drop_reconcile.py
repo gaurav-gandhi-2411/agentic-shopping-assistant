@@ -67,6 +67,7 @@ for _p in (str(_HERE), str(_HERE.parents[1])):
 from incremental_build import load_sitemap_handles  # noqa: E402
 
 from src.refresh import state as st  # noqa: E402
+from src.refresh.delta import canonical_handle  # noqa: E402
 
 TOLERANCE_PERCENT = 15  # pre-registered: +-15% of the Dec 14 figure
 SKIP_MESSAGE = "no seed: reconciliation skipped"
@@ -142,6 +143,12 @@ def classify(
     return UNEXPLAINED
 
 
+def absent_now(seed_handles: list[str | None], sitemap: frozenset[str]) -> int:
+    """Seed rows whose handle the sitemap does not list, compared the way the builder does."""
+    listed = {canonical_handle(h) for h in sitemap}
+    return sum(1 for h in seed_handles if h and canonical_handle(h) not in listed)
+
+
 def reconcile(
     report: dict[str, Any],
     baseline: dict[str, Any],
@@ -173,7 +180,7 @@ def reconcile(
             sm = sitemaps.get(slug)
             if sm is None:
                 raise ReconcileInputError(f"{slug}: complete sitemap but no handle file")
-            expected_now = sum(1 for h in seed_handles.get(slug, []) if h and h not in sm)
+            expected_now = absent_now(seed_handles.get(slug, []), sm)
             refetched_absent = _int(s, "sitemap_absent_refetched", where)
         diff = actual - b["absent_rows"]
         rows.append(

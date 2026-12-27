@@ -262,6 +262,9 @@ Any change to them needs a dated amendment here, before the run it would affect.
   so previous known is the **seeded served row count** of the store (the report labels it
   `previous_known_source: seeded_served`; later runs say `state`). The comparison is integer
   (`listed * 100 >= previous * 80`), so exactly 0.8 applies and 79 of 100 does not.
+- **Handle comparison (2026-12-27).** Both sides are compared as decoded text in Unicode NFC
+  (`delta.canonical_handle`): a feed gives `blissterry™-joggers`, a sitemap lists
+  `blissterry%E2%84%A2-joggers`. No threshold changes. 8 served rows have such a handle.
 - **Otherwise** nothing is dropped for that store: its rows are kept (`known_ids` never drops rows),
   and the report records the refusal. Reasons, in the order checked:
   `no_sitemap` (not an alert), `sitemap_not_complete`, `sitemap_child_failed`, `sitemap_empty`,

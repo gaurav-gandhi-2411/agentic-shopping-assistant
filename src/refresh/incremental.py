@@ -21,6 +21,7 @@ from typing import Any, Protocol
 import numpy as np
 import pandas as pd
 
+from src.refresh.delta import canonical_handle
 from src.refresh.gender_hygiene import (
     AMBIGUOUS,
     CORRECTED,
@@ -241,12 +242,13 @@ def plan_sitemap_drop(
     if listed * 100 < previous * SITEMAP_LISTED_FLOOR_PERCENT:
         plan.note = "listed_below_floor"
         return plan
+    listed_handles = {canonical_handle(h) for h in handles}
     absent: set[str] = set()
     for aid, r in prev_rows.items():
         h = r.row.get("pdp_handle")
         if not isinstance(h, str) or not h:
             continue
-        if h in handles:
+        if canonical_handle(h) in listed_handles:
             plan.matched += 1
         else:
             absent.add(aid)
