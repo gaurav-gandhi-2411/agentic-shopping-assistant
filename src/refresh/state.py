@@ -22,6 +22,8 @@ from pathlib import Path
 
 import numpy as np
 
+from src.refresh.delta import HANDLE_RE
+
 # v1 carried image vectors; v2 carries CLIP text vectors instead; v3 stores the row JSON as one
 # utf-8 byte blob + offsets (v2's fixed-width unicode array cost 4 bytes x the LONGEST row x rows:
 # ~1.2 GB for 105K rows, twice over with the checksum copy). v2 files are still readable.
@@ -267,7 +269,10 @@ def read_rows_light(path: Path) -> list[tuple[str, str, str, dict]]:
     return [(str(store[i]), str(aid[i]), str(chash[i]), rows[i]) for i in range(len(aid))]
 
 
-FETCH_STATE_VERSION = 1
+# 2: handles are in canonical form (``delta.canonical_handle``). A version 1 file can hold the same
+# product under a percent-encoded handle whose row is gone, and would keep it from coming back, so it
+# is refused: start that run without ``prev_run_id``.
+FETCH_STATE_VERSION = 2
 
 
 def write_fetch_state(stores: dict[str, dict], path: Path) -> None:
@@ -344,7 +349,7 @@ def _valid_collections(coll: object) -> bool:
     yields, idx = coll.get("yields"), coll.get("idx")
     return (
         isinstance(names, list)
-        and all(isinstance(n, str) for n in names)
+        and all(isinstance(n, str) and HANDLE_RE.fullmatch(n) for n in names)
         and isinstance(counts, dict)
         and all(_is_count(c) for c in counts.values())
         and isinstance(yields, list)
@@ -375,9 +380,12 @@ def _valid_position(meta: object) -> bool:
     )
 
 
-def parse_crawl_state(data: bytes, catalogue_sha256: str) -> dict[str, dict]:
-    """The crawl positions in ``data``. Raises ``StateError`` when they are unreadable, altered, or
-    belong to another catalogue: a wrong position would skip products or claim them as known."""
+def parse_crawl_state(data: bytes, catalogue_sha256: str) -> tuple[dict[str, dict], list[str]]:
+    """The usable crawl positions in ``data``, and the stores whose position is malformed.
+
+    Raises ``StateError`` when the file is unreadable, altered, or belongs to another catalogue: a
+    wrong position would skip products or claim them as known. One malformed position costs only its
+    own store: refusing the file would make every store start again, every day."""
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(data)) as f:
             text = f.read(MAX_CRAWL_STATE_CHARS + 1)
@@ -404,6 +412,5 @@ def parse_crawl_state(data: bytes, catalogue_sha256: str) -> dict[str, dict]:
         hashlib.sha256(_canonical_json(stores)).hexdigest() != digest
     ):
         raise StateError("crawl positions do not match their checksum")
-    if bad := sorted(s for s, m in stores.items() if not _valid_position(m)):
-        raise StateError(f"crawl positions malformed for {', '.join(bad[:5])}")
-    return stores
+    bad = sorted(s for s, m in stores.items() if not _valid_position(m))
+    return {s: m for s, m in stores.items() if s not in bad}, bad

@@ -198,10 +198,12 @@ version stays 2 and older files read as `{}`).
   `crawl_state.json.gz` next to the index files and `seed_from_bucket.py` restores it, so a scheduled
   run without `prev_run_id` resumes where the last published run stopped. The object is not in the
   manifest (the API never reads it); it carries its own checksum and the sha256 of the catalogue it
-  belongs to. Missing or invalid: a warning, and every store starts with its sitemap. A build seeded
+  belongs to. Missing or invalid: a warning, and every store starts with its sitemap; one malformed
+  position costs only its own store. A build seeded
   from the legacy layout has none. Known limit: a run continued with `prev_run_id` after a build that
   carried a store over (`shrink_guard`) has the advanced position without that store's rows. Do not
-  publish such a run; the scheduled path (seeded from the bucket) does not have this.
+  publish such a run; the scheduled path (seeded from the bucket) does not have this. A `prev_run_id`
+  run made before canonical handles (fetch-state version 1) is refused.
 
 ### 7c. Page cap confirmed, collections fallback, comparison (after dry runs A 47783323634 and B 47785291618)
 

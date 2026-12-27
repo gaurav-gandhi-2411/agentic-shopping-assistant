@@ -43,6 +43,8 @@ START = datetime(2026, 12, 28, 2, 0, tzinfo=timezone.utc)
 @pytest.fixture(autouse=True)
 def small_pages(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(rf, "FEED_PAGE_SIZE", PAGE)
+    # the shop is fake: no real seconds between its requests
+    monkeypatch.setattr(rf.DomainThrottle, "wait", lambda self, domain: None)
 
 
 def _product(n: int) -> dict:
@@ -419,11 +421,18 @@ def test_an_odd_collection_count_is_never_saved(tmp_path: Path, count: object) -
     def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
         if url.endswith("/robots.txt"):
             return rf.HttpResponse(200, {}, "User-agent: *\nAllow: /\n")
+        if url.endswith("/sitemap.xml"):  # valid, lists nothing: the collections are used
+            return rf.HttpResponse(200, {}, "<sitemapindex></sitemapindex>")
         return rf.HttpResponse(200, {}, json.dumps({"collections": page}))
 
     position = {"crawl": "collections", "via": "collections", "next_page": 1, "handles": HANDLES}
     summary = df.run(
-        [SLUG], {SLUG: position}, None, get, requests_per_store=1, sleep=lambda s: None
+        [SLUG],
+        {SLUG: position},
+        None,
+        get,
+        requests_per_store=5,
+        sleep=lambda s: None,
     )
     meta = summary["stores"][0]["meta"]
     assert set(meta["coll"]["counts"]) == {f"c{n}" for n in range(PAGE)}

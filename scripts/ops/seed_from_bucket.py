@@ -179,7 +179,9 @@ def restore_positions(
         if st.CRAWL_STATE_FILE not in store.list_objects(build_id):
             return "missing: every store starts with its sitemap"
         data = store.read_object(build_id, st.CRAWL_STATE_FILE, MAX_FILE_BYTES)
-        found = st.parse_crawl_state(data, hashlib.sha256(catalogue.read_bytes()).hexdigest())
+        found, malformed = st.parse_crawl_state(
+            data, hashlib.sha256(catalogue.read_bytes()).hexdigest()
+        )
     except (st.StateError, rs.StoreError) as exc:
         return f"ignored ({str(exc)[:200]}): every store starts with its sitemap"
     except Exception as exc:  # noqa: BLE001 - a transport error of an OPTIONAL object: the rows are
@@ -187,7 +189,10 @@ def restore_positions(
         return f"ignored ({type(exc).__name__}): every store starts with its sitemap"
     usable = {r.store for r in state.rows}  # only public stores are left at this point
     state.store_meta = {s: m for s, m in found.items() if s in usable}
-    return f"restored for {len(state.store_meta)} of {len(usable)} stores"
+    said = f"restored for {len(state.store_meta)} of {len(usable)} stores"
+    if malformed:
+        return f"ignored as malformed for {', '.join(malformed[:5])} ({len(malformed)}); {said}"
+    return said
 
 
 def seed_from_store(store: rs.BuildStore, work_dir: Path) -> tuple[str, st.IndexState]:
