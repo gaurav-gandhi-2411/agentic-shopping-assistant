@@ -213,3 +213,57 @@ def test_a_fetch_without_a_budget_is_unchanged() -> None:
     """``StoreFetcher`` used on its own (no ``Budget``) has no cap."""
     res = rf.FetchResult(slug="x", status=rf.OK)
     assert res.request_cap is None
+
+
+# request number of the first page or product request: the crawl positions start with a page, the
+# others read the sitemap index and its three children first
+FIRST_FETCH = {"partial": 1, "sitemap first": 5, "delta": 5, "capped": 5}
+
+
+@pytest.mark.parametrize("kind", ["500", "503"])
+@pytest.mark.parametrize("position", FIRST_FETCH)
+def test_a_store_failing_before_anything_is_fetched_is_never_fresh(
+    position: str, kind: str
+) -> None:
+    """With a saved position or a complete sitemap too: same verdict as with budget to spare."""
+    at = FIRST_FETCH[position]
+    for budget in (at, at + 1, 40):  # no retry left, one retry left, all retries
+        net = Net(_failing(kind, at))
+        row = df.fetch_store(
+            fetcher(net),
+            REC,
+            POSITIONS[position],
+            budget,
+            None,
+            has_base_rows=position == "sitemap first",
+        )
+        assert _budgeted(net) <= budget and row["items"] == 0
+        assert row["status"] not in ri.FRESH_STATUSES, f"budget {budget}: {row['status']}"
+        assert row["meta"] is None  # the previous position stays
+
+
+def test_a_cap_without_a_store_failure_keeps_the_position() -> None:
+    net = Net(_failing("redirect", 1))
+    row = df.fetch_store(fetcher(net), REC, POSITIONS["partial"], 1, None)
+    assert row["status"] == df.PARTIAL and row["meta"] == POSITIONS["partial"]
+
+
+def test_a_redirect_to_a_path_robots_txt_forbids_is_refused_at_the_cap() -> None:
+    def handler(url: str) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /private\n")
+        return rf.HttpResponse(302, {"location": f"https://{DOM}/private"}, "")
+
+    net = Net(handler)
+    row = df.fetch_store(fetcher(net), REC, None, 1, None)
+    assert _budgeted(net) == 1 and row["status"] == rf.REDIRECT_REFUSED
+
+
+def test_a_page_asked_for_after_the_cap_is_not_sent() -> None:
+    net = Net(_failing("500", 99))
+    fx = fetcher(net)
+    res = rf.FetchResult(slug=REC.slug, status=rf.OK)
+    assert fx._check_robots(REC, res)
+    res.request_cap = res.requests
+    assert fx._page(f"https://{DOM}/products.json?page=1", res) is None
+    assert _budgeted(net) == 0 and res.status == rf.BUDGET_USED
