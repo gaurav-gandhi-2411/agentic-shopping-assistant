@@ -332,7 +332,7 @@ def load_sitemap(
             entry["host"] = parts.hostname or ""
         diag["children"].append(entry)
     for url, verdict in kids:
-        if verdict in ("foreign_host", "not_https") and "product" in urlsplit(url).path:
+        if verdict in ("foreign_host", "not_https") and delta.is_product_path(urlsplit(url).path):
             raise delta.SitemapError(f"a product sitemap was not followed ({verdict})")
     sitemap: dict[str, str] = {}
     followed = 0
@@ -605,6 +605,12 @@ def delta_store(
                 f"request budget of {budget.total} used before the sitemap was fully read "
                 f"(it needs up to {1 + delta.MAX_SITEMAPS} requests); nothing changed"
             )
+        elif res.status == rf.NOT_SHOPIFY and "index" not in diag:
+            # HTTP 404: the store has no sitemap any more. Without the alert it would be carried,
+            # unrefreshed, for ever and nobody would know.
+            res.status, info["sitemap_error"] = SITEMAP_INVALID, res.detail
+        elif diag.get("children"):  # a child stopped the run: the store may stay partial
+            info["sitemap_error"] = res.detail
         return meta
     if not sitemap and (known or collections_first):  # fail closed: never delete a whole store
         robots_diag(fx, record, res, diag)

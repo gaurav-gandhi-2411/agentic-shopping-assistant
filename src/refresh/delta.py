@@ -70,6 +70,11 @@ def same_site_hosts(domain: str) -> frozenset[str]:
     return frozenset({bare, f"www.{bare}"})
 
 
+def is_product_path(path: str) -> bool:
+    """Whether a child sitemap's path names products, in any letter case."""
+    return "product" in path.lower()
+
+
 def index_children(text: str, domain: str) -> list[tuple[str, str]]:
     """Every child sitemap of ``sitemap.xml`` as ``(url, verdict)``: ``ok`` (followed), or why it is
     skipped: ``foreign_host`` (not ``domain`` or its www/apex alias), ``not_https``,
@@ -88,7 +93,7 @@ def index_children(text: str, domain: str) -> list[tuple[str, str]]:
             verdict = "not_https"
         elif parts.hostname not in hosts:
             verdict = "foreign_host"
-        elif "product" not in parts.path:
+        elif not is_product_path(parts.path):
             verdict = "not_product"
         else:
             verdict = "ok"
