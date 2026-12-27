@@ -27,6 +27,7 @@ from test_delta_fetch import (  # noqa: E402
 )
 from test_delta_fetch_sitemap_first import LM, _handler, _served  # noqa: E402
 
+from src.refresh import delta  # noqa: E402
 from src.refresh import incremental as inc  # noqa: E402
 
 N = 40
@@ -196,3 +197,91 @@ def test_a_product_child_with_a_capital_p_is_followed() -> None:
     net = Net(_handler([], [], answers=answers))
     row = df.fetch_store(fetcher(net), REC, _meta("complete"), 60, None)
     assert row["sitemap_complete"] is True and net.count("sitemap_Products_1.xml") == 1
+
+
+def _stops(part: str, failure: str):  # noqa: ANN202
+    """The two-child store, but the URL holding ``part`` answers ``failure``."""
+    inner = _handler(LISTED, [], children=2)
+
+    def handler(url: str) -> rf.HttpResponse:
+        if part in url:
+            if failure == "network":
+                raise rf.NetworkError("timed out")
+            return rf.HttpResponse(int(failure), {}, "oops")
+        return inner(url)
+
+    return handler
+
+
+@pytest.mark.parametrize(
+    ("failure", "status"),
+    [("429", df.PARTIAL), ("network", df.PARTIAL), ("500", rf.HTTP_ERROR), ("401", rf.HTTP_ERROR)],
+)
+def test_a_passing_failure_of_the_index_is_not_an_alert(
+    tmp_path: Path, failure: str, status: str
+) -> None:
+    net = Net(_stops("/sitemap.xml", failure))
+    row = df.fetch_store(fetcher(net), REC, _meta("complete"), 60, tmp_path)
+    rep, report = _build(row, tmp_path)
+    assert row["status"] == status and rep["dropped"] == 0
+    assert "sitemap_error" not in row and not report["sitemap_alerts"]
+
+
+def test_a_child_404_keeps_its_own_status_and_alerts_once(tmp_path: Path) -> None:
+    net = Net(_stops("sitemap_products_2.xml", "404"))
+    row = df.fetch_store(fetcher(net), REC, _meta("complete"), 60, tmp_path)
+    rep, report = _build(row, tmp_path)
+    assert row["status"] == rf.NOT_SHOPIFY and rep["carried_over"] == N
+    assert [a["reason"] for a in report["sitemap_alerts"]] == ["sitemap_child_failed"]
+
+
+@pytest.mark.parametrize(
+    ("part", "failure", "budget", "alerts"),
+    [
+        ("/sitemap.xml", "404", 60, 1),
+        ("sitemap_products_2.xml", "404", 60, 1),
+        ("sitemap_products_2.xml", "500", 60, 1),
+        ("sitemap_products_2.xml", "429", 60, 1),
+        ("/sitemap.xml", "500", 60, 0),
+        ("no such url", "500", 5, 0),  # three pages, the index, child 1: our budget ends there
+    ],
+    ids=["index 404", "child 404", "child 500", "child 429", "index 500", "budget"],
+)
+def test_a_page_capped_crawl_reports_a_failing_sitemap(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    part: str,
+    failure: str,
+    budget: int,
+    alerts: int,
+) -> None:
+    monkeypatch.setattr(rf, "FEED_PAGE_SIZE", 10)
+    monkeypatch.setattr(df, "PAGE_CAP_ITEMS", 20)
+    stops = _stops(part, failure)
+    pages = {
+        "page=1": _ok(json.dumps({"products": [product(n) for n in range(1, 11)]})),
+        "page=2": _ok(json.dumps({"products": [product(n) for n in range(11, 21)]})),
+        "page=3": rf.HttpResponse(400, {}, "Page * Limit exceeds the 25000 limit."),
+    }
+
+    def handler(url: str) -> rf.HttpResponse:
+        return next((r for p, r in pages.items() if url.endswith(p)), None) or stops(url)
+
+    row = df.fetch_store(fetcher(Net(handler)), REC, None, budget, tmp_path)
+    rep, report = _build(row, tmp_path)
+    assert row["status"] == df.PARTIAL and row["items"] == 20 and rep["sitemap_dropped"] == 0
+    assert len(report["sitemap_alerts"]) == alerts
+
+
+@pytest.mark.parametrize("name", ["sitemap_blogs_1.xml", "sitemap_pages_1.xml"])
+def test_a_foreign_file_that_lists_no_products_is_ignored(tmp_path: Path, name: str) -> None:
+    extra = f"<sitemap><loc>https://cdn.example/{name}</loc></sitemap></sitemapindex>"
+    index = {"/sitemap.xml": _ok(TWO.replace("</sitemapindex>", extra))}
+    net = Net(_handler(LISTED, [], children=2, answers=index))
+    row = df.fetch_store(fetcher(net), REC, _meta("complete"), 60, tmp_path)
+    assert row["sitemap_complete"] is True and row["status"] != df.SITEMAP_INVALID
+
+
+@pytest.mark.parametrize("path", ["/sitemap_products_1.xml", "/Sitemap_PRODUCTS_1.xml"])
+def test_product_paths_in_any_letter_case(path: str) -> None:
+    assert delta.is_product_path(path) and not delta.is_product_path("/sitemap_pages_1.xml")
