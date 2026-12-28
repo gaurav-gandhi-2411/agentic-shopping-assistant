@@ -178,7 +178,7 @@ def test_a_child_that_stops_the_run_alerts_and_keeps_everything(
 
 
 @pytest.mark.parametrize("position", POSITIONS)
-@pytest.mark.parametrize("budget", [1, 2])
+@pytest.mark.parametrize("budget", [2, 3])  # robots.txt, the index, child 1
 def test_our_own_budget_ending_inside_the_sitemap_does_not_alert(
     tmp_path: Path, budget: int, position: str
 ) -> None:
@@ -243,7 +243,7 @@ def test_a_child_404_keeps_its_own_status_and_alerts_once(tmp_path: Path) -> Non
         ("sitemap_products_2.xml", "500", 60, 1),
         ("sitemap_products_2.xml", "429", 60, 1),
         ("/sitemap.xml", "500", 60, 0),
-        ("no such url", "500", 5, 0),  # three pages, the index, child 1: our budget ends there
+        ("no such url", "500", 6, 0),  # robots.txt, three pages, the index, child 1: our budget
     ],
     ids=["index 404", "child 404", "child 500", "child 429", "index 500", "budget"],
 )

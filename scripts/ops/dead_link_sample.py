@@ -359,7 +359,9 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
         for f in (args.fetch_summary, *args.earlier)
     ]
     skip = rate_limited_stores(read[0], read[1:])
-    left = requests_left(read[0], read[1:], {})
+    # a store the fetch did not visit: the run's own limit still binds it
+    unvisited = min(UNFETCHED_CAP, int(read[0].get("requests_per_store", UNFETCHED_CAP)))
+    left = {i["store"]: unvisited for i in sample} | requests_left(read[0], read[1:], {})
     report = check(sample, skip_stores=skip, left=left, **({"http_get": get} if get else {}))
     args.out.write_text(json.dumps(report, indent=1), encoding="utf-8")
     lines = ["| store | status counts |", "|---|---|"]

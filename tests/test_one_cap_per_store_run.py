@@ -191,3 +191,27 @@ def test_an_earlier_sample_without_request_counts_is_refused(tmp_path: Path) -> 
     with pytest.raises(KeyError):
         _check(tmp_path, "1.json", _links(A, 1), shop, "old.json")
     assert not shop.sent
+
+
+def test_an_unvisited_store_never_gets_more_than_the_runs_own_limit(tmp_path: Path) -> None:
+    """A dispatch with a small ``requests_per_store`` binds the samples of every store."""
+    fetch = tmp_path / "fetch.json"
+    fetch.write_text(json.dumps({"requests_per_store": 4, "stores": []}), encoding="utf-8")
+    shop = Shop()
+    _check(tmp_path, "one", _links(A, 10), shop)
+    assert shop.sent.total() == 4
+
+
+def test_the_cap_ending_inside_a_robots_redirect_is_not_a_refusal_by_the_store() -> None:
+    """robots.txt, page (301 to www), www robots.txt (301 to bare): the cap of 3 ends there."""
+
+    def handler(url: str) -> rf.HttpResponse:
+        parts = urlsplit(url)
+        if parts.path == "/robots.txt" and parts.hostname == DOM:
+            return rf.HttpResponse(404, {}, "")
+        host = DOM if parts.path == "/robots.txt" else f"www.{DOM}"
+        return rf.HttpResponse(301, {"location": f"https://{host}{parts.path}"}, "")
+
+    net = Net(handler)
+    row = df.fetch_store(fetcher(net), REC, None, 3, None)
+    assert len(net.urls) == 3 and row["status"] == df.PARTIAL and "budget of 3" in row["detail"]
