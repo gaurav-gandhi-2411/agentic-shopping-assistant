@@ -358,18 +358,66 @@ def test_real_format_accepted_whatever_the_declared_type(
     """The four formats are accepted from their bytes; the declared type is ignored."""
     resp, anchor = _upload(client, _encode(fmt), declared)
     assert resp.status_code == 200, resp.text
-    assert anchor.call_args.args[0].format == fmt
+    img = anchor.call_args.args[0]
+    assert img.format == fmt
+    assert img.convert("RGB").size == (32, 24)  # what the encoder does with it first
 
 
-def test_real_heic_accepted(client: TestClient) -> None:
+def test_real_heic_accepted(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """A real HEIC file (HEVC-coded, brand ``heic``) reaches the encoder and decodes."""
     data = _encode("HEIF")
+    monkeypatch.delitem(Image.OPEN, "HEIF")  # the route must register the opener itself
     assert data[4:12] == b"ftypheic"
     resp, anchor = _upload(client, data, "image/heic", "IMG_0001.HEIC")
     assert resp.status_code == 200, resp.text
     img = anchor.call_args.args[0]
     assert (img.format, img.size) == ("HEIF", (32, 24))
     assert img.convert("RGB").getpixel((5, 5))[0] > 90  # red channel of (120, 60, 90)
+
+
+def test_every_open_uses_the_format_list(client: TestClient) -> None:
+    """No open may fall back to all of Pillow's decoders, not even the one before verify()."""
+    with patch("PIL.Image.open", wraps=Image.open) as spy:
+        resp, _ = _upload(client, _encode("PNG"), "image/png")
+    assert resp.status_code == 200, resp.text
+    assert spy.call_args_list
+    for call in spy.call_args_list:
+        assert set(call.kwargs["formats"]) == {"JPEG", "PNG", "WEBP", "HEIF"}
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "HEIF"])
+def test_truncated_photo_is_a_400(client: TestClient, fmt: str) -> None:
+    """The header is fine but the pixels are not all there: a bad file, not a server error."""
+    noise = np.random.default_rng(42).integers(0, 255, (64, 64, 3), dtype=np.uint8)
+    buf = io.BytesIO()
+    _encode("HEIF")  # registers the HEIF writer
+    Image.fromarray(noise).save(buf, format=fmt)
+    data = buf.getvalue()
+    resp, anchor = _upload(client, data[: len(data) // 2], "image/jpeg")
+    assert resp.status_code == 400, resp.text
+    anchor.assert_not_called()
+
+
+def test_avif_disguised_as_heif_is_a_400(client: TestClient) -> None:
+    """AVIF content behind a generic HEIF brand opens as HEIF but cannot be decoded."""
+    from PIL import features
+
+    if not features.check("avif"):
+        pytest.skip("this Pillow build cannot write AVIF")
+    data = _encode("AVIF")
+    resp, anchor = _upload(client, data[:8] + b"mif1" + data[12:], "image/heic")
+    assert resp.status_code == 400, resp.text
+    anchor.assert_not_called()
+
+
+@pytest.mark.parametrize("size", [(2, 102), (102, 2)])
+def test_extreme_aspect_ratio_rejected(client: TestClient, size: tuple[int, int]) -> None:
+    """The encoder scales the short side up, so its memory grows with the aspect ratio."""
+    resp, anchor = _upload(client, _encode("PNG", size), "image/png")
+    assert resp.status_code == 400, resp.text
+    anchor.assert_not_called()
+    resp, _ = _upload(client, _encode("PNG", (size[0] * 10, 20 + size[1])), "image/png")
+    assert resp.status_code == 200, resp.text
 
 
 def test_multi_picture_jpeg_accepted(client: TestClient) -> None:

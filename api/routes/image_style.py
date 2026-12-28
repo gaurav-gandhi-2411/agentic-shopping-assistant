@@ -70,6 +70,10 @@ _MAX_UPLOAD_BYTES: int = 15 * 1024 * 1024  # 15 MB hard cap
 # takes about 8 bytes per pixel (16 for WebP). 51 MP keeps 50 MP phone photos (8192 x 6144).
 _MAX_IMAGE_PIXELS: int = 51_000_000
 
+# The encoder scales the short side to 224 px, so its memory grows with the aspect ratio and
+# not with the pixel count. Phone panoramas stay well under this.
+_MAX_ASPECT_RATIO: int = 50
+
 # Pillow format ids, the only decoders an upload can reach. "HEIF" is pillow-heif's id for
 # .heic and .heif. Phone .jpg files with extra frames (MPO) are opened by the JPEG decoder.
 _ALLOWED_FORMATS: tuple[str, ...] = ("JPEG", "PNG", "WEBP", "HEIF")
@@ -100,7 +104,7 @@ def _open_upload(data: bytes) -> PILImage:
 
     Raises HTTPException 413 when the image has more than ``_MAX_IMAGE_PIXELS`` pixels (read
     from the header, before any pixel is decoded) and 400 for anything else that is not a
-    readable image of an allowed format.
+    readable image of an allowed format. The returned image is already decoded.
     """
     from PIL import Image
 
@@ -116,9 +120,12 @@ def _open_upload(data: bytes) -> PILImage:
         img = Image.open(io.BytesIO(data), formats=_ALLOWED_FORMATS)
         too_many_pixels = img.width * img.height > _MAX_IMAGE_PIXELS
         if not too_many_pixels:
+            if max(img.size) > _MAX_ASPECT_RATIO * min(img.size):
+                raise ValueError(f"aspect ratio over {_MAX_ASPECT_RATIO}: {img.size}")
             img.verify()  # checks the file structure; most formats are not decoded here
             # Re-open because verify() exhausts the stream
             img = Image.open(io.BytesIO(data), formats=_ALLOWED_FORMATS)
+            img.load()  # a file that cannot be decoded is a bad upload, not an encoder failure
     except Image.DecompressionBombError:  # Pillow's own, higher limit, raised by open()
         too_many_pixels = True
     except Exception as exc:
