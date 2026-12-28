@@ -119,8 +119,8 @@ to drop rows on a verified-complete page pass alone, which was never built.
 allowed only if ALL of these hold:
 
 - (a) **Sitemap complete**, under the completeness checks of the sitemap-first change (PR #188).
-- (b) **Page pass agrees.** A verified-complete page pass (it ran to a short or empty final page, with no
-  non-200 response) whose product count agrees with the sitemap count within 5%.
+- (b) ~~**Page pass agrees.** A verified-complete page pass (it ran to a short or empty final page, with no
+  non-200 response) whose product count agrees with the sitemap count within 5%.~~ Removed by section 5.4.
 - (c) **The rows are really dead.** In a random sample of 40 would-be-dropped rows, drawn with a fixed
   seed, at least 36 are dead under the dead-link gate's definition (section 3).
 
@@ -245,7 +245,7 @@ are unchanged**: the +-15% reconciliation, the 15% limit on untested rows and th
 the 7-day validity and the request budgets. Unlike section 5.2, points 1 and 2 do not make the rule stricter:
 they give two kinds of store that could never qualify a way to do so.
 
-1. **Page-capped stores** (libas, and any store whose page listing is capped below its catalogue size). The page
+1. (Removed by section 5.4.) **Page-capped stores** (libas, and any store whose page listing is capped below its catalogue size). The page
    pass, condition (b), is replaced by **two complete sitemaps**. Both pass the completeness checks of PR #188,
    they are fetched **at least 24 hours apart**, and their product counts agree within 5%. The sample of 40
    with at least 36 dead is still required. The multi-run evidence rules and the 7-day validity of section 5.1
@@ -269,3 +269,57 @@ less:
 - "Rounded up" is the smallest whole number that is at least 0.9 x the candidates: 19 of 21, and all of them
   when there are fewer than 10. The number of candidates is taken when the sample is drawn.
 - A drop in a publish-off run is not an executed drop: it does not move the frozen count of point 3.
+
+### 5.4 Amendment: the sitemap is the source of truth (architect decision 2026-12-28; PRE-REGISTERED)
+
+Recorded **after** the first master rehearsal (run 52312146949, data collection, verdict INCONCLUSIVE) and
+based on what it measured, so that run cannot be used to confirm it: it is tested on a fresh verdict run.
+Recorded before any code for section 5 exists. **The verdict thresholds are unchanged**: the +-15%
+reconciliation, the 15% limit on untested rows and the verdict order of `scripts/ops/drop_reconcile.py`. So
+are the three triggers of section 5.2, the 36 of 40, the 90% for small samples and the 7-day validity.
+
+**Why.** Stores' feeds return products that their own sitemap does not list. Of 82 links to unlisted products
+checked on 2026-12-28 at six stores, none reached a live product page: 76 answered 404 and 6 redirected to a
+collection page. No store's sitemap listed a product that its finished page pass lacked. A page pass is
+therefore the weaker source and cannot corroborate the sitemap.
+
+1. **Source of truth.** The complete sitemap, under the completeness checks of PR #188. A served row absent from
+   it is a drop candidate. Condition (b) of section 5, "page pass agrees", and the two sitemaps of section 5.3
+   point 1 are REMOVED.
+2. **Untriggered stores.** Candidates drop on absence from the complete sitemap alone.
+3. **Triggered stores** (any of the triggers a, b, c). Candidates drop only after a fixed-seed sample of 40
+   candidates has at least 36 dead. With fewer than 40 candidates all are sampled and at least 90% must be dead,
+   rounded up. Evidence over several runs, the 7-day validity and the frozen previous count stay as they are.
+   libas follows the same rule as every other store.
+4. **One definition of dead**, the same function for every sampler and for the gate of section 3 (this replaces
+   the definition there):
+   - **Dead:** HTTP 404 or 410; or a redirect that, after its same-site hops, ends on a page that is not a
+     product page (a collection, the home page, search).
+   - **Live:** a final 200 on a product page, redirected or not.
+   - **Unverifiable, not dead:** a network error, a 429, and everything else section 3 lists as unverifiable.
+5. **Products only the feed shows.** A product is added to the index, or kept in it, only if the complete sitemap
+   lists it. When a store's sitemap is unusable in a run, nothing new is added for that store, its existing
+   rows are carried and an alert is raised.
+6. **One hard cap per store and run.** Every request to a store's hosts counts against it: robots.txt, sitemap,
+   feed, single products, every sample and every redirect hop. The caps are the existing budgets. A sample
+   that does not fit continues in the next run.
+7. **Evidence-only runs** (sitemap and samples, no feed crawl) for triggered stores may run up to twice a day, at
+   least 8 hours apart, on master only, each within the same cap.
+
+**How unstated cases are read until the architect decides otherwise:**
+
+- Point 5 does not go around point 3: at a triggered store, a held row that only the feed shows is a drop
+  candidate like any other, and it is carried until the sample passes.
+- A held row whose product was fetched in the run under a new handle that the sitemap lists is a renamed
+  product: it is updated, not a candidate. This replaces "whose product was not fetched in the run" in
+  section 5.2.
+- With an unusable sitemap, a held product that the feed shows as sold out is still removed, as today, and
+  prices are still updated. Only additions stop.
+- A redirect that ends on any same-site page that is not a product page counts as dead, not only the three kinds
+  named above. A redirect to another product's page counts as live.
+- A link that was never sent (cap reached, or the store had already answered 429) stays open and is sent in a
+  later run. A link that was sent and is unverifiable is finished and counts against the 36.
+- An evidence-only run adds, updates and drops no row. "A day" is a UTC day; the 8 hours run from the end of one
+  run to the start of the next.
+- Of the approved readings in section 5.3, those about page-capped stores and the two sitemaps no longer
+  have anything to apply to. The others stand.
