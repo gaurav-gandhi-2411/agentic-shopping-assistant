@@ -92,6 +92,33 @@ def test_samples_only_unlisted_rows_that_were_not_fetched(tmp_path: Path) -> Non
     assert handles == {f"h{n}" for n in range(11, 26)}
 
 
+def test_non_ascii_handles_match_the_sitemap_and_get_an_encoded_url(tmp_path: Path) -> None:
+    """The feed stores the text, the sitemap lists its percent-encoding: a listed row is not a
+    candidate, and an absent one is requested by its encoded URL."""
+    args = _files(tmp_path, rows=11)  # h0-h9 listed, h10 fetched: no candidate yet
+    vec = np.zeros
+    seed = [
+        st.StateRow(
+            A,
+            f"9{n}",
+            "x",
+            {"pdp_handle": h},
+            vec(st.TEXT_DIM, np.float32),
+            vec(st.CLIP_DIM, np.float32),
+        )
+        for n, h in enumerate(["blissterry\u2122-joggers", "gone-\u2122-top", "caf%C3%A9-top"])
+    ]
+    st.write_state(st.IndexState(seed, {}, "t", {}), tmp_path / "seed.npz")
+    listed = {"handles": ["blissterry%E2%84%A2-joggers", "cafe\u0301-top"]}
+    (tmp_path / "raw" / f"{A}__sitemap.json.gz").write_bytes(
+        gzip.compress(json.dumps(listed).encode())
+    )
+    shop = Shop()
+    out = _run(tmp_path, [*args, "--quota", f"{A}=15"], shop)
+    assert _by_store(out)[A]["candidates"] == 1
+    assert [u.rsplit("/", 1)[1] for u in shop.urls] == ["gone-%E2%84%A2-top"]
+
+
 def test_the_sample_is_the_same_every_time(tmp_path: Path) -> None:
     args = [*_files(tmp_path), "--quota", f"{A}=15"]
     one, two = Shop(), Shop()
