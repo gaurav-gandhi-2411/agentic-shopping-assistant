@@ -415,6 +415,7 @@ def test_extreme_aspect_ratio_rejected(client: TestClient, size: tuple[int, int]
     """The encoder scales the short side up, so its memory grows with the aspect ratio."""
     resp, anchor = _upload(client, _encode("PNG", size), "image/png")
     assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"]["code"] == "too_narrow"
     anchor.assert_not_called()
     at_limit = (min(size[0], 100), min(size[1], 100))
     resp, _ = _upload(client, _encode("PNG", at_limit), "image/png")
@@ -437,7 +438,7 @@ def test_pixel_count_cap(client: TestClient, monkeypatch: pytest.MonkeyPatch, fm
     assert resp.status_code == 200, resp.text
     resp, anchor = _upload(client, _encode(fmt, (64, 66)), "image/jpeg")
     assert resp.status_code == 413, resp.text
-    assert "pixel" in resp.json()["detail"]
+    assert resp.json()["detail"]["code"] == "too_many_pixels"
     anchor.assert_not_called()
 
 
@@ -450,7 +451,17 @@ def test_small_file_with_huge_dimensions_rejected(
     assert len(data) < 1_000_000
     resp, anchor = _upload(client, data, "image/png", "photo.png")
     assert resp.status_code == 413, resp.text
+    assert resp.json()["detail"]["code"] == "too_many_pixels"
     anchor.assert_not_called()
+
+
+def test_site_knows_the_refusal_codes_and_the_pixel_limit() -> None:
+    """The site picks its message by code and names the limit: both must match this file."""
+    from api.routes import image_style as mod
+
+    site = (Path(__file__).parents[1] / "frontend/lib/imageUpload.ts").read_text(encoding="utf-8")
+    assert f'"{mod.TOO_MANY_PIXELS}"' in site and f'"{mod.TOO_NARROW}"' in site
+    assert f"max {mod._MAX_IMAGE_PIXELS // 1_000_000} megapixels" in site
 
 
 def test_fifty_megapixel_phone_photo_fits_the_cap() -> None:

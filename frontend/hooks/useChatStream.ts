@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { getWsFallbackTarget, getWsTarget } from "@/lib/api/client"
 import { openChatSocket, type WsTarget } from "@/lib/api/wsConnect"
+import { imageUploadErrorMessage, uploadErrorCode } from "@/lib/imageUpload"
 import { expectsMoreOptions } from "@/lib/moreOptions"
 import { noticeFromCloseReason, noticeFromErrorFrame, type LimitNotice } from "@/lib/limits"
 import type {
@@ -62,15 +63,6 @@ function getDemoBackendBase(): string {
     if (url) return url
   }
   return process.env.NEXT_PUBLIC_BACKEND_URL ?? "http://localhost:8000"
-}
-
-// Map HTTP status codes from /style/from-image to user-friendly messages.
-function imageUploadErrorMessage(status: number): string {
-  if (status === 413) return "Image too large (max 15 MB). Please try a smaller file."
-  if (status === 400) return "That doesn't look like a supported image (JPEG, PNG, WebP, HEIC)."
-  if (status === 404) return "Image styling isn't available right now — try typing your request instead."
-  if (status === 429) return "Rate limited — please wait a moment and try again."
-  return `Something went wrong (${status}). Please try again.`
 }
 
 interface UseChatStreamOptions {
@@ -517,7 +509,7 @@ export function useChatStream({
       }
 
       if (!res.ok) {
-        const friendlyMsg = imageUploadErrorMessage(res.status)
+        const friendlyMsg = imageUploadErrorMessage(res.status, await uploadErrorCode(res))
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantId

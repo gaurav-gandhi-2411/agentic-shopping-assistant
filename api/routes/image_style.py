@@ -78,6 +78,11 @@ _MAX_ASPECT_RATIO: int = 50
 # .heic and .heif. Phone .jpg files with extra frames (MPO) are opened by the JPEG decoder.
 _ALLOWED_FORMATS: tuple[str, ...] = ("JPEG", "PNG", "WEBP", "HEIF")
 
+# ``detail.code`` of the two size refusals, so the site can say what is wrong with the photo
+# (mirrored in frontend/lib/imageUpload.ts).
+TOO_MANY_PIXELS: str = "too_many_pixels"
+TOO_NARROW: str = "too_narrow"
+
 _DEFAULT_OCCASION: str = "casual"
 
 
@@ -104,7 +109,8 @@ def _open_upload(data: bytes) -> PILImage:
 
     Raises HTTPException 413 when the image has more than ``_MAX_IMAGE_PIXELS`` pixels (read
     from the header, before any pixel is decoded) and 400 for anything else that is not a
-    readable image of an allowed format. The returned image is already decoded.
+    readable image of an allowed format. The pixel and aspect-ratio refusals carry a
+    ``{code, message}`` detail. The returned image is already decoded.
     """
     from PIL import Image
 
@@ -121,13 +127,21 @@ def _open_upload(data: bytes) -> PILImage:
         too_many_pixels = img.width * img.height > _MAX_IMAGE_PIXELS
         if not too_many_pixels:
             if max(img.size) > _MAX_ASPECT_RATIO * min(img.size):
-                raise ValueError(f"aspect ratio over {_MAX_ASPECT_RATIO}: {img.size}")
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "code": TOO_NARROW,
+                        "message": f"Image is more than {_MAX_ASPECT_RATIO} times longer than wide.",
+                    },
+                )
             img.verify()  # checks the file structure; most formats are not decoded here
             # Re-open because verify() exhausts the stream
             img = Image.open(io.BytesIO(data), formats=_ALLOWED_FORMATS)
             img.load()  # a file that cannot be decoded is a bad upload, not an encoder failure
     except Image.DecompressionBombError:  # Pillow's own, higher limit, raised by open()
         too_many_pixels = True
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.debug("Image validation failed: %s", exc)
         raise HTTPException(
@@ -137,7 +151,10 @@ def _open_upload(data: bytes) -> PILImage:
     if too_many_pixels:
         raise HTTPException(
             status_code=413,
-            detail=f"Image exceeds the {_MAX_IMAGE_PIXELS // 1_000_000} million pixel limit.",
+            detail={
+                "code": TOO_MANY_PIXELS,
+                "message": f"Image exceeds the {_MAX_IMAGE_PIXELS // 1_000_000} million pixel limit.",
+            },
         )
     return img
 
