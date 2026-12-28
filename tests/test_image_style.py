@@ -416,7 +416,8 @@ def test_extreme_aspect_ratio_rejected(client: TestClient, size: tuple[int, int]
     resp, anchor = _upload(client, _encode("PNG", size), "image/png")
     assert resp.status_code == 400, resp.text
     anchor.assert_not_called()
-    resp, _ = _upload(client, _encode("PNG", (size[0] * 10, 20 + size[1])), "image/png")
+    at_limit = (min(size[0], 100), min(size[1], 100))
+    resp, _ = _upload(client, _encode("PNG", at_limit), "image/png")
     assert resp.status_code == 200, resp.text
 
 
