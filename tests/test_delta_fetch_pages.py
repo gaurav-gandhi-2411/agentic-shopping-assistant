@@ -132,7 +132,7 @@ def test_ratio_is_configurable() -> None:
 
 def test_budget_shortfall_keeps_progress_then_resumes_at_the_cursor(tmp_path: Path) -> None:
     net1 = Net(site(60))
-    r1 = df.fetch_store(fetcher(net1), REC, meta_for(60), 6, tmp_path)  # 2 sitemap + 4 pages
+    r1 = df.fetch_store(fetcher(net1), REC, meta_for(60), 7, tmp_path)  # robots + 2 sitemap + 4 pages
     assert (r1["status"], r1["pages"], r1["items"], r1["page_mode"]) == (df.PARTIAL, 4, 40, "partial")
     assert r1["meta"]["page_mode"] is True and r1["meta"]["page_next"] == 5
     assert net1.count("/products/") == 0

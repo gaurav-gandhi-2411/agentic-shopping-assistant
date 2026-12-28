@@ -26,6 +26,7 @@ is ``redirect_refused`` (not dead); only 404/410 (and network errors) are report
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 import urllib.robotparser
@@ -49,7 +50,10 @@ from src.config.store_registry import (  # noqa: E402
 from src.refresh.delta import canonical_handle, handle_path  # noqa: E402
 
 MAX_URLS = 40
-BUDGET_USED = "budget_used"  # the request was never sent
+BUDGET_USED = "budget_used"  # a request the link needed did not fit the cap: not judged
+# Cap of a store with no record in the run's fetch summary: the lowest budget the refresh gives any
+# store (``delta_fetch.SLOW_STORE_REQUESTS``).
+UNFETCHED_CAP = 40
 RATE_LIMITED = ("429", "skipped_after_429")
 SEED = 42  # project-wide determinism rule
 
@@ -131,7 +135,7 @@ def make_sample_from_state(
 
 
 class RequestNotSentError(rf.NetworkError):
-    """Raised by an ``http_get`` that refused to send the request (its budget is used)."""
+    """Raised instead of sending a request that would pass the store's cap."""
 
 
 def rate_limited_stores(fetch: dict[str, Any], earlier: list[dict[str, Any]]) -> set[str]:
@@ -143,28 +147,68 @@ def rate_limited_stores(fetch: dict[str, Any], earlier: list[dict[str, Any]]) ->
     }
 
 
+def requests_left(
+    fetch: dict[str, Any], earlier: list[dict[str, Any]], caps: dict[str, int]
+) -> dict[str, int]:
+    """Requests each store has left in this run after the fetch and the earlier samples.
+
+    One cap per store and run: robots.txt, redirect hops and every sample count. ``caps`` replaces
+    the recorded budget of a store whose fetch was held back, never above ``requests_per_store``.
+    A store known only from an earlier sample has ``UNFETCHED_CAP``; one that answered 429 has 0.
+    """
+    left = {
+        r["store"]: min(UNFETCHED_CAP, int(fetch.get("requests_per_store", UNFETCHED_CAP)))
+        for report in earlier
+        for r in report["rows"]
+    }
+    for s in fetch.get("stores", []):
+        cap = caps.get(s["slug"])
+        budget = int(s["budget"]) if cap is None else min(cap, int(fetch["requests_per_store"]))
+        left[s["slug"]] = budget - int(s["requests"])
+    for report in earlier:
+        for r in report["rows"]:
+            left[r["store"]] -= int(r["requests"])
+    for slug in rate_limited_stores(fetch, earlier):
+        left[slug] = 0
+    return {k: max(v, 0) for k, v in left.items()}
+
+
 def check(
     sample: list[dict[str, str]],
     http_get: rf.HttpGet = rf.urllib_get,
     throttle: rf.DomainThrottle | None = None,
     skip_stores: Collection[str] = (),
+    left: dict[str, int] | None = None,
 ) -> dict[str, Any]:
     """GET every sampled URL politely; return per-store status counts and the dead ones.
-    Nothing at all is sent to ``skip_stores`` (see ``rate_limited_stores``)."""
+    Nothing at all is sent to ``skip_stores`` (see ``rate_limited_stores``).
+
+    ``left`` (see ``requests_left``) is a hard cap per store on everything sent here, robots.txt
+    and redirect hops included; a store it does not name has ``UNFETCHED_CAP``. A link whose
+    request does not fit is ``BUDGET_USED``: open, neither dead nor alive."""
     th = throttle or rf.DomainThrottle()
     headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
     robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
     stopped: set[str] = set()
     unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
     rows: list[dict[str, Any]] = []
-    sent: dict[str, Any] = {"requests": 0, "final_url": ""}  # of the current link, robots.txt apart
+    # of the current link, with any robots.txt it was the first to need
+    sent: dict[str, Any] = {"requests": 0, "final_url": ""}
+    # by site: the bare host and its www alias are one store
+    room = {
+        rf.site_key(urlsplit(i["url"]).hostname or ""): (left or {}).get(i["store"], UNFETCHED_CAP)
+        for i in sample
+    }
 
     def get(url: str, domain: str) -> rf.HttpResponse | None:
+        site = rf.site_key(domain)
+        if room[site] < 1:
+            raise RequestNotSentError("request budget used")
+        room[site] -= 1
+        sent["requests"] += 1
         th.wait(domain)
         try:
             return http_get(url, headers, 20.0)
-        except RequestNotSentError:
-            raise
         except rf.NetworkError:
             return None
 
@@ -205,12 +249,8 @@ def check(
         site = rf.site_key(domain)
         for _ in range(rf.MAX_REDIRECTS + 1):
             host = urlsplit(url).hostname or domain
+            resp = get(url, host)
             sent["final_url"] = url
-            try:
-                resp = get(url, host)
-            except RequestNotSentError:
-                return BUDGET_USED
-            sent["requests"] += 1
             if resp is None:
                 return "network_error"
             if resp.status == 429:
@@ -233,23 +273,27 @@ def check(
                 return "redirect_refused"
         return "redirect_refused"  # more than MAX_REDIRECTS hops
 
+    def judge(url: str, domain: str) -> str:
+        """The link's status; ``RequestNotSentError`` when a request it needs does not fit."""
+        read_robots(domain, rf.site_key(domain))
+        parser = robots[domain]
+        if domain in stopped:
+            return "skipped_after_429"
+        if domain in unreadable:
+            return "robots_unreadable"
+        if parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, url):
+            return "robots_disallow"
+        return fetch_status(url, domain)
+
     for item in sample[:MAX_URLS]:
         domain = item["url"].split("/")[2]
         sent.update(requests=0, final_url="")
-        status: str
+        status = BUDGET_USED
         if domain in stopped or item["store"] in skip_stores:
             status = "skipped_after_429"
         else:
-            read_robots(domain, rf.site_key(domain))
-            parser = robots[domain]
-            if domain in stopped:
-                status = "skipped_after_429"
-            elif domain in unreadable:
-                status = "robots_unreadable"
-            elif parser is not None and not parser.can_fetch(rf.ROBOTS_TOKEN, item["url"]):
-                status = "robots_disallow"
-            else:
-                status = fetch_status(item["url"], domain)
+            with contextlib.suppress(RequestNotSentError):
+                status = judge(item["url"], domain)
         rows.append({**item, "status": status, **sent})
     per_store: dict[str, dict[str, int]] = {}
     for row in rows:
@@ -290,11 +334,12 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     c.add_argument("--sample", required=True, type=Path)
     c.add_argument("--out", required=True, type=Path)
     c.add_argument(
-        "--fetch-summary", type=Path, help="fetch.json: skip stores that answered it 429"
+        "--fetch-summary", type=Path,
+        help="fetch.json: its requests count against each store's cap; skip stores that answered 429",
     )
     c.add_argument(
         "--earlier", action="append", default=[], type=Path,
-        help="report of an earlier sample of this run: skip stores that answered it 429",
+        help="report of an earlier sample of this run: same two effects",
     )
     args = ap.parse_args(argv)
     if args.cmd == "make":
@@ -314,7 +359,8 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
         for f in (args.fetch_summary, *args.earlier)
     ]
     skip = rate_limited_stores(read[0], read[1:])
-    report = check(sample, skip_stores=skip, **({"http_get": get} if get else {}))
+    left = requests_left(read[0], read[1:], {})
+    report = check(sample, skip_stores=skip, left=left, **({"http_get": get} if get else {}))
     args.out.write_text(json.dumps(report, indent=1), encoding="utf-8")
     lines = ["| store | status counts |", "|---|---|"]
     lines += [f"| {s} | {c} |" for s, c in report["per_store"].items()]

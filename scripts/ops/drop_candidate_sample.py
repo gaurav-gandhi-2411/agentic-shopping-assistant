@@ -10,7 +10,8 @@ refused the drop (a store below the 0.8 floor).
         --earlier dead_links.json --earlier dead_links_carried.json --out dead_links_dropped.json
 
 Politeness: the refresh's per-store request budget stays the cap for the WHOLE run. Requests already used by
-the fetch and by the earlier samples are subtracted, redirect hops count, and what does not fit is not sent.
+the fetch and by the earlier samples are subtracted, redirect hops and robots.txt count, and what does not
+fit is not sent.
 A store whose fetch was held back with ``--store-override`` records that lower budget; ``--cap SLUG=N``
 names its normal one, never above the run's ``requests_per_store``.
 A store that answered 429 earlier in the run is not contacted again.
@@ -27,7 +28,6 @@ from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
 
 _HERE = Path(__file__).resolve().parent
 for _p in (str(_HERE), str(_HERE.parents[1])):
@@ -70,23 +70,6 @@ def candidates(
     return out
 
 
-def requests_left(
-    fetch: dict[str, Any], earlier: list[dict[str, Any]], caps: dict[str, int]
-) -> dict[str, int]:
-    """Requests each store has left in this run after the fetch and the earlier samples."""
-    budget = {s["slug"]: int(s["budget"]) for s in fetch["stores"]}
-    for slug, cap in caps.items():
-        budget[slug] = min(cap, int(fetch["requests_per_store"]))
-    left = {s["slug"]: budget[s["slug"]] - int(s["requests"]) for s in fetch["stores"]}
-    for report in earlier:
-        for row in report["rows"]:
-            if row["store"] in left:
-                left[row["store"]] -= int(row["requests"])  # redirect hops included
-    for slug in dl.rate_limited_stores(fetch, earlier):
-        left[slug] = 0
-    return {k: max(v, 0) for k, v in left.items()}
-
-
 def draw(rows: dict[str, Any], quota: dict[str, int], left: dict[str, int]) -> list[dict[str, str]]:
     """Seeded sample: up to ``quota`` rows per store, never more than its requests left."""
     out = []
@@ -105,19 +88,8 @@ def run(
     http_get: rf.HttpGet = rf.urllib_get,
     throttle: rf.DomainThrottle | None = None,
 ) -> dict[str, Any]:
-    """``dl.check`` with a hard cap per store; robots.txt is outside the budget, as in the fetch."""
-    room = {rf.site_key(str(STORE_REGISTRY[s].domain)): n for s, n in left.items()}
-
-    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
-        parts = urlsplit(url)
-        site = rf.site_key(parts.hostname or "")
-        if parts.path != "/robots.txt":
-            if room.get(site, 0) < 1:
-                raise dl.RequestNotSentError("request budget used")
-            room[site] -= 1
-        return http_get(url, headers, timeout)
-
-    return dl.check(sample, get, throttle or rf.DomainThrottle(1.0 / GAP_S))
+    """``dl.check`` at the slow stores' pace, capped per store by ``left``."""
+    return dl.check(sample, http_get, throttle or rf.DomainThrottle(1.0 / GAP_S), left=left)
 
 
 def summarise(
@@ -181,7 +153,7 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
         # A missing earlier report means its requests are unknown: refuse rather than overspend.
         earlier = [json.loads(p.read_text(encoding="utf-8")) for p in a.earlier]
         rows = candidates(a.seed, a.raw_dir, fetch, list(quota))
-        left = requests_left(fetch, earlier, _pairs(a.cap))
+        left = dl.requests_left(fetch, earlier, _pairs(a.cap))
     except (OSError, ValueError, KeyError, TypeError, st.StateError) as exc:
         print(f"bad input: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
         return 2

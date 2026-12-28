@@ -419,8 +419,8 @@ def test_store_override_widens_the_gap_and_lowers_the_budget(monkeypatch) -> Non
         store_overrides={REC.slug: (3.0, 10)},
     )
     row = out["stores"][0]
-    # budget 10 plus the uncounted robots.txt request; not the run-wide 80
-    assert row["requests"] == 11 and row["status"] == df.PARTIAL
+    # budget 10, robots.txt included; not the run-wide 80
+    assert row["requests"] == 10 and row["status"] == df.PARTIAL
     assert min(sleeps[1:]) >= 2.99  # every gap after the first request is the widened 3 s
     with pytest.raises(ValueError):
         df.run([REC.slug], {}, None, http_get=net, store_overrides={REC.slug: (0.5, 10)})
@@ -463,15 +463,15 @@ def _many_new() -> dict[str, str]:
 @pytest.mark.usefixtures("per_handle_only")
 def test_libas_override_raises_the_budget_above_the_run_default(monkeypatch) -> None:
     row, _ = _fake_clock_run(monkeypatch, Net(delta_handler(_many_new())), (2.0, 70))
-    # 70, not the run's 60, plus the uncounted robots.txt request
-    assert row["budget"] == 70 and row["requests"] == 71 and row["stop_on_first_429"]
+    # 70, not the run's 60, robots.txt included
+    assert row["budget"] == 70 and row["requests"] == 70 and row["stop_on_first_429"]
     assert row["status"] == df.PARTIAL
 
 
 @pytest.mark.usefixtures("per_handle_only")
 def test_a_raised_budget_never_exceeds_the_store_ceiling(monkeypatch) -> None:
     row, _ = _fake_clock_run(monkeypatch, Net(delta_handler(_many_new())), (2.0, 500))
-    assert row["budget"] == 70 and row["requests"] == 71
+    assert row["budget"] == 70 and row["requests"] == 70
 
 
 @pytest.mark.usefixtures("per_handle_only")
@@ -479,7 +479,7 @@ def test_an_unlisted_store_override_still_cannot_raise_the_budget(monkeypatch) -
     row, _ = _fake_clock_run(
         monkeypatch, Net(delta_handler(_many_new())), (2.0, 70), raised={}
     )
-    assert row["budget"] == 60 and row["requests"] == 61 and not row["stop_on_first_429"]
+    assert row["budget"] == 60 and row["requests"] == 60 and not row["stop_on_first_429"]
 
 
 @pytest.mark.usefixtures("per_handle_only")

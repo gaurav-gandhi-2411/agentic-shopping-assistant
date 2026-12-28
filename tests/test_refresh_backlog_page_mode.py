@@ -154,7 +154,7 @@ def test_no_backlog_rule_fields_when_the_rule_does_not_apply_at_all() -> None:
 
 def test_backlog_pass_that_runs_out_of_budget_resumes_like_a_lastmod_pass() -> None:
     net1 = Net(site(1000))  # 4 pages
-    r1 = df.fetch_store(fetcher(net1), REC, meta_known(990), 4, None)  # 2 sitemap + 2 pages
+    r1 = df.fetch_store(fetcher(net1), REC, meta_known(990), 5, None)  # robots + 2 sitemap + 2 pages
     assert r1["page_mode_reason"] == "backlog" and r1["status"] == df.PARTIAL
     assert r1["meta"]["page_mode"] is True and r1["meta"]["page_next"] == 3
     assert net1.count("/products/") == 0

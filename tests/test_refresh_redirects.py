@@ -83,7 +83,7 @@ def test_bare_to_www_is_followed_after_reading_www_robots_through_one_shared_thr
         f"https://{WWW}/robots.txt",
         f"https://{WWW}/x",
     ]
-    assert res.requests == 1 + 2  # store robots, the redirected request, the followed one
+    assert res.requests == 4  # all of them, the www robots.txt too
     assert sleeps == [1.0, 1.0, 1.0]  # bare and www share the 1 request/s budget
 
 
@@ -188,7 +188,7 @@ def test_redirect_loop_stops_at_the_hop_cap() -> None:
         and f"more than {rf.MAX_REDIRECTS} redirects" in res.detail
     )
     assert net.count("/x") == rf.MAX_REDIRECTS + 1  # the original and MAX_REDIRECTS followed hops
-    assert res.requests == 1 + rf.MAX_REDIRECTS + 1  # every hop is a counted request
+    assert res.requests == 2 + rf.MAX_REDIRECTS + 1  # every hop counts, and both robots.txt
 
 
 def test_a_chain_within_the_cap_is_followed_to_its_end() -> None:
@@ -302,7 +302,7 @@ def test_robots_redirect_within_the_site_is_followed_and_is_the_rules_of_the_ori
     )
     res = rf.FetchResult(slug=REC.slug, status=rf.OK)
     assert fx._check_robots(REC, res)  # noqa: SLF001
-    assert res.requests == 1  # the robots read (and its hop) stay uncounted beyond the usual one
+    assert res.requests == 2  # the robots read and its hop
     assert net.urls == [f"https://{DOM}/robots.txt", f"https://{WWW}/robots.txt"]
     ok, why = fx.robots_allows(f"https://{DOM}/private/x")
     assert not ok and "disallows" in why

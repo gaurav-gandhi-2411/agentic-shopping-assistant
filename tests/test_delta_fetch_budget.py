@@ -80,7 +80,7 @@ def test_first_delta_run_fetches_only_handles_new_to_the_state() -> None:
 def test_crawl_budget_counts_requests_not_pages() -> None:
     feed = rf.FEED_PAGE_SIZE
     net = Net(paged_handler(feed * 20))
-    row = df.fetch_store(fetcher(net), REC, None, requests=5, raw_dir=None)
+    row = df.fetch_store(fetcher(net), REC, None, requests=1 + 5, raw_dir=None)
     assert net.count("page=") == 5 and row["status"] == df.PARTIAL and row["items"] == 5 * feed
 
 
@@ -95,8 +95,8 @@ def test_one_budget_is_shared_by_sitemap_and_product_requests() -> None:
     }
     net = Net(delta_handler(sm))
     row = df.fetch_store(
-        fetcher(net), REC, meta, requests=2 + 4, raw_dir=None
-    )  # sitemap 2 + 4 products
+        fetcher(net), REC, meta, requests=1 + 2 + 4, raw_dir=None
+    )  # robots, sitemap 2, 4 products
     assert net.count("/products/") == 4 and row["remaining"] == 6 and row["status"] == df.PARTIAL
 
 
@@ -125,12 +125,12 @@ def test_collections_share_the_budget_with_discovery_and_are_read_biggest_first(
 
     net = Net(handler)
     meta = {"crawl": "collections", "next_page": 1, "handles": {}}
-    # sitemap 1 + its robots diagnostic 1 + discovery 1 + 2 collection pages = 5
-    row = df.fetch_store(fetcher(net), REC, meta, requests=5, raw_dir=None)
+    # robots 1 + sitemap 1 + its robots diagnostic 1 + discovery 1 + 2 collection pages = 6
+    row = df.fetch_store(fetcher(net), REC, meta, requests=6, raw_dir=None)
     assert net.count("/collections.json") == 1 and net.count("/collections/") == 2
     assert all("/collections/big/" in u for u in net.urls if "/collections/" in u)  # biggest first
     assert row["meta"]["coll"]["names"] == ["big", "mid", "small"]  # sorted, "zero" skipped
-    assert row["requests"] == 5 + 1
+    assert row["requests"] == 6
 
 
 def test_collection_pass_stops_when_the_last_three_collections_each_added_under_five(
@@ -191,7 +191,7 @@ def test_a_store_left_in_collection_mode_reads_its_sitemap_and_stays_unfinished(
     }
     sm = {f"h{i}": LASTMOD for i in range(1, 36)}  # 5 handles unknown to the state
     net = Net(delta_handler(sm))
-    row = df.fetch_store(fetcher(net), REC, meta, requests=2 + 3, raw_dir=None)
+    row = df.fetch_store(fetcher(net), REC, meta, requests=1 + 2 + 3, raw_dir=None)
     assert row["mode"] == "delta" and row["sitemap_product_count"] == 35 and row["new"] == 5
     assert net.count("/collections/") == 0  # stalled pass (0, 0, 0): straight to the sitemap path
     assert row["remaining"] == 2 and row["meta"]["crawl"] == "sitemap"  # not authoritative yet

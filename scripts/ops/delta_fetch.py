@@ -187,20 +187,18 @@ def _get(fx: rf.StoreFetcher, url: str, res: rf.FetchResult) -> rf.HttpResponse 
 
 
 class Budget:
-    """Requests left for one store in one run, counted from ``res.requests`` (so 429/5xx retries
-    and redirect hops count too). Callers test ``left`` before each request, and the fetcher itself
-    refuses to go past the total (``res.request_cap``): a hard cap. The robots.txt fetch is not
-    counted."""
+    """Requests left for one store in one run, counted from ``res.requests`` (so robots.txt,
+    429/5xx retries and redirect hops count too). Callers test ``left`` before each request, and
+    the fetcher itself refuses to go past the total (``res.request_cap``): a hard cap."""
 
     def __init__(self, total: int, res: rf.FetchResult) -> None:
         self.total = total
         self._res = res
-        self._base = res.requests
-        res.request_cap = self._base + total
+        res.request_cap = total
 
     @property
     def used(self) -> int:
-        return self._res.requests - self._base
+        return self._res.requests
 
     @property
     def left(self) -> int:
@@ -988,7 +986,7 @@ def fetch_store(
     """One store, one run. Returns the per-store summary row (``meta`` is None when carried over).
 
     ``requests`` is the ONE per-store budget of the run, shared by feed pages, collection pages,
-    sitemap requests and per-product requests (``Budget``; the robots.txt fetch is not counted).
+    sitemap requests, per-product requests and robots.txt (``Budget``).
     ``has_base_rows``: the previous state holds rows for this store; without a saved position it is
     then read sitemap first (``SITEMAP_FIRST``).
     """
@@ -1013,8 +1011,7 @@ def fetch_store(
     crawling = mode in ("crawl", SITEMAP_FIRST)
     if not record.refresh_enabled or record.source_type != "shopify" or not record.domain:
         res.status, res.detail = rf.OPTED_OUT, "refresh_enabled is False or no feed"
-    elif fx._check_robots(record, res):  # noqa: SLF001
-        budget = Budget(requests, res)
+    elif (budget := Budget(requests, res)) and fx._check_robots(record, res):  # noqa: SLF001
         if mode == SITEMAP_FIRST and not sitemap_first(fx, record, res, budget, info):
             pass  # stopped inside the sitemap: no page request, no position saved
         elif crawling:
