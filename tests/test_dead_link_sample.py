@@ -306,3 +306,6 @@ def test_the_workflow_tells_every_sample_what_the_run_already_heard() -> None:
     assert len(checks) == 2
     assert all("--fetch-summary fetch.json" in x for x in checks)
     assert "--earlier dead_links.json" in checks[1] and "--earlier" not in checks[0]
+    steps = [s for s in text.split("      - name: ") if "_sample.py" in s and "| tee" in s]
+    assert len(steps) == 3
+    assert all("set -o pipefail" in s for s in steps)  # a refused record must not look green
