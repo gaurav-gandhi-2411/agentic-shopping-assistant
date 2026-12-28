@@ -126,7 +126,8 @@ allowed only if ALL of these hold:
 
 **If any condition fails**, all of the store's rows are carried and an alert is raised.
 
-- A store whose page listing is capped (libas, 25,000 items) never qualifies.
+- ~~A store whose page listing is capped (libas, 25,000 items) never qualifies.~~ Replaced by section 5.3:
+  such a store uses two complete sitemaps instead of the page pass.
 - The extra requests count against the store's existing request budget. No budget is raised.
 - ~~Listing at least 0.8 x the previous rows: the existing rule applies as before.~~ Replaced the same day
   by section 5.2: the corroborated rule applies when any of three triggers holds.
@@ -137,7 +138,8 @@ drops less:
 - "Within 5%" is relative to the sitemap count: `abs(pages - sitemap) * 100 <= sitemap * 5`, counting
   distinct products.
 - A sampled link that is alive or unverifiable is not dead, so it counts against the 36.
-- Fewer than 40 would-be-dropped rows: no sample of 40 exists, so (c) fails and the rows are carried.
+- ~~Fewer than 40 would-be-dropped rows: no sample of 40 exists, so (c) fails and the rows are carried.~~
+  Replaced by section 5.3: all of them are sampled.
 - ~~All three conditions are met in one run. A budget that ends before all three are checked is a failed
   condition.~~ Replaced the same day by section 5.1, before any run or code.
 
@@ -216,14 +218,15 @@ less:
   complete sitemap. "Drop candidates" are held rows whose handle that sitemap does not list and whose product
   was not fetched in the run.
 - The comparisons are strict: exactly 0.8 x, or exactly 20%, does not trigger.
-- After (b) triggers, the previous listed count stays at the value from before the fall. It moves to the new
-  count only when the store's drops are allowed under this rule or when no trigger holds. Otherwise the next
-  run would compare the fallen count with itself and drop the rows without evidence.
+- After (b) triggers, the previous listed count stays at the value from before the fall. ~~It moves to the new
+  count only when the store's drops are allowed under this rule or when no trigger holds.~~ (When it moves:
+  section 5.3.) Otherwise the next run would compare the fallen count with itself and drop the rows without
+  evidence.
 - Only complete sitemaps give a previous listed count.
 - A store under the rule leaves it when none of the three triggers holds, and its evidence is discarded.
 
 **Known consequences, measured offline on the 2026-12-20 sitemaps against the 89,407 served rows** (previous
-count = 2026-12-14). They are recorded here and not resolved:
+count = 2026-12-14). The second and third are resolved by section 5.3:
 
 - Ten of the 38 stores trigger: mohanlalsons, jadeblue, kalpraag, chappers, libas, theamethyststore,
   mortantra, tjori, vastramay and kisah. They hold 18,299 of the 19,648 drop candidates.
@@ -233,3 +236,36 @@ count = 2026-12-14). They are recorded here and not resolved:
   verdict rules a run in which libas triggers is INCONCLUSIVE.
 - chappers has 21 drop candidates, fewer than the 40 a sample needs, so it can never qualify either.
 - The rule judges one run at a time. A store that loses just under 20% in each of several runs never triggers.
+
+### 5.3 Amendment: page-capped stores, small samples, frozen count (architect decision 2026-12-28; PRE-REGISTERED)
+
+Recorded before the first master rehearsal and before any code for section 5 exists. **The verdict thresholds
+are unchanged**: the +-15% reconciliation, the 15% limit on untested rows and the verdict order of
+`scripts/ops/drop_reconcile.py` stay as they are. So do the three triggers, the 5% agreement, the 36 of 40,
+the 7-day validity and the request budgets. Unlike section 5.2, points 1 and 2 do not make the rule stricter:
+they give two kinds of store that could never qualify a way to do so.
+
+1. **Page-capped stores** (libas, and any store whose page listing is capped below its catalogue size). The page
+   pass, condition (b), is replaced by **two complete sitemaps**. Both pass the completeness checks of PR #188,
+   they are fetched **at least 24 hours apart**, and their product counts agree within 5%. The sample of 40
+   with at least 36 dead is still required. The multi-run evidence rules and the 7-day validity of section 5.1
+   apply unchanged.
+2. **Fewer than 40 drop candidates.** ALL candidates are sampled, and at least 90% must be dead, rounded up. The
+   other conditions are unchanged.
+3. **Frozen previous count (confirms section 5.2).** After trigger (b) fires, the previous listed count stays
+   at its value from before the fall until corroborated drops are executed or the store recovers to at least
+   0.8 x that value.
+
+**How unstated cases are read until the architect decides otherwise.** Each reading is the one that drops
+less:
+
+- A store is page-capped only when its complete sitemap lists more than 25,000 products, the most that the
+  page listing returns. A page pass that stops for any other reason, such as the request budget or a non-200
+  response, does not make a store page-capped.
+- One of the two sitemaps is the one read in the run that drops. The 24 hours run from the end of the earlier
+  read to the start of the later one. "Within 5%" is relative to the later count.
+- The earlier sitemap counts as evidence for the 7 days: it may not be older than that when the rows drop.
+- A row may be dropped only when it is absent from both sitemaps.
+- "Rounded up" is the smallest whole number that is at least 0.9 x the candidates: 19 of 21, and all of them
+  when there are fewer than 10. The number of candidates is taken when the sample is drawn.
+- A drop in a publish-off run is not an executed drop: it does not move the frozen count of point 3.

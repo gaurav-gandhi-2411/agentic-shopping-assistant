@@ -319,6 +319,8 @@ Any change to them needs a dated amendment here, before the run it would affect.
   when a complete sitemap, a verified-complete page pass and a dead-link sample all agree:
   `first-gated-rollout.md` section 5. The evidence may be collected over several runs and is valid for
   7 days (section 5.1). A drop is large when the store lists < 0.8 x the rows held or < 0.8 x its previous
-  listed count, or when > 20% of the rows held would drop (section 5.2). Until
+  listed count, or when > 20% of the rows held would drop (section 5.2). A page-capped store uses two
+  complete sitemaps at least 24 hours apart instead of the page pass, and a store with fewer than 40
+  candidates has all of them sampled (section 5.3). Until
   that is merged, the rule above applies unchanged and only a drop below the 0.8 floor is refused. It does not
   apply to the first master rehearsal.
