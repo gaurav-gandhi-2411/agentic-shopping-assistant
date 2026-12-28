@@ -200,6 +200,8 @@ def test_an_unvisited_store_never_gets_more_than_the_runs_own_limit(tmp_path: Pa
     shop = Shop()
     _check(tmp_path, "one", _links(A, 10), shop)
     assert shop.sent.total() == 4
+    _check(tmp_path, "two", _links(A, 10, 10), shop, "one")  # known from the first sample only
+    assert shop.sent.total() == 4
 
 
 def test_the_cap_ending_inside_a_robots_redirect_is_not_a_refusal_by_the_store() -> None:
