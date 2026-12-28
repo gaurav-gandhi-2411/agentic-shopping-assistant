@@ -177,3 +177,57 @@ def test_check_reports_carried_over_split() -> None:
 
     out = dl.check(sample, get, _throttle())
     assert out["carried_over_sampled"] == 1 and out["status_counts_carried_over"] == {"404": 1}
+
+
+def test_check_records_the_requests_and_the_final_url_of_each_link() -> None:
+    """A later sample subtracts them from the store's budget; a redirect costs one more request."""
+    a = "https://a.example"
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /products/blocked\n")
+        if url.endswith("/moved"):
+            return rf.HttpResponse(302, {"location": "/collections/all"}, "")
+        return rf.HttpResponse(200, {}, "ok")
+
+    sample = [
+        {"store": "a", "article_id": str(n), "url": f"{a}/products/{h}"}
+        for n, h in enumerate(("x", "moved", "blocked"))
+    ]
+    rows = dl.check(sample, get, _throttle())["rows"]
+    assert [r["requests"] for r in rows] == [1, 2, 0]
+    assert [r["final_url"] for r in rows] == [f"{a}/products/x", f"{a}/collections/all", ""]
+
+
+def test_a_request_without_an_answer_still_counts() -> None:
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(404, {}, "")
+        raise rf.NetworkError("timeout")
+
+    sample = [{"store": "a", "article_id": "1", "url": "https://a.example/products/x"}]
+    row = dl.check(sample, get, _throttle())["rows"][0]
+    assert (row["status"], row["requests"]) == ("network_error", 1)
+
+
+def test_a_429_on_the_robots_txt_of_a_redirect_host_stops_the_store() -> None:
+    """The www alias is the same store: after its 429 the bare host is not contacted either."""
+    seen: list[str] = []
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        seen.append(url)
+        if url == "https://www.shop.com/robots.txt":
+            return rf.HttpResponse(429, {}, "")
+        if url.endswith("/robots.txt"):
+            return rf.HttpResponse(404, {}, "")
+        return rf.HttpResponse(301, {"location": url.replace("//", "//www.")}, "")
+
+    links = [{"store": "s", "article_id": n, "url": f"https://shop.com/products/{n}"} for n in "ab"]
+    rows = dl.check(links, get, rf.DomainThrottle(1.0, clock=lambda: 0.0, sleep=lambda s: None))[
+        "rows"
+    ]
+    assert [(r["status"], r["requests"]) for r in rows] == [
+        ("skipped_after_429", 1),
+        ("skipped_after_429", 0),
+    ]
+    assert seen[-1] == "https://www.shop.com/robots.txt"
