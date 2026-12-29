@@ -286,14 +286,14 @@ def test_oversize_file_rejected(client: TestClient) -> None:
     assert resp.status_code == 413, resp.text
 
 
-def test_disallowed_content_type_rejected(client: TestClient) -> None:
-    """Non-image content-type must be rejected with 400."""
+def test_non_image_file_rejected(client: TestClient) -> None:
+    """A file that is not an image must be rejected with 400."""
     resp = client.post(
         "/style/from-image",
         files={"file": ("doc.pdf", b"%PDF-1.4 data", "application/pdf")},
     )
     assert resp.status_code == 400, resp.text
-    assert "Unsupported content type" in resp.json()["detail"]
+    assert "not a supported image" in resp.json()["detail"]
 
 
 def test_non_image_bytes_rejected(client: TestClient) -> None:
@@ -305,6 +305,170 @@ def test_non_image_bytes_rejected(client: TestClient) -> None:
             files={"file": ("fake.jpg", garbage, "image/jpeg")},
         )
     assert resp.status_code == 400, resp.text
+
+
+def _encode(fmt: str, size: tuple[int, int] = (32, 24), **save_kwargs: Any) -> bytes:
+    """Encode a solid-colour image in *fmt* (HEIF writes a real HEVC-coded .heic file)."""
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+    buf = io.BytesIO()
+    Image.new("RGB", size, color=(120, 60, 90)).save(buf, format=fmt, **save_kwargs)
+    return buf.getvalue()
+
+
+def _upload(client: TestClient, data: bytes, declared: str, name: str = "photo.jpg"):
+    """POST *data* with everything after the decode mocked; return (response, anchor mock)."""
+    with (
+        _mock_brand_index_exists(True),
+        _mock_anchor_patch(["111"]) as anchor,
+        _mock_compose_variants(),
+        _mock_rationale(),
+    ):
+        resp = client.post("/style/from-image", files={"file": (name, data, declared)})
+    return resp, anchor
+
+
+@pytest.mark.parametrize("fmt", ["TIFF", "GIF", "BMP", "PPM", "ICO", "TGA"])
+def test_other_formats_labelled_as_jpeg_rejected(client: TestClient, fmt: str) -> None:
+    """The bytes decide: a decodable format outside the list is a 400 whatever it claims to be."""
+    data = _encode(fmt)
+    Image.open(io.BytesIO(data)).load()  # Pillow itself can decode it
+    resp, anchor = _upload(client, data, "image/jpeg")
+    assert resp.status_code == 400, resp.text
+    anchor.assert_not_called()
+
+
+def test_avif_rejected(client: TestClient) -> None:
+    """AVIF uses the same container as HEIC and must not come in through the HEIF opener."""
+    from PIL import features
+
+    if not features.check("avif"):
+        pytest.skip("this Pillow build cannot write AVIF")
+    resp, anchor = _upload(client, _encode("AVIF"), "image/heic", "photo.heic")
+    assert resp.status_code == 400, resp.text
+    anchor.assert_not_called()
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "HEIF"])
+@pytest.mark.parametrize("declared", ["image/jpeg", "image/heic", "application/octet-stream"])
+def test_real_format_accepted_whatever_the_declared_type(
+    client: TestClient, fmt: str, declared: str
+) -> None:
+    """The four formats are accepted from their bytes; the declared type is ignored."""
+    resp, anchor = _upload(client, _encode(fmt), declared)
+    assert resp.status_code == 200, resp.text
+    img = anchor.call_args.args[0]
+    assert img.format == fmt
+    assert img.convert("RGB").size == (32, 24)  # what the encoder does with it first
+
+
+def test_real_heic_accepted(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real HEIC file (HEVC-coded, brand ``heic``) reaches the encoder and decodes."""
+    data = _encode("HEIF")
+    monkeypatch.delitem(Image.OPEN, "HEIF")  # the route must register the opener itself
+    assert data[4:12] == b"ftypheic"
+    resp, anchor = _upload(client, data, "image/heic", "IMG_0001.HEIC")
+    assert resp.status_code == 200, resp.text
+    img = anchor.call_args.args[0]
+    assert (img.format, img.size) == ("HEIF", (32, 24))
+    assert img.convert("RGB").getpixel((5, 5))[0] > 90  # red channel of (120, 60, 90)
+
+
+def test_every_open_uses_the_format_list(client: TestClient) -> None:
+    """No open may fall back to all of Pillow's decoders, not even the one before verify()."""
+    with patch("PIL.Image.open", wraps=Image.open) as spy:
+        resp, _ = _upload(client, _encode("PNG"), "image/png")
+    assert resp.status_code == 200, resp.text
+    assert spy.call_args_list
+    for call in spy.call_args_list:
+        assert set(call.kwargs["formats"]) == {"JPEG", "PNG", "WEBP", "HEIF"}
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "HEIF"])
+def test_truncated_photo_is_a_400(client: TestClient, fmt: str) -> None:
+    """The header is fine but the pixels are not all there: a bad file, not a server error."""
+    noise = np.random.default_rng(42).integers(0, 255, (64, 64, 3), dtype=np.uint8)
+    buf = io.BytesIO()
+    _encode("HEIF")  # registers the HEIF writer
+    Image.fromarray(noise).save(buf, format=fmt)
+    data = buf.getvalue()
+    resp, anchor = _upload(client, data[: len(data) // 2], "image/jpeg")
+    assert resp.status_code == 400, resp.text
+    anchor.assert_not_called()
+
+
+def test_avif_disguised_as_heif_is_a_400(client: TestClient) -> None:
+    """AVIF content behind a generic HEIF brand opens as HEIF but cannot be decoded."""
+    from PIL import features
+
+    if not features.check("avif"):
+        pytest.skip("this Pillow build cannot write AVIF")
+    data = _encode("AVIF")
+    resp, anchor = _upload(client, data[:8] + b"mif1" + data[12:], "image/heic")
+    assert resp.status_code == 400, resp.text
+    anchor.assert_not_called()
+
+
+@pytest.mark.parametrize("size", [(2, 102), (102, 2)])
+def test_extreme_aspect_ratio_rejected(client: TestClient, size: tuple[int, int]) -> None:
+    """The encoder scales the short side up, so its memory grows with the aspect ratio."""
+    resp, anchor = _upload(client, _encode("PNG", size), "image/png")
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"]["code"] == "too_narrow"
+    anchor.assert_not_called()
+    at_limit = (min(size[0], 100), min(size[1], 100))
+    resp, _ = _upload(client, _encode("PNG", at_limit), "image/png")
+    assert resp.status_code == 200, resp.text
+
+
+def test_multi_picture_jpeg_accepted(client: TestClient) -> None:
+    """Phones save some .jpg photos as MPO (a JPEG with extra frames); Pillow names those MPO."""
+    data = _encode("MPO", save_all=True, append_images=[Image.new("RGB", (32, 24))])
+    resp, anchor = _upload(client, data, "image/jpeg")
+    assert resp.status_code == 200, resp.text
+    assert anchor.call_args.args[0].format == "MPO"
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "HEIF"])
+def test_pixel_count_cap(client: TestClient, monkeypatch: pytest.MonkeyPatch, fmt: str) -> None:
+    """Exactly at the cap is accepted; just over it is a 413 and never reaches the encoder."""
+    monkeypatch.setattr("api.routes.image_style._MAX_IMAGE_PIXELS", 64 * 64)
+    resp, _ = _upload(client, _encode(fmt, (64, 64)), "image/jpeg")
+    assert resp.status_code == 200, resp.text
+    resp, anchor = _upload(client, _encode(fmt, (64, 66)), "image/jpeg")
+    assert resp.status_code == 413, resp.text
+    assert resp.json()["detail"]["code"] == "too_many_pixels"
+    anchor.assert_not_called()
+
+
+@pytest.mark.parametrize("size", [(10_000, 6_000), (14_000, 14_000)])
+def test_small_file_with_huge_dimensions_rejected(
+    client: TestClient, size: tuple[int, int]
+) -> None:
+    """A tiny file can declare a huge image; the second size also trips Pillow's own bomb check."""
+    data = _encode("PNG", size)
+    assert len(data) < 1_000_000
+    resp, anchor = _upload(client, data, "image/png", "photo.png")
+    assert resp.status_code == 413, resp.text
+    assert resp.json()["detail"]["code"] == "too_many_pixels"
+    anchor.assert_not_called()
+
+
+def test_site_knows_the_refusal_codes_and_the_pixel_limit() -> None:
+    """The site picks its message by code and names the limit: both must match this file."""
+    from api.routes import image_style as mod
+
+    site = (Path(__file__).parents[1] / "frontend/lib/imageUpload.ts").read_text(encoding="utf-8")
+    assert f'"{mod.TOO_MANY_PIXELS}"' in site and f'"{mod.TOO_NARROW}"' in site
+    assert f"max {mod._MAX_IMAGE_PIXELS // 1_000_000} megapixels" in site
+
+
+def test_fifty_megapixel_phone_photo_fits_the_cap() -> None:
+    """A 50-megapixel phone photo (8192 x 6144) must stay allowed."""
+    from api.routes.image_style import _MAX_IMAGE_PIXELS
+
+    assert 8192 * 6144 <= _MAX_IMAGE_PIXELS < 60_000_000
 
 
 def test_feature_flag_off_returns_404(monkeypatch: pytest.MonkeyPatch, client: TestClient) -> None:

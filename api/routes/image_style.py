@@ -3,8 +3,10 @@
 Flow
 ----
 1. Demo-guard checks (same as POST /chat).
-2. Validate content-type + file size (hard 15 MB cap).
-3. Decode bytes in-memory via PIL (HEIC via pillow-heif); reject non-images.
+2. Validate file size (hard 15 MB cap).
+3. Open the bytes in-memory via PIL (HEIC via pillow-heif) with an explicit format
+   list: the bytes decide, the declared content-type is ignored. Reject any other
+   format and any image over the pixel cap before a pixel is decoded.
 4. CLIP-encode the image → 512-d vector.
 5. **Drop image bytes immediately** — they are never written to disk/DB/log.
 6. FAISS nearest-neighbour search in the brand's CLIP-text index.
@@ -35,7 +37,7 @@ import io
 import logging
 import os
 import uuid
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import pandas as pd
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
@@ -52,6 +54,9 @@ from src.agents.outfit.image_anchor import find_anchor_from_image
 from src.agents.outfit.rationale import generate_rationales, template_rationale
 from src.retrieval.index_store import resolve_brand
 
+if TYPE_CHECKING:
+    from PIL.Image import Image as PILImage
+
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["style"])
 
@@ -61,15 +66,22 @@ router = APIRouter(tags=["style"])
 
 _MAX_UPLOAD_BYTES: int = 15 * 1024 * 1024  # 15 MB hard cap
 
-_ALLOWED_CONTENT_TYPES: frozenset[str] = frozenset(
-    {
-        "image/jpeg",
-        "image/png",
-        "image/webp",
-        "image/heic",
-        "image/heif",
-    }
-)
+# A small file can declare a huge image, so the byte cap does not bound the memory: a decode
+# takes about 8 bytes per pixel (16 for WebP). 51 MP keeps 50 MP phone photos (8192 x 6144).
+_MAX_IMAGE_PIXELS: int = 51_000_000
+
+# The encoder scales the short side to 224 px, so its memory grows with the aspect ratio and
+# not with the pixel count. Phone panoramas stay well under this.
+_MAX_ASPECT_RATIO: int = 50
+
+# Pillow format ids, the only decoders an upload can reach. "HEIF" is pillow-heif's id for
+# .heic and .heif. Phone .jpg files with extra frames (MPO) are opened by the JPEG decoder.
+_ALLOWED_FORMATS: tuple[str, ...] = ("JPEG", "PNG", "WEBP", "HEIF")
+
+# ``detail.code`` of the two size refusals, so the site can say what is wrong with the photo
+# (mirrored in frontend/lib/imageUpload.ts).
+TOO_MANY_PIXELS: str = "too_many_pixels"
+TOO_NARROW: str = "too_narrow"
 
 _DEFAULT_OCCASION: str = "casual"
 
@@ -90,6 +102,61 @@ def _feature_enabled(config: dict) -> bool:
     if env_val in ("1", "true", "yes"):
         return True
     return bool((config.get("features") or {}).get("image_input_enabled", True))
+
+
+def _open_upload(data: bytes) -> PILImage:
+    """Open *data* as one of ``_ALLOWED_FORMATS``, detected from the bytes.
+
+    Raises HTTPException 413 when the image has more than ``_MAX_IMAGE_PIXELS`` pixels (read
+    from the header, before any pixel is decoded) and 400 for anything else that is not a
+    readable image of an allowed format. The pixel and aspect-ratio refusals carry a
+    ``{code, message}`` detail. The returned image is already decoded.
+    """
+    from PIL import Image
+
+    # Register HEIF opener before the PIL open attempt so .heic files work.
+    try:
+        import pillow_heif
+
+        pillow_heif.register_heif_opener()
+    except ImportError:
+        pass  # HEIF support optional; non-HEIC formats still work
+
+    try:
+        img = Image.open(io.BytesIO(data), formats=_ALLOWED_FORMATS)
+        too_many_pixels = img.width * img.height > _MAX_IMAGE_PIXELS
+        if not too_many_pixels:
+            if max(img.size) > _MAX_ASPECT_RATIO * min(img.size):
+                raise HTTPException(
+                    status_code=400,
+                    detail={
+                        "code": TOO_NARROW,
+                        "message": f"Image is more than {_MAX_ASPECT_RATIO} times longer than wide.",
+                    },
+                )
+            img.verify()  # checks the file structure; most formats are not decoded here
+            # Re-open because verify() exhausts the stream
+            img = Image.open(io.BytesIO(data), formats=_ALLOWED_FORMATS)
+            img.load()  # a file that cannot be decoded is a bad upload, not an encoder failure
+    except Image.DecompressionBombError:  # Pillow's own, higher limit, raised by open()
+        too_many_pixels = True
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.debug("Image validation failed: %s", exc)
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded file is not a supported image. Accepted: JPEG, PNG, WebP, HEIC/HEIF.",
+        ) from exc
+    if too_many_pixels:
+        raise HTTPException(
+            status_code=413,
+            detail={
+                "code": TOO_MANY_PIXELS,
+                "message": f"Image exceeds the {_MAX_IMAGE_PIXELS // 1_000_000} million pixel limit.",
+            },
+        )
+    return img
 
 
 def _clip_model_id(config: dict) -> str:
@@ -190,8 +257,9 @@ async def post_style_from_image(
     """Compose a look from an uploaded fashion image.
 
     Multipart upload: field name ``file``.
-    Accepted types: image/jpeg, image/png, image/webp, image/heic, image/heif.
-    Max size: 15 MB.
+    Accepted formats: JPEG, PNG, WebP, HEIC/HEIF, detected from the file content.
+    The declared content-type is ignored.
+    Max size: 15 MB and 51 million pixels.
     Optional ``message`` text field is parsed for a budget cap ("under 2000")
     and an occasion ("for a party") using the same deterministic intent
     parser as POST /chat; both are echoed back as ``user_text`` in the
@@ -203,8 +271,8 @@ async def post_style_from_image(
     ``budget_total_inr``, ``user_text``.
 
     Returns 404 when image_input_enabled=false or the brand CLIP index is absent.
-    Returns 400 for invalid content-type, non-image bytes, or unreadable files.
-    Returns 413 for files exceeding the 15 MB limit.
+    Returns 400 for any other format, non-image bytes, or unreadable files.
+    Returns 413 for files exceeding the 15 MB limit or the pixel limit.
     """
     # Normalise blank/whitespace-only text to None so downstream parsing and
     # the echoed "user_text" field are consistent regardless of how the
@@ -248,17 +316,6 @@ async def post_style_from_image(
     if not _feature_enabled(config):
         raise HTTPException(status_code=404, detail="Image style feature is disabled.")
 
-    # ── Content-type validation ────────────────────────────────────────────────
-    content_type = (file.content_type or "").lower().split(";")[0].strip()
-    if content_type not in _ALLOWED_CONTENT_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Unsupported content type '{content_type}'. "
-                f"Accepted: {sorted(_ALLOWED_CONTENT_TYPES)}"
-            ),
-        )
-
     # ── Read upload bytes with size guard ─────────────────────────────────────
     upload_bytes = await file.read(_MAX_UPLOAD_BYTES + 1)
     if len(upload_bytes) > _MAX_UPLOAD_BYTES:
@@ -268,26 +325,8 @@ async def post_style_from_image(
             detail=f"File exceeds the {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit.",
         )
 
-    # ── Validate actual bytes as an image (PIL decode) ────────────────────────
-    try:
-        # Register HEIF opener before PIL decode attempt so .heic files work.
-        try:
-            import pillow_heif
-
-            pillow_heif.register_heif_opener()
-        except ImportError:
-            pass  # HEIF support optional; non-HEIC formats still work
-
-        from PIL import Image
-
-        pil_img = Image.open(io.BytesIO(upload_bytes))
-        pil_img.verify()  # checks header without fully decoding
-        # Re-open because verify() exhausts the stream
-        pil_img = Image.open(io.BytesIO(upload_bytes))
-    except Exception as exc:
-        del upload_bytes
-        logger.debug("Image validation failed: %s", exc)
-        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image.") from exc
+    # ── Validate the actual bytes: real format and pixel count ─────────────────
+    pil_img = _open_upload(upload_bytes)
 
     # ── Privacy: discard raw bytes immediately after PIL opened the stream ────
     del upload_bytes  # buffer freed; PIL holds no reference to it after open()
