@@ -301,8 +301,9 @@ therefore the weaker source and cannot corroborate the sitemap.
    lists it. When a store's sitemap is unusable in a run, nothing new is added for that store, its existing
    rows are carried and an alert is raised.
 6. **One hard cap per store and run.** Every request to a store's hosts counts against it: robots.txt, sitemap,
-   feed, single products, every sample and every redirect hop. The caps are the existing budgets. A sample
-   that does not fit continues in the next run.
+   feed, single products, every sample and every redirect hop. The caps are the existing budgets. An evidence
+   sample that does not fit continues in the next run; for the samples of a single run see decision 1 of
+   2026-12-29 below.
 7. **Evidence-only runs** (sitemap and samples, no feed crawl) for triggered stores may run up to twice a day, at
    least 8 hours apart, on master only, each within the same cap.
 
@@ -327,8 +328,9 @@ changed by that decision):
 - Of the approved readings in section 5.3, those about page-capped stores and the two sitemaps no longer
   have anything to apply to. The others stand.
 
-**Decisions of 2026-12-29** (architect), recorded before any code for this section exists and before the verdict
-run. **The verdict thresholds are unchanged.**
+**Decisions of 2026-12-29** (architect), recorded before any code for them exists and before the verdict run. The
+one part of section 5.4 that already had code is the hard cap of point 6 (PR #199). **The verdict thresholds are
+unchanged.**
 
 1. **Sample requests are reserved.** Before a store's fetch starts, the requests its sample links need (links x
    request cost, redirect hops included) are set aside inside its one hard cap. Links that are still unsent after
