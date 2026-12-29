@@ -14,11 +14,15 @@ from __future__ import annotations
 
 import gzip
 import hashlib
+import io
 import json
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+
+from src.refresh.delta import HANDLE_RE
 
 # v1 carried image vectors; v2 carries CLIP text vectors instead; v3 stores the row JSON as one
 # utf-8 byte blob + offsets (v2's fixed-width unicode array cost 4 bytes x the LONGEST row x rows:
@@ -265,7 +269,10 @@ def read_rows_light(path: Path) -> list[tuple[str, str, str, dict]]:
     return [(str(store[i]), str(aid[i]), str(chash[i]), rows[i]) for i in range(len(aid))]
 
 
-FETCH_STATE_VERSION = 1
+# 2: handles are in canonical form (``delta.canonical_handle``). A version 1 file can hold the same
+# product under a percent-encoded handle whose row is gone, and would keep it from coming back, so it
+# is refused: start that run without ``prev_run_id``.
+FETCH_STATE_VERSION = 2
 
 
 def write_fetch_state(stores: dict[str, dict], path: Path) -> None:
@@ -294,3 +301,116 @@ def read_fetch_state(path: Path) -> dict[str, dict]:
 def read_any_store_meta(path: Path) -> dict[str, dict]:
     """Store meta from a state ``.npz`` or a ``fetch-state.json.gz`` (chosen by suffix)."""
     return read_fetch_state(path) if path.suffix == ".gz" else read_store_meta(path)
+
+
+# Crawl positions of a PUBLISHED build: an extra object in the build directory, next to the index
+# files. It is deliberately not listed in the manifest (the API refuses a build that lists a file it
+# does not know, and never needs this one), so it carries its own checksum and the sha256 of the
+# catalogue it belongs to.
+CRAWL_STATE_FILE = "crawl_state.json.gz"
+CRAWL_STATE_VERSION = 1
+MAX_CRAWL_STATE_CHARS = 512 * 1024**2  # decompressed; 38 stores were about 2.4 MB compressed
+_CRAWL_KINDS = frozenset({"partial", "complete", "sitemap", "collections"})
+_MAX_PAGE = 10_000  # far above the 100 pages any feed serves; a larger number is damage
+
+
+def _canonical_json(value: object) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_crawl_state(stores: dict[str, dict], catalogue: Path, path: Path) -> None:
+    """Write the crawl positions that go with ``catalogue`` (the build's catalogue.parquet)."""
+    payload = {
+        "version": CRAWL_STATE_VERSION,
+        "catalogue_sha256": _file_sha256(catalogue),
+        "stores_sha256": hashlib.sha256(_canonical_json(stores)).hexdigest(),
+        "stores": stores,
+    }
+    path.write_bytes(gzip.compress(_canonical_json(payload), mtime=0))
+
+
+def _is_page(value: object) -> bool:
+    return type(value) is int and 1 <= value <= _MAX_PAGE
+
+
+def _is_count(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _valid_collections(coll: object) -> bool:
+    """The collection cursor ``collections_store`` writes (``delta_fetch``)."""
+    if not isinstance(coll, dict):
+        return False
+    names, counts = coll.get("names"), coll.get("counts")
+    yields, idx = coll.get("yields"), coll.get("idx")
+    return (
+        isinstance(names, list)
+        and all(isinstance(n, str) and HANDLE_RE.fullmatch(n) for n in names)
+        and isinstance(counts, dict)
+        and all(_is_count(c) for c in counts.values())
+        and isinstance(yields, list)
+        and all(_is_count(y) for y in yields)
+        and type(idx) is int
+        and 0 <= idx <= len(names)
+        and _is_count(coll.get("cur_added"))
+        and _is_page(coll.get("page"))
+        and _is_page(coll.get("disc_page"))
+    )
+
+
+def _valid_position(meta: object) -> bool:
+    """Whether ``delta_fetch`` can use this position; anything odd is refused here, because there
+    it would crash the fetch of every store or stall one store for good."""
+    if not isinstance(meta, dict):
+        return False
+    kind, handles = meta.get("crawl"), meta.get("handles")
+    if not isinstance(kind, str) or kind not in _CRAWL_KINDS or not isinstance(handles, dict):
+        return False
+    if not _is_page(meta.get("next_page")) or not _is_page(meta.get("page_next", 1)):
+        return False
+    if meta.get("coll") is not None and not _valid_collections(meta["coll"]):
+        return False
+    return all(
+        isinstance(v, list) and len(v) in (2, 3) and all(isinstance(x, str) for x in v)
+        for v in handles.values()
+    )
+
+
+def parse_crawl_state(data: bytes, catalogue_sha256: str) -> tuple[dict[str, dict], list[str]]:
+    """The usable crawl positions in ``data``, and the stores whose position is malformed.
+
+    Raises ``StateError`` when the file is unreadable, altered, or belongs to another catalogue: a
+    wrong position would skip products or claim them as known. One malformed position costs only its
+    own store: refusing the file would make every store start again, every day."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(data)) as f:
+            text = f.read(MAX_CRAWL_STATE_CHARS + 1)
+        if len(text) > MAX_CRAWL_STATE_CHARS:
+            raise StateError("crawl positions are too large")
+        payload = json.loads(text)
+        version, stores = payload["version"], payload["stores"]
+        owner, digest = payload["catalogue_sha256"], payload["stores_sha256"]
+    except (
+        OSError,
+        EOFError,
+        zlib.error,
+        ValueError,
+        KeyError,
+        TypeError,
+        RecursionError,
+    ) as exc:
+        raise StateError(f"crawl positions unreadable: {type(exc).__name__}") from exc
+    if version != CRAWL_STATE_VERSION:
+        raise StateError(f"unsupported crawl positions version {version!r}")
+    if owner != catalogue_sha256:
+        raise StateError("crawl positions belong to another catalogue")
+    if not isinstance(stores, dict) or (
+        hashlib.sha256(_canonical_json(stores)).hexdigest() != digest
+    ):
+        raise StateError("crawl positions do not match their checksum")
+    bad = sorted(s for s, m in stores.items() if not _valid_position(m))
+    return {s: m for s, m in stores.items() if s not in bad}, bad

@@ -274,6 +274,7 @@ jobs:
 
       - name: "Fetch (polite - resumable crawl, sitemap-driven fetching)"
         run: |
+          set -o pipefail  # a refused state must fail here, not behind tee
           # Cursors come from the previous fetch-state when there is one (newest), else from the
           # previous index-state.npz header.
           PREV_ARG=""

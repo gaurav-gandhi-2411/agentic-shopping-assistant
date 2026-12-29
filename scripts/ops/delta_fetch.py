@@ -881,8 +881,8 @@ def collections_store(
                 and c.get("products_count", 1) != 0
             ):
                 try:
-                    counts[h] = int(c.get("products_count", 1))
-                except (TypeError, ValueError):
+                    counts[h] = max(1, int(c.get("products_count", 1)))  # -1 would be refused later
+                except (TypeError, ValueError, OverflowError):
                     counts[h] = 1  # count unknown: still read, sorted after the known big ones
         disc_page += 1
         if len(cols) < rf.FEED_PAGE_SIZE:

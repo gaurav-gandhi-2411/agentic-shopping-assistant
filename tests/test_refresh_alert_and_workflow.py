@@ -295,3 +295,11 @@ def test_publish_runs_refuse_fake_state_and_unverified_prev_runs(wf: dict[str, A
     assert "--require-publishable" in export and "$PUB_ARG" in export
     prev = steps["Previous state"]["run"]
     assert 'master|Catalogue refresh' in prev and prev.index("master|Catalogue refresh") < prev.index("gh run download")
+
+
+def test_a_refused_fetch_fails_its_own_step(wf: dict[str, Any]) -> None:
+    """The fetch is piped into tee: without pipefail a refusal (exit 2) left the step green and the
+    build failed later on a missing fetch.json."""
+    step = next(s for s in wf["jobs"]["build"]["steps"] if str(s.get("name")).startswith("Fetch "))
+    run = step["run"]
+    assert "| tee fetch.md" in run and run.index("set -o pipefail") < run.index("delta_fetch.py")
