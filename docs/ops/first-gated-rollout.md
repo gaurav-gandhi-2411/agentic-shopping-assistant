@@ -374,3 +374,38 @@ How decision 5 and sections 5.1 and 5.2 fit together, until the architect decide
 run that drops rows of a triggered store reads that store's sitemap itself, as section 5.1 says, and does not reuse
 a stored listing. A held product that the feed shows as sold out is removed as an update, not as a drop. In
 every other continuing run that reuses a listing, "this run's complete sitemap" in section 5.2 means the reused listing.
+
+### 5.5 Decisions recorded on 2026-12-30 (architect)
+
+Recorded after the first master rehearsal and **before the verdict run**. The code of section 5.4 was being
+written when they were recorded and was not on master. **The verdict thresholds are unchanged**, and so are the triggers,
+the 36 of 40 and the request caps.
+
+1. **At most a few links per store, and two dead rates.** A run's sample of carried rows takes at most 5 links
+   per store, and its sample of the would-be index 1 link per store. A capped sample over-represents small
+   stores, so every sample's dead rate is reported two ways: **raw**, and **weighted by each store's share of
+   the sampled population**. **A gate that uses a capped sample uses the weighted rate.**
+2. **The run that drops reads the sitemap itself.** A run that drops rows of a triggered store reads that
+   store's sitemap in the same run. This confirms the stricter reading at the end of section 5.4.
+3. **A second evidence run on the same UTC day** may reuse the listing read in the morning, for sampling only.
+4. **Products the feed cannot reach** (libas lists more than the 25,000 products its feed returns): they are
+   fetched one by one at the lowest priority, after the sitemap, the samples and the feed, inside the hard cap.
+   Such a product enters the index only once it has been fetched.
+5. **Products without a description** (this refines decision 3 of 2026-12-29): sale and logistics tags are left out
+   of the text built from title, product type and tags. A product that has only a title is kept when the fashion
+   classifier can assign it a type from the title, and left out when it cannot.
+6. **Sitemap freshness** (confirms decision 5 of 2026-12-29): a store's sitemap is read at least once per UTC day,
+   before anything else except robots.txt.
+7. **One retry for unverifiable links** (confirms the reading in section 5.4): an evidence link that was sent and is
+   unverifiable gets one retry in a later run inside the evidence window. It counts against the 36 only if it is
+   still unverifiable after that retry.
+
+**How unstated cases are read until the architect decides otherwise:**
+
+- "Sampled population" is the set of rows the sample could have drawn: all rows of the would-be index, or the
+  rows carried without a refetch. A store whose sampled links are all unverifiable has no rate; it is left out of
+  both rates, and its links are reported.
+- The weighted rate is a point estimate. The bound of section 3 (Wilson 95%) is defined for a plain count. Section 3
+  samples about 5 links per store, so it is a capped sample too, and how its upper bound is computed from
+  weighted links is **open: the architect decides it before that gate runs.** Until then the gate cannot pass.
+- Decision 3 does not go around decision 2: a listing that was reused never drops rows of a triggered store.
