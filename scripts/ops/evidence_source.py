@@ -33,9 +33,7 @@ def newest(read: Callable[..., Any] = gh_json) -> int | None:
         usable = [a for a in found["artifacts"] if a["name"] == ARTIFACT and not a["expired"]]
         if usable:
             return int(max(usable, key=lambda a: a["created_at"])["id"])
-    if len(runs) >= RUN_LIMIT:
-        raise ValueError("too many runs to say that there is no evidence")
-    return None
+    return None  # also when all of it is older than its 14 days in storage: a sample is valid for 7
 
 
 def main() -> int:

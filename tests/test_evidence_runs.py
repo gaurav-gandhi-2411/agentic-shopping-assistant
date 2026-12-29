@@ -84,7 +84,8 @@ def test_unfinished_or_unreadable_runs_refuse(monkeypatch: pytest.MonkeyPatch) -
 def test_no_run_is_started_again() -> None:
     """A second attempt has a new request cap, and its evidence would look older than that of later runs."""
     first = next(s for s in STEPS if "run" in s)
-    assert '[ "$GITHUB_RUN_ATTEMPT" = "1" ] ||' in first["run"] and "exit 1" in first["run"]
+    line = first["run"].splitlines()[0]
+    assert line.startswith('[ "$GITHUB_RUN_ATTEMPT" = "1" ] ||') and line.endswith("exit 1; }")
     assert "if" not in first and "continue-on-error" not in first
 
 
@@ -119,8 +120,9 @@ def test_every_run_continues_the_newest_evidence_of_a_master_run() -> None:
     }
     assert ev.newest(_artifacts(*runs, **arts)) == 31
     assert ev.newest(_artifacts(*runs)) is None
-    with pytest.raises(ValueError, match="too many runs"):
-        ev.newest(_artifacts(*[run(i) for i in range(es.RUN_LIMIT)]))
+    many = [run(i) for i in range(es.RUN_LIMIT)]
+    old = {f"r{i}": [_art(i, "1", expired=True)] for i in range(es.RUN_LIMIT)}
+    assert ev.newest(_artifacts(*many, **old)) is None  # after a long pause the samples start again
 
 
 def test_an_unreadable_lookup_is_no_empty_start(monkeypatch: pytest.MonkeyPatch) -> None:

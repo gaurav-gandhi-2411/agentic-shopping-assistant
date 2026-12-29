@@ -216,6 +216,18 @@ def test_the_evidence_ends_when_no_trigger_holds(tmp_path: Path) -> None:
         _listing(tmp_path, range(1, 41))
 
 
+def test_a_day_without_candidates_does_not_end_a_sample_while_a_trigger_holds(tmp_path: Path) -> None:
+    """The listing is still far below the last count, though it covers every row held."""
+    _listing(tmp_path, range(1, 41))
+    failed, _ = _collect(tmp_path, Shop(LIVE), _fetch(), {SLUG: {"previous_listed": 200, "sample": None}})
+    _listing(tmp_path, range(1, 101))
+    calm, report = _collect(tmp_path, Shop(), _fetch(), failed, now=NOW + timedelta(days=1))
+    assert report["stores"] == [] and calm[SLUG]["sample"]
+    _listing(tmp_path, range(1, 41))
+    _, report = _collect(tmp_path, shop := Shop(), _fetch(), calm, now=NOW + timedelta(days=2))
+    assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
+
+
 def test_rows_that_are_gone_do_not_start_a_new_sample(tmp_path: Path) -> None:
     """Only 7 days, or a run without a trigger, end a sample: nothing is asked and nothing drops before."""
     _listing(tmp_path, range(1, 41))
