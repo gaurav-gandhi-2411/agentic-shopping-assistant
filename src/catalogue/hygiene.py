@@ -194,19 +194,24 @@ def title_head(title: object) -> tuple[str, str] | None:
 _DESCRIBES_FROM = re.compile(r"\b(?:for|with|in|by|from|featuring)\b")
 
 
-def only_describes_fashion(word: re.Pattern[str], title: object) -> bool:
+def only_describes_fashion(
+    word: re.Pattern[str], title: object, kinds: tuple[str, ...] = (_G, _J, _F, _A)
+) -> bool:
     """True when *word* occurs in *title* only as a modifier of a fashion item.
 
     The head noun ends the phrase before the first preposition. A fashion noun after *word* in that
     phrase ("Half Frame Clutch"), or in it when *word* comes later ("Jutti with Silver Frame
-    Detailing"), is what is sold. "Lakshmi Idol With Pearl Necklace" is an idol.
+    Detailing"), is what is sold. "Lakshmi Idol With Pearl Necklace" is an idol, and a "Necklace For Ganesha
+    Idol" is made for one. ``kinds``: the categories of fashion item that *word* can describe.
     """
     t = _norm(title)
     cut = _DESCRIBES_FROM.search(t, 1)
     phrase = t[: cut.start()] if cut else t
+    if cut and cut.group() == "for" and word.search(t, cut.end()):
+        return False
     hits = list(word.finditer(phrase))
     noun = _last_match(phrase[hits[-1].end() :] if hits else phrase, skip=frozenset({"hamper"}))
-    return noun is not None and noun[1] in (_G, _J, _F, _A)
+    return noun is not None and noun[1] in kinds
 
 
 _PACKAGING_ONLY = re.compile(r"\b(?:organi[sz]ers?|trunks?|trousseau|storage|empty)\b")

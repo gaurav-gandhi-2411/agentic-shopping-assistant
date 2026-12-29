@@ -668,6 +668,12 @@ _RELIGIOUS_DECOR_RE = re.compile(
 )
 
 
+# Never a motif of something worn, whatever else the title says.
+_ALWAYS_DECOR_RE = re.compile(r"\bkum\s*kum\s*box\b|\bphoto[\s-]*frames?\b", re.IGNORECASE)
+# A deity is a motif of temple jewellery; clothes and shawls that name an idol are made to dress one.
+_IDOL_RE = re.compile(r"\bidols?\b|\bstatues?\b", re.IGNORECASE)
+
+
 def is_religious_decor_item(prod_name: str | None) -> bool:
     """Return True when *prod_name* is a religious statue/idol/frame/puja item.
 
@@ -675,9 +681,14 @@ def is_religious_decor_item(prod_name: str | None) -> bool:
     Not fashion jewellery or apparel — see module comment above
     _RELIGIOUS_DECOR_RE for the theamethyststore rows that motivated this.
     """
-    if not _RELIGIOUS_DECOR_RE.search(prod_name or ""):
+    title = prod_name or ""
+    if not _RELIGIOUS_DECOR_RE.search(title):
         return False
-    return not only_describes_fashion(_RELIGIOUS_DECOR_RE, prod_name)
+    if _ALWAYS_DECOR_RE.search(title):
+        return True
+    if _IDOL_RE.search(title):
+        return not only_describes_fashion(_RELIGIOUS_DECOR_RE, title, ("jewellery",))
+    return not only_describes_fashion(_RELIGIOUS_DECOR_RE, title)
 
 
 def drop_religious_decor_items(

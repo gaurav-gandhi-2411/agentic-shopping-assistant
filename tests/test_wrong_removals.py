@@ -59,7 +59,7 @@ def test_all_24_are_here() -> None:
     assert (len(set(NOT_DECOR)), len({t for t, _, _ in HELD_BACK}), len(set(DECOR))) == (18, 6, 9)
 
 
-@pytest.mark.parametrize("title", NOT_DECOR)
+@pytest.mark.parametrize("title", [*NOT_DECOR, "Royal Lakshmi Idol Temple Jhumka", "Radha Krishna Idol Necklace"])
 def test_a_fashion_product_that_mentions_a_frame_or_an_idol_stays(title: str) -> None:
     assert not is_religious_decor_item(title)
 
@@ -73,9 +73,22 @@ def test_a_fashion_product_that_mentions_a_frame_or_an_idol_stays(title: str) ->
         "Ganesha Idol Gift Hamper",
         "Necklace Display Statue",
         "Kum Kum Box",
+        # sold for an idol, or to dress one
+        "Necklace For Ganesha Idol",
+        "Mukut Mala For Durga Idol",
+        "Dress For Krishna Statue",
+        "Laddu Gopal Idol Dress",
+        "Laddu Gopal Idol Lehenga",
+        "Mata Rani Idol Dupatta",
+        "Lakshmi Idol Shawl",
+        # never a motif of something worn
+        "Silver Photo Frame Pendant",
+        "Wooden Photo-Frame Wall Watch",
+        "Couple Photo Frames Keychain",
+        "Kum Kum Box Necklace Set",
     ],
 )
-def test_decor_is_still_removed(title: str) -> None:
+def test_decor_is_removed(title: str) -> None:
     assert is_religious_decor_item(title)
 
 
