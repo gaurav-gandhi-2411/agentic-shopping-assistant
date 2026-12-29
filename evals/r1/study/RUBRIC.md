@@ -1,0 +1,64 @@
+# R1 failure study: how the answers are judged
+
+Pre-registered before the first of the 120 development queries was sent to the live product. It adds to
+`../README.md` and changes nothing in it: that file fixes the queries, the split and the run rules, but not how
+an answer is judged. A change to this file after the first run needs a dated note here, and the rows judged before
+the change are judged again.
+
+**Everything measured here is LLM consensus, not human judgement.**
+
+## Running the queries (`run_dev.py`)
+
+- Only `dev_120.jsonl`, and only when its sha256 equals the pin. The script never opens the held-out file.
+- Order: the ids sorted, then shuffled with seed 42. Each day takes the next 40, so any finished day is a
+  random sample of the 120.
+- One message per new conversation, as a demo visitor sends it. No follow-up message.
+- The run starts only when the newest canary of that UTC day has passed.
+- The rules of `../README.md` are checked in the live logs before the first query (clean 15 minutes) and before
+  every further one. The run stops for the day on: any model other than gpt-oss-20b, any 429, 100,000 tokens used
+  by all live traffic since the run began, a limit reached at the demo, or logs that cannot be read.
+- A query that got no complete answer is kept with its error and is not sent again. It counts as class `error`.
+
+## Checked by code, not by a judge
+
+| field | rule |
+|---|---|
+| `error` | no complete answer, or the "busy" text |
+| `no_products` | a complete answer without a product card |
+| `card_over_budget` | the judges of the query set agreed on an amount, and one card costs more than it |
+| `stale_row` | a card's product is absent from its store's complete sitemap, or was sold out, in the data of master rehearsal 52312146949 (2026-12-28) |
+
+`stale_row` is a tag next to the classes, not a class. It is reported on its own, because the index changes at the
+rollout. A row that went stale after 2026-12-28 is not seen.
+
+## Judged (`judge.py`)
+
+Three local models from three families, the same as for the query set: qwen2.5:14b, gemma2:9b, llama3.1:8b.
+Temperature 0, seed 42, one transcript per call, the prompt in `judge_prompt.txt`. **Blind:** a judge sees the
+shopper's message, the reply and the cards (title, type, gender or department, colour, price, store). It is not told which
+product this is, what the other judges said, what the code checks found, or that failures are looked for in
+particular.
+
+| class | true when |
+|---|---|
+| `wrong_gender` | a card is for a gender that the message rules out |
+| `wrong_item` | the cards are not the kind of item asked for |
+| `wrong_occasion` | the cards do not suit the named function, role or tradition |
+| `missed_constraint` | a stated colour, fabric, style, size, fit or modesty wish is ignored |
+| `over_budget` | the cards, or the look together when the budget is for all of it, exceed the stated amount |
+| `incomplete` | several functions, people or pieces were asked for and only some are covered |
+| `misleading_text` | the reply says something the cards contradict, or invents a fact |
+| `unhelpful_text` | the reply does not answer the question asked (for example what is appropriate to wear) |
+
+A class holds when at least 2 judges say so. At least 2 valid verdicts are needed; otherwise the transcript is
+`unjudged` and is reported as such. A transcript may have several classes.
+
+## Reporting (`taxonomy.py`)
+
+- Per class: count, share of the transcripts, and a Wilson 95% interval. A transcript with no class and no code
+  check is `no failure found`.
+- Agreement per class: Fleiss kappa, and the share of transcripts where all three agree. **A class with kappa below
+  0.40 is reported as "judges do not agree" and is not used to rank fixes.**
+- Slices: failure class, gender group and explicit budget. Category is descriptive only (`../README.md`).
+- Examples: the first 5 transcripts of the class in run order, so they are not picked by hand.
+- Transcripts that carry `stale_row` are counted separately in every class.
