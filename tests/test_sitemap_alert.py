@@ -58,7 +58,7 @@ def test_issue_carries_every_number_and_the_failing_children() -> None:
             {
                 **ALERT,
                 "slug": "libas",
-                "reason": "listed_below_floor",
+                "reason": "not_corroborated",
                 "listed": 300,
                 "ratio": 0.173,
                 "children": [],
@@ -78,8 +78,8 @@ def test_issue_carries_every_number_and_the_failing_children() -> None:
         "/sitemap_products_2.xml -> 503",
     ):
         assert part in row
-    assert "| libas | listed_below_floor | 300 |" in body and "no child evidence" in body
-    assert "`listed_below_floor`" in body and "`sitemap_child_failed`" in body
+    assert "| libas | not_corroborated | 300 |" in body and "no child evidence" in body
+    assert "`not_corroborated`" in body and "`sitemap_child_failed`" in body
     assert body.index("| libas") < body.index("| mohanlalsons")  # sorted by store
 
 

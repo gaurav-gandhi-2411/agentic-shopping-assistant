@@ -276,28 +276,37 @@ Any change to them needs a dated amendment here, before the run it would affect.
   It exits 2 when counts, id order or dims disagree. `seed_from_bucket.py` then keeps only the rows
   prod serves (stores in `public_stores()`): the stored index also holds four non-public stores
   (23,018 of 112,425 rows on 2026-12-26) that the API drops at load, leaving the 89,407 served rows.
-- **Rule.** For every store with an incremental feed (partial AND ok), base rows whose handle is absent
-  from the store's current sitemap are dropped ONLY when BOTH hold:
-  (a) the sitemap read is complete: every product child sitemap answered HTTP 200 and parsed
-  (`delta_fetch` records `sitemap_children`: path, verdict, http status, parsed, handle count; a child
-  not requested, non-200, unparsed, or no evidence at all is incomplete); and
-  (b) listed >= 0.8 x previous known, where listed = handles in the sitemap and **previous known = the
-  store's row count in the previous state (the base)**. On the first run the base is the seeded state,
-  so previous known is the **seeded served row count** of the store (the report labels it
-  `previous_known_source: seeded_served`; later runs say `state`). The comparison is integer
-  (`listed * 100 >= previous * 80`), so exactly 0.8 applies and 79 of 100 does not.
+- **Rule (since 2026-12-30; it replaces the 0.8 floor registered on 2026-12-16).** Registered in
+  `docs/ops/first-gated-rollout.md`, sections 5.1 to 5.4; the code is `src/refresh/drop_rule.py` (pure) and
+  `incremental.plan_sitemap_drop`. In short:
+  - The store's **complete sitemap** is the source of truth. Complete: every product child sitemap answered
+    HTTP 200 and parsed (`delta_fetch` records `sitemap_children`: path, verdict, http status, parsed, handle
+    count; a child not requested, non-200, unparsed, or no evidence at all is incomplete). It is read before
+    anything else, once per run; a listing read earlier on the same UTC day may stand in (`listing_reused`).
+  - A base row it does not list is a **drop candidate**, unless its product was fetched in the run under a
+    handle that is listed (renamed: updated). A product it does not list is never added.
+  - **No trigger:** the candidates drop. **Any trigger** (listed < 0.8 x rows held; listed < 0.8 x the last
+    count; candidates > 20% of the rows held): they drop only when a fixed-seed sample of 40 has 36 dead links
+    (all of them and 90%, rounded up, when there are fewer than 40), and only in a run that read the sitemap
+    itself. Until then every row is carried and an alert is raised.
+  - The sample is collected by `scripts/ops/drop_evidence.py` between the fetch and the build, over as many
+    runs as its links need, valid for 7 days from its oldest link. It travels in the artifact
+    `catalogue-refresh-evidence` (input `evidence_run_id`). The last listed count is saved with the crawl
+    positions (`previous_listed`) and moves after a fall only when a published build dropped the rows.
+  - The comparisons are integer and strict, so exactly 0.8 x and exactly 20% do not trigger.
 - **Handle comparison (2026-12-27).** Both sides are compared as decoded text in Unicode NFC
   (`delta.canonical_handle`): a feed gives `blissterry™-joggers`, a sitemap lists
   `blissterry%E2%84%A2-joggers`. No threshold changes. 8 served rows have such a handle.
 - **Otherwise** nothing is dropped for that store: its rows are kept (`known_ids` never drops rows),
   and the report records the refusal. Reasons, in the order checked:
-  `no_sitemap` (not an alert), `sitemap_not_complete`, `sitemap_child_failed`, `sitemap_empty`,
-  `listed_below_floor`, `no_handle_overlap` (listed >= 0.8 x previous but no stored handle matches:
-  likely a key mismatch). Per store the report carries `sitemap_note`, `sitemap_listed`,
+  `no_sitemap`, `sitemap_not_complete`, `sitemap_child_failed`, `sitemap_empty`, `not_corroborated`; for a
+  store that stopped before its sitemap could be used, `store_stopped`. Per store the report carries
+  `sitemap_note`, `triggers`, `corroboration` (the sample's verdict), `candidates`, `candidates_carried`,
+  `feed_only_skipped`, `sitemap_listed`,
   `previous_known`, `previous_known_source`, `sitemap_ratio`, `base_rows`, `base_matched`,
   `base_absent`, `sitemap_dropped`; every refusal is also an entry of `sitemap_alerts` (reason, listed,
-  previous known, ratio, floor percent, child statuses). A stopped store (HTTP error, sitemap child
-  failing) is carried whole and still raises an alert when its child evidence shows a failure.
+  previous known, ratio, triggers, candidates, sample verdict, child statuses). A stopped store is carried
+  whole and always raises an alert (an opted-out store does not).
 - **Alert.** `src/refresh/sitemap_alert.py` renders the prod-alert issue (stable title, one row per
   store with the numbers above) from `sitemap_alerts`; `python -X utf8 -I -m src.refresh.sitemap_alert
   --report out/report.json --out issue.json` (without `-I`: isolated mode drops the working

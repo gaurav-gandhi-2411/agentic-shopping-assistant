@@ -99,28 +99,32 @@ def test_page_cap_error_switches_to_the_sitemap_and_finishes_across_runs(tmp_pat
 
 
 def test_a_cap_error_below_the_cap_is_a_plain_http_error_not_a_fallback() -> None:
+    inner = capped_site()
+
     def handler(url: str) -> rf.HttpResponse:
-        if url.endswith("/robots.txt"):
-            return ROBOTS
+        if "/products.json" not in url:
+            return inner(url)
         page = int(url.rsplit("page=", 1)[1])
         if page > 3:
             return rf.HttpResponse(400, {}, "boom")
         return rf.HttpResponse(200, {}, json.dumps({"products": [product(page * 100 + i) for i in range(PAGE)]}))
 
     row = df.fetch_store(fetcher(Net(handler)), REC, None, 60, None)
-    assert row["status"] == rf.HTTP_ERROR and row["mode"] == "crawl" and row["meta"] is None
+    assert row["status"] == rf.HTTP_ERROR and row["mode"] == "sitemap+crawl" and row["meta"] is None
     assert "HTTP 400 on page 4: boom" in row["detail"]
 
 
-def test_sitemap_failure_after_the_cap_keeps_the_pages_already_crawled() -> None:
+def test_the_cap_with_an_unusable_sitemap_keeps_the_pages_and_reads_nothing_twice() -> None:
     inner = capped_site()
 
     def handler(url: str) -> rf.HttpResponse:
-        return rf.HttpResponse(500, {}, "sitemap down") if url.endswith("/sitemap.xml") else inner(url)
+        return rf.HttpResponse(404, {}, "none") if url.endswith("/sitemap.xml") else inner(url)
 
-    row = df.fetch_store(fetcher(Net(handler)), REC, None, 60, None)
+    net = Net(handler)
+    row = df.fetch_store(fetcher(net), REC, None, 60, None)
     assert row["status"] == df.PARTIAL and row["items"] == CAP and "sitemap.xml" in row["detail"]
-    assert row["meta"]["crawl"] == "sitemap" and row["meta"]["next_page"] == CAP // PAGE + 1
+    assert row["meta"]["crawl"] == "sitemap" and net.count("/sitemap.xml") == 1
+    assert row["meta"]["handles"] == {}  # the builder adds none of them: still new next time
 
 
 def test_error_detail_reaches_the_markdown_table() -> None:

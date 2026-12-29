@@ -21,6 +21,7 @@ from typing import Any, Protocol
 import numpy as np
 import pandas as pd
 
+from src.refresh import drop_rule
 from src.refresh.delta import canonical_handle
 from src.refresh.gender_hygiene import (
     AMBIGUOUS,
@@ -33,19 +34,14 @@ from src.refresh.state import SEED_CONTENT_HASH, IndexState, StateRow
 OK = "ok"
 SITEMAP_INVALID = "sitemap_invalid"  # answered, but not a whole, followable sitemap (delta_fetch)
 PARTIAL = "partial"  # incremental fetch stopped early (budget / 429): progress kept, cursor saved
+OPTED_OUT = "opted_out"  # not refreshed at all, by registry: no alert
 SHRINK_GUARD_RATIO = 0.5  # an "ok" store below this share of its previous rows is carried over
 SHRINK_GUARD_MIN_PREVIOUS = 20  # ... but only when it had at least this many rows
-# LARGE-DROP RULE (architect decision, pre-registered 2026-12-16 in docs/ops/incremental-build-rules.md
-# section 8, before the first gated rollout). For every store with an incremental feed (partial AND
-# ok) the BASE rows whose handle is absent from the store's CURRENT sitemap are dropped ONLY when
-#   (a) the sitemap read is complete: every child sitemap answered HTTP 200 and parsed, and
-#   (b) listed >= 0.8 x previous known, where listed = handles in the sitemap and previous known =
-#       the store's row count in the previous state (the BASE). On the first rollout run the base is
-#       the state seeded from the served catalogue (rows carry content_hash SEED_CONTENT_HASH), so
-#       previous known = the SEEDED SERVED row count of the store.
-# Otherwise nothing is dropped for that store, its rows are kept, and the refusal (reason, listed,
-# previous known, ratio, child statuses) goes to the report's ``sitemap_alerts`` for a prod-alert issue.
-SITEMAP_LISTED_FLOOR_PERCENT = 80  # integer compare: listed * 100 >= previous * 80, no float edge
+# DROP RULE (docs/ops/first-gated-rollout.md section 5.4; the pure part is drop_rule.py). The store's
+# complete sitemap is the source of truth: a base row it does not list is a drop candidate, whether
+# the feed still shows it or not. Candidates drop on absence alone, unless a trigger holds; then only
+# after a sample of them passed. Without a complete sitemap nothing is added or dropped, and every
+# refusal goes to the report's ``sitemap_alerts`` for a prod-alert issue.
 
 log = logging.getLogger(__name__)
 
@@ -85,9 +81,9 @@ class FeedStore:
     # When set, called once for this store instead of reading ``products`` (keeps the raw JSON of
     # all stores from sitting in memory at once; ``products`` is then empty).
     loader: Callable[[], list[dict]] | None = None
-    # Handles of the store's CURRENT full sitemap (every product sitemap read this run) and whether
-    # that read is affirmed complete. An incremental store drops base rows absent from it; ``None``,
-    # an empty set or ``sitemap_complete=False`` means "could not verify": nothing is dropped.
+    # Handles of the store's CURRENT full sitemap (every product sitemap read) and whether that read
+    # is affirmed complete. ``None``, an empty set or ``sitemap_complete=False`` means "could not
+    # verify": nothing is dropped and nothing new is added.
     sitemap_handles: frozenset[str] | None = None
     sitemap_complete: bool = False
     # Per-child-sitemap evidence from the fetch (path, verdict, status, parsed, handles); None when
@@ -97,6 +93,10 @@ class FeedStore:
     # since 2026-12-20: it no longer lets ``known_ids`` drop rows (``known_ids_would_drop`` counts
     # them); a complete sitemap is the only absence-based drop.
     known_authoritative: bool = False
+    # The listing was read by an earlier run of the same UTC day: a triggered store may not drop on it.
+    listing_reused: bool = False
+    # The store's drop evidence (drop_rule.py), None when there is none.
+    evidence: dict[str, Any] | None = None
 
 
 @dataclass
@@ -105,6 +105,7 @@ class BuildResult:
 
     state: IndexState
     report: dict[str, Any]
+    evidence: dict[str, dict[str, Any]] = field(default_factory=dict)  # per store, for the next run
 
 
 def _price(p: dict) -> float | None:
@@ -126,13 +127,14 @@ def _tags(p: dict) -> list[str]:
 def item_view(p: dict) -> dict[str, Any]:
     """The hashed fields of a Shopify product, plus whether it is purchasable (in stock, priced).
 
-    ``tags`` is carried for gender hygiene and ``image_url`` for reference; neither is hashed.
+    ``handle`` (the link), ``tags`` (gender hygiene) and ``image_url`` (reference) are not hashed.
     """
     variants = p.get("variants") or []
     images = p.get("images") or []
     price = _price(p)
     return {
         "id": str(p.get("id", "")),
+        "handle": canonical_handle(str(p.get("handle") or "")),
         "title": str(p.get("title", "")).strip(),
         "price": price,
         "available": any(v.get("available") is True for v in variants),
@@ -179,7 +181,7 @@ APPLIED = "applied"  # sitemap_note: the drop rule ran and nothing unusual happe
 
 @dataclass
 class SitemapPlan:
-    """Verdict of the large-drop rule for one store (see ``SITEMAP_LISTED_FLOOR_PERCENT``)."""
+    """Verdict of the drop rule for one store."""
 
     drop: set[str]
     note: str
@@ -188,11 +190,14 @@ class SitemapPlan:
     listed: int = 0  # handles in the sitemap
     previous_known: int = 0  # the store's row count in the base (seeded served count on run one)
     ratio: float | None = None  # listed / previous_known
+    candidates: set[str] = field(default_factory=set)  # absent and not renamed
+    triggers: list[str] = field(default_factory=list)
+    corroboration: str = ""  # the sample's verdict; "" when no trigger holds
 
     @property
     def refused(self) -> bool:
-        """True when the rule could not be applied (everything but ``applied`` / ``no_sitemap``)."""
-        return self.note not in (APPLIED, "no_sitemap")
+        """True when the rule could not be applied."""
+        return self.note != APPLIED
 
 
 def children_complete(children: list[dict[str, Any]] | None) -> bool:
@@ -209,26 +214,47 @@ def children_complete(children: list[dict[str, Any]] | None) -> bool:
     )
 
 
+def drop_candidates(
+    handles_by_id: dict[str, str], listed: frozenset[str], fetched: dict[str, str]
+) -> set[str]:
+    """Ids of the held rows the sitemap does not list and that were not renamed: no product with the
+    same id was fetched in this run under a handle the sitemap lists. All handles are canonical;
+    a held row without a handle cannot be checked and is no candidate."""
+    return {
+        aid
+        for aid, h in handles_by_id.items()
+        if h and h not in listed and fetched.get(aid, "") not in listed
+    }
+
+
+def row_handle(row: dict) -> str:
+    """The canonical handle of a catalogue row, "" when it has none."""
+    h = row.get("pdp_handle")
+    return canonical_handle(h) if isinstance(h, str) and h else ""
+
+
 def plan_sitemap_drop(
     prev_rows: dict[str, StateRow],
     handles: frozenset[str] | None,
     complete: bool,
     children: list[dict[str, Any]] | None = None,
+    *,
+    fetched: dict[str, str] | None = None,
+    evidence: dict[str, Any] | None = None,
+    listing_reused: bool = False,
+    now: datetime | None = None,
 ) -> SitemapPlan:
-    """The large-drop rule: which base rows to drop for ``handles`` (the current sitemap), or why not.
+    """Which base rows may drop for ``handles`` (the store's sitemap), or why not.
 
-    Drops base rows whose ``pdp_handle`` is absent from the sitemap only when the read is complete
-    (``complete`` AND ``children_complete(children)``) and listed >= 80% of the previous known count
-    (``len(prev_rows)``). Rows without a handle cannot be checked and are kept. Notes, in the order
-    checked: ``no_sitemap``, ``sitemap_not_complete`` (flag false), ``sitemap_child_failed`` (a child
-    not 200 / not parsed / not requested, or no per-child evidence), ``sitemap_empty``,
-    ``listed_below_floor`` (count collapse: listed < 0.8 x previous known), ``no_handle_overlap``
-    (handles never match: likely a key mismatch) and ``applied``.
+    ``fetched``: article id -> canonical handle of this run's products. Notes, in the order checked:
+    ``no_sitemap``, ``sitemap_not_complete`` (flag false), ``sitemap_child_failed`` (a child not 200 /
+    not parsed / not requested, or no per-child evidence), ``sitemap_empty``, ``not_corroborated``
+    (a trigger holds and no sample has passed: see ``corroboration``) and ``applied``.
     """
     previous = len(prev_rows)
-    listed = len(handles) if handles else 0
-    ratio = round(listed / previous, 4) if previous else None
-    plan = SitemapPlan(set(), "no_sitemap", 0, 0, listed, previous, ratio)
+    listed = frozenset(canonical_handle(h) for h in handles or ())
+    ratio = round(len(listed) / previous, 4) if previous else None
+    plan = SitemapPlan(set(), "no_sitemap", 0, 0, len(listed), previous, ratio)
     if handles is None:
         return plan
     if not complete:
@@ -237,27 +263,31 @@ def plan_sitemap_drop(
     if not children_complete(children):
         plan.note = "sitemap_child_failed"
         return plan
-    if not handles:
+    if not listed:
         plan.note = "sitemap_empty"
         return plan
-    if listed * 100 < previous * SITEMAP_LISTED_FLOOR_PERCENT:
-        plan.note = "listed_below_floor"
+    held = {aid: row_handle(r.row) for aid, r in prev_rows.items()}
+    plan.matched = sum(1 for h in held.values() if h in listed)
+    plan.absent = sum(1 for h in held.values() if h and h not in listed)
+    plan.candidates = drop_candidates(held, listed, fetched or {})
+    evidence = evidence or {}
+    plan.triggers = drop_rule.triggers(
+        previous, len(listed), evidence.get("previous_listed"), len(plan.candidates)
+    )
+    plan.note, plan.drop = APPLIED, set(plan.candidates)
+    if not plan.triggers or not plan.candidates:
         return plan
-    listed_handles = {canonical_handle(h) for h in handles}
-    absent: set[str] = set()
-    for aid, r in prev_rows.items():
-        h = r.row.get("pdp_handle")
-        if not isinstance(h, str) or not h:
-            continue
-        if canonical_handle(h) in listed_handles:
-            plan.matched += 1
-        else:
-            absent.add(aid)
-    plan.absent = len(absent)
-    if previous >= SHRINK_GUARD_MIN_PREVIOUS and plan.matched == 0:
-        plan.note = "no_handle_overlap"
-        return plan
-    plan.drop, plan.note = absent, APPLIED
+    sample = evidence.get("sample")
+    plan.corroboration = drop_rule.verdict(
+        sample, plan.candidates, now or datetime.now(timezone.utc)
+    )
+    if plan.corroboration == drop_rule.PASSED and listing_reused:
+        plan.corroboration = drop_rule.LISTING_REUSED
+    if plan.corroboration == drop_rule.PASSED:
+        assert sample is not None  # noqa: S101 - a passed verdict has a sample
+        plan.drop &= set(sample["candidates"])  # rows that left later have no evidence
+    else:
+        plan.drop, plan.note = set(), "not_corroborated"
     return plan
 
 
@@ -279,7 +309,9 @@ def alert_entry(
         "previous_known": plan.previous_known,
         "previous_known_source": previous_known_source(prev_rows),
         "ratio": plan.ratio,
-        "floor_percent": SITEMAP_LISTED_FLOOR_PERCENT,
+        "triggers": plan.triggers,
+        "corroboration": plan.corroboration,
+        "candidates": len(plan.candidates),
         "children": children or [],
     }
 
@@ -311,9 +343,14 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "base_matched": 0,
         "base_absent": 0,
         "sitemap_dropped": 0,
-        # base rows whose handle is absent from the sitemap but whose id was fetched this run: never
-        # dropped (a fetched product is by definition listed), e.g. a renamed handle
+        # base rows whose handle is absent from the sitemap but whose product was fetched this run under
+        # a handle it lists: renamed, so updated and never dropped
         "sitemap_absent_refetched": 0,
+        "triggers": [],  # why the store's drops need corroboration (drop_rule.triggers)
+        "corroboration": "",  # verdict of its sample, "" when no trigger holds
+        "candidates": 0,  # base rows the drop rule is about: absent and not renamed
+        "candidates_carried": 0,  # of those, still in the index
+        "feed_only_skipped": 0,  # new products the complete sitemap does not list: not added
         "sitemap_listed": 0,  # handles in the current sitemap
         "previous_known": 0,  # rows in the base: the count the 0.8 floor is measured against
         "previous_known_source": "state",  # seeded_served on the first rollout run
@@ -334,8 +371,13 @@ def build_incremental(
     embedder: Embedder,
     *,
     clock: Callable[[], float] = time.monotonic,
+    now: datetime | None = None,
+    executes_drops: bool = False,
 ) -> BuildResult:
     """Produce the new index state from ``feeds`` and the previous state ``prev``.
+
+    ``executes_drops``: this build is published. Only then does a corroborated drop move the
+    frozen listed count (``drop_rule.next_previous``).
 
     Stores are processed in slug order and rows embedded in article-id order, so the same inputs
     always embed the same items.
@@ -350,6 +392,8 @@ def build_incremental(
     corrections: list[dict[str, Any]] = []
     warnings: list[str] = []
     alerts: list[dict[str, Any]] = []
+    now = now or datetime.now(timezone.utc)
+    evidence = {f.slug: f.evidence for f in feeds if f.evidence is not None}
 
     for slug in slugs:
         feed = feed_by_slug.get(slug)
@@ -370,32 +414,31 @@ def build_incremental(
                 "sitemap_dropped",
                 "known_ids_would_drop",
                 "feed_absent_would_drop",
+                "feed_only_skipped",
             ):
                 rep[k] = 0
+            evidence.pop(slug, None)
+            if feed is not None and feed.evidence is not None:
+                evidence[slug] = feed.evidence  # nothing was decided for the store in this run
             out_rows.extend(prev_rows[k] for k in sorted(prev_rows))
 
-        if feed is not None and feed.status == PARTIAL and not feed.incremental:
-            # A PARTIAL whole-feed fetch saw only part of the store: absence proves nothing.
-            carry("partial_not_incremental")
-            continue
-        if feed is None or feed.status not in (OK, PARTIAL):
-            # A stopped store is carried whole; a failed child sitemap is still an alert (numbers),
-            # and so is a sitemap that answered but was not a whole, followable one.
-            if st_status == SITEMAP_INVALID:
-                plan = SitemapPlan(set(), "sitemap_not_complete", 0, 0, 0, len(prev_rows), None)
-                rep["sitemap_note"] = plan.note
-                alerts.append(
-                    alert_entry(slug, plan, prev_rows, feed.sitemap_children if feed else None)
-                )
-            elif (
-                feed is not None
-                and feed.sitemap_children
-                and not children_complete(feed.sitemap_children)
-            ):
-                plan = SitemapPlan(set(), "sitemap_child_failed", 0, 0, 0, len(prev_rows), None)
+        partial_whole_feed = (
+            feed is not None and feed.status == PARTIAL and not feed.incremental
+        )  # saw only part of the store: absence proves nothing
+        if feed is None or partial_whole_feed or feed.status not in (OK, PARTIAL):
+            # A stopped store is carried whole. Its sitemap was not usable in this run, whatever the
+            # reason: that is an alert too, or the store would stay unrefreshed and nobody would know.
+            if feed is not None and prev_rows and st_status != OPTED_OUT:
+                if st_status == SITEMAP_INVALID:
+                    why = "sitemap_not_complete"
+                elif feed.sitemap_children and not children_complete(feed.sitemap_children):
+                    why = "sitemap_child_failed"
+                else:
+                    why = "store_stopped"
+                plan = SitemapPlan(set(), why, 0, 0, 0, len(prev_rows), None)
                 rep["sitemap_note"] = plan.note
                 alerts.append(alert_entry(slug, plan, prev_rows, feed.sitemap_children))
-            carry(st_status)
+            carry("partial_not_incremental" if partial_whole_feed else st_status)
             continue
 
         products = feed.loader() if feed.loader is not None else feed.products
@@ -408,9 +451,41 @@ def build_incremental(
             1 for it in items.values() if not it["availability_known"]
         )
         candidates = {i: it for i, it in items.items() if it["available"] and it["price"]}
+        plan = SitemapPlan(set(), "no_sitemap")
+        if feed.incremental:
+            plan = plan_sitemap_drop(
+                prev_rows,
+                feed.sitemap_handles,
+                feed.sitemap_complete,
+                feed.sitemap_children,
+                fetched={i: it["handle"] for i, it in items.items()},
+                evidence=feed.evidence,
+                listing_reused=feed.listing_reused,
+                now=now,
+            )
+            # Only what the complete sitemap lists is added. Without one, nothing is.
+            usable = plan.note in (APPLIED, "not_corroborated")
+            listed = frozenset(map(canonical_handle, feed.sitemap_handles or ()))
+            feed_only = {
+                i
+                for i, it in candidates.items()
+                if i not in prev_rows and not (usable and it["handle"] in listed)
+            }
+            rep["feed_only_skipped"] = len(feed_only)
+            candidates = {
+                i: it for i, it in candidates.items() if i not in feed_only and i not in plan.drop
+            }
         hashes = {i: content_hash(it) for i, it in candidates.items()}
+
+        def _same_link(aid: str) -> bool:
+            old, new = row_handle(prev_rows[aid].row), candidates[aid]["handle"]
+            return not old or not new or old == new
+
+        # the hash does not cover the handle: a renamed product is changed even if nothing else is
         unchanged = {
-            i for i, h in hashes.items() if i in prev_rows and prev_rows[i].content_hash == h
+            i
+            for i, h in hashes.items()
+            if i in prev_rows and prev_rows[i].content_hash == h and _same_link(i)
         }
         todo = [
             p
@@ -423,12 +498,12 @@ def build_incremental(
         retained: set[str] = set()
         sitemap_dropped: set[str] = set()
         if feed.incremental:
-            plan = plan_sitemap_drop(
-                prev_rows, feed.sitemap_handles, feed.sitemap_complete, feed.sitemap_children
-            )
             note = plan.note
-            sitemap_dropped = plan.drop - set(items)  # a fetched product is by definition listed
+            sitemap_dropped = plan.drop
             rep.update(
+                triggers=plan.triggers,
+                corroboration=plan.corroboration,
+                candidates=len(plan.candidates),
                 sitemap_note=note,
                 base_rows=len(prev_rows),
                 base_matched=plan.matched,
@@ -438,10 +513,22 @@ def build_incremental(
                 previous_known_source=previous_known_source(prev_rows),
                 sitemap_ratio=plan.ratio,
             )
-            if plan.refused:
+            if note in (APPLIED, "not_corroborated"):
+                last = (feed.evidence or {}).get("previous_listed")
+                evidence[slug] = {
+                    "previous_listed": drop_rule.next_previous(
+                        last,
+                        plan.listed,
+                        executed=executes_drops and plan.corroboration == drop_rule.PASSED,
+                    ),
+                    "sample": (feed.evidence or {}).get("sample") if plan.triggers else None,
+                }
+            if plan.refused and prev_rows:
+                why = ", ".join([*plan.triggers, f"evidence {plan.corroboration}"])
                 msg = (
-                    f"{slug}: sitemap drop REFUSED ({note}): listed={plan.listed} "
-                    f"previous_known={plan.previous_known} ratio={plan.ratio}; base rows kept"
+                    f"{slug}: sitemap drop REFUSED ({note}{': ' + why if plan.triggers else ''}): "
+                    f"listed={plan.listed} previous_known={plan.previous_known} "
+                    f"ratio={plan.ratio}; base rows kept"
                 )
                 warnings.append(msg)
                 log.warning(msg)
@@ -467,7 +554,7 @@ def build_incremental(
                 rep["known_ids_would_drop"] = sum(1 for i in retained if i not in feed.known_ids)
             rep["retained"] = len(retained)
             rep["sitemap_dropped"] = len(sitemap_dropped)
-            rep["sitemap_absent_refetched"] = len(plan.drop & set(items))
+            rep["sitemap_absent_refetched"] = plan.absent - len(plan.candidates)
         else:
             # Whole-feed (legacy fetch_pass) read: it has no sitemap, and absence from a feed never
             # proves a product gone (architect rule), so unfetched base rows are carried. The count
@@ -478,6 +565,7 @@ def build_incremental(
             rep["feed_absent_would_drop"] = sum(1 for i in retained if i not in items)
             rep["retained"] = len(retained)
         kept_ids = unchanged | set(prepared) | retained
+        rep["candidates_carried"] = len(plan.candidates & kept_ids)
         # Rows dropped because the full sitemap no longer lists them are verified removals, not a
         # suspicious shrink: they must not trip the guard (mohanlalsons: ~94% of its rows are gone).
         if len(prev_rows) >= SHRINK_GUARD_MIN_PREVIOUS and (
@@ -579,6 +667,8 @@ def build_incremental(
         "base_matched",
         "base_absent",
         "sitemap_dropped",
+        "candidates_carried",
+        "feed_only_skipped",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",
@@ -601,9 +691,12 @@ def build_incremental(
     for f in feeds:
         if f.meta is not None and f.status in (OK, PARTIAL) and f.slug not in carried:
             store_meta[f.slug] = f.meta
+    for slug, found in evidence.items():  # the count the next run compares its sitemap with
+        if slug in store_meta and found["previous_listed"] is not None:
+            store_meta[slug] = {**store_meta[slug], "previous_listed": found["previous_listed"]}
     model = str(getattr(embedder, "model", "")) or prev.embedder_model
     return BuildResult(
-        IndexState(out_rows, status, built_at, store_meta, embedder_model=model), report
+        IndexState(out_rows, status, built_at, store_meta, embedder_model=model), report, evidence
     )
 
 
@@ -619,6 +712,8 @@ def to_markdown(report: dict[str, Any]) -> str:
         "base_matched",
         "base_absent",
         "sitemap_dropped",
+        "candidates_carried",
+        "feed_only_skipped",
         "availability_unknown",
         "carried_over",
         "retained",
@@ -630,6 +725,7 @@ def to_markdown(report: dict[str, Any]) -> str:
         "texts_embedded",
         "vectors_reused",
         "sitemap_note",
+        "corroboration",
     )
     lines = [
         "# Incremental build report",

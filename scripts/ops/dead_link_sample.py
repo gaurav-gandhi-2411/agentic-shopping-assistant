@@ -19,8 +19,9 @@ identified User-Agent, robots.txt check and <= 1 request/s per domain as the fee
 that domain for the run (no retry, no probing). Output: status counts per store. The client does not
 follow redirects; ``check`` follows one only to the store's own site (bare host or www alias, https)
 once that host's robots.txt is read and allows the target, at most ``rf.MAX_REDIRECTS`` hops, and
-shows the final status, so a product that redirects to a live page counts as 200. Any other redirect
-is ``redirect_refused`` (not dead); only 404/410 (and network errors) are reported as dead.
+shows the final status. What counts as dead is defined once, in ``src/refresh/dead_links.py``: 404, 410,
+or a redirect that ends on a page that is not a product page. Any other redirect is ``redirect_refused``
+(not dead). Dead rates are reported raw and weighted by each store's share of the sampled population.
 """
 
 from __future__ import annotations
@@ -47,9 +48,13 @@ from src.config.store_registry import (  # noqa: E402
     public_stores,
     refreshable_stores,
 )
+from src.refresh import dead_links as dead  # noqa: E402
 from src.refresh.delta import canonical_handle, handle_path  # noqa: E402
 
 MAX_URLS = 40
+# Most links one store gets, per sample (architect decision 1 of 2026-12-29). Together they are
+# ``delta_fetch.SAMPLE_LINKS``, whose requests the fetch leaves unspent.
+PER_STORE, PER_STORE_CARRIED = 1, 5
 BUDGET_USED = "budget_used"  # a request the link needed did not fit the cap: not judged
 # Cap of a store with no record in the run's fetch summary: the lowest budget the refresh gives any
 # store (``delta_fetch.SLOW_STORE_REQUESTS``).
@@ -68,20 +73,24 @@ def make_sample(catalogue: Path, n: int = MAX_URLS) -> list[dict[str, str]]:
     return _stratified(df.drop_duplicates("article_id"), n)
 
 
-def _stratified(df: Any, n: int) -> list[dict[str, str]]:
+def _stratified(df: Any, n: int, per_store: int = MAX_URLS) -> list[dict[str, str]]:
     """Seeded sample of a frame (article_id, pdp_handle, store[, carried_over]): one row per store
-    first (stores in name order), then random fill up to ``n``. Deterministic for a given frame."""
+    first (stores in name order), then random fill up to ``n``, at most ``per_store`` rows of one
+    store. Deterministic for a given frame."""
     if df.empty:
         return []
     first = df.groupby("store", group_keys=False).sample(n=1, random_state=SEED)
     first = first.sort_values("store").head(n)
     rest = df.drop(first.index)
-    fill = rest.sample(n=min(max(n - len(first), 0), len(rest)), random_state=SEED)
+    rest = rest.sample(frac=1, random_state=SEED)
+    fill = rest[rest.groupby("store").cumcount() < per_store - 1].head(max(n - len(first), 0))
+    population = df["store"].value_counts()
     out = []
     for r in [*first.itertuples(index=False), *fill.itertuples(index=False)]:
         dom = STORE_REGISTRY[r.store].domain
         item = {"store": r.store, "article_id": str(r.article_id),
                 "url": f"https://{dom}/products/{handle_path(canonical_handle(str(r.pdp_handle)))}"}
+        item["population"] = int(population[r.store])  # type: ignore[assignment]
         if hasattr(r, "carried_over"):
             item["carried_over"] = bool(r.carried_over)  # type: ignore[assignment]
         out.append(item)
@@ -131,7 +140,8 @@ def make_sample_from_state(
     df = pd.DataFrame(recs, columns=["article_id", "pdp_handle", "store", "carried_over"])
     ok = public_stores() & refreshable_stores()
     df = df[df["store"].isin(ok) & df["pdp_handle"].notna() & (df["pdp_handle"] != "")]
-    return _stratified(df.drop_duplicates("article_id"), n)
+    per_store = PER_STORE_CARRIED if carried_only else PER_STORE
+    return _stratified(df.drop_duplicates("article_id"), n, per_store)
 
 
 class RequestNotSentError(rf.NetworkError):
@@ -145,6 +155,11 @@ def rate_limited_stores(fetch: dict[str, Any], earlier: list[dict[str, Any]]) ->
     return said_stop | {
         r["store"] for report in earlier for r in report["rows"] if r["status"] in RATE_LIMITED
     }
+
+
+def robots_of(fetch: dict[str, Any]) -> dict[str, str]:
+    """Host -> robots.txt as the fetch read it in this run ("" when the host has none)."""
+    return {h: t for s in fetch.get("stores", []) for h, t in s.get("robots_txt", {}).items()}
 
 
 def requests_left(
@@ -179,16 +194,23 @@ def check(
     throttle: rf.DomainThrottle | None = None,
     skip_stores: Collection[str] = (),
     left: dict[str, int] | None = None,
+    robots_txt: dict[str, str] | None = None,
+    limit: int = MAX_URLS,
 ) -> dict[str, Any]:
     """GET every sampled URL politely; return per-store status counts and the dead ones.
     Nothing at all is sent to ``skip_stores`` (see ``rate_limited_stores``).
 
     ``left`` (see ``requests_left``) is a hard cap per store on everything sent here, robots.txt
     and redirect hops included; a store it does not name has ``UNFETCHED_CAP``. A link whose
-    request does not fit is ``BUDGET_USED``: open, neither dead nor alive."""
+    request does not fit is ``BUDGET_USED``: open, neither dead nor alive.
+    ``robots_txt``: rules this run has already read (``robots_of``), not asked for again."""
     th = throttle or rf.DomainThrottle()
     headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
     robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
+    for known_host, text in (robots_txt or {}).items():
+        rules = urllib.robotparser.RobotFileParser()
+        rules.parse(text.splitlines())
+        robots[known_host] = rules
     stopped: set[str] = set()
     unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
     rows: list[dict[str, Any]] = []
@@ -245,9 +267,10 @@ def check(
     def fetch_status(url: str, domain: str) -> str:
         """GET ``url``. ``urllib_get`` no longer follows redirects, so each hop is checked here: it
         must stay on the store's site (bare host or www alias), https, and its host's robots.txt
-        must be read and allow it; otherwise ``redirect_refused`` (not counted as dead)."""
+        must be read and allow it; otherwise ``redirect_refused`` (not counted as dead). A 200
+        reached through a redirect onto a page that is not a product page is dead."""
         site = rf.site_key(domain)
-        for _ in range(rf.MAX_REDIRECTS + 1):
+        for hop in range(rf.MAX_REDIRECTS + 1):
             host = urlsplit(url).hostname or domain
             resp = get(url, host)
             sent["final_url"] = url
@@ -257,6 +280,9 @@ def check(
                 stopped.update((domain, host))  # stop this site politely, never re-probe
                 return "429"
             if resp.status not in rf.REDIRECT_STATUSES:
+                kind = dead.product_path_kind(urlsplit(url).path)
+                if hop and resp.status == 200 and kind != "product":
+                    return f"{dead.REDIRECT_NON_PRODUCT}:{kind}"
                 return str(resp.status)
             url, _why = rf.redirect_target(url, resp.headers.get("location"), site)
             if not url:
@@ -285,7 +311,7 @@ def check(
             return "robots_disallow"
         return fetch_status(url, domain)
 
-    for item in sample[:MAX_URLS]:
+    for item in sample[:limit]:
         domain = item["url"].split("/")[2]
         sent.update(requests=0, final_url="")
         status = BUDGET_USED
@@ -305,7 +331,8 @@ def check(
         "status_counts_carried_over": dict(Counter(r["status"] for r in carried)),
         "status_counts": dict(Counter(r["status"] for r in rows)),
         "per_store": {k: dict(v) for k, v in sorted(per_store.items())},
-        "dead": [r for r in rows if r["status"] in ("404", "410")],
+        "dead": [r for r in rows if dead.outcome(r["status"]) == dead.DEAD],
+        "dead_rate": dead.dead_rates(rows),
         "rows": rows,
     }
 
@@ -362,11 +389,18 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     # a store the fetch did not visit: the run's own limit still binds it
     unvisited = min(UNFETCHED_CAP, int(read[0].get("requests_per_store", UNFETCHED_CAP)))
     left = {i["store"]: unvisited for i in sample} | requests_left(read[0], read[1:], {})
-    report = check(sample, skip_stores=skip, left=left, **({"http_get": get} if get else {}))
+    report = check(
+        sample,
+        skip_stores=skip,
+        left=left,
+        robots_txt=robots_of(read[0]),
+        **({"http_get": get} if get else {}),
+    )
     args.out.write_text(json.dumps(report, indent=1), encoding="utf-8")
     lines = ["| store | status counts |", "|---|---|"]
     lines += [f"| {s} | {c} |" for s, c in report["per_store"].items()]
     print(f"dead-link sample: n={report['n']} {report['status_counts']}")
+    print(f"dead rate of the judged links: {report['dead_rate']}")
     print(
         f"carried-over rows sampled: {report['carried_over_sampled']} "
         f"{report['status_counts_carried_over']}"

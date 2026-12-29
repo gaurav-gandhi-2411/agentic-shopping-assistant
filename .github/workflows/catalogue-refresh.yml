@@ -1,9 +1,12 @@
 name: Catalogue refresh
+# scripts/ops/evidence_spacing.py finds earlier evidence-only runs by this title.
+run-name: "${{ inputs.evidence_only && 'Catalogue refresh: evidence only' || 'Catalogue refresh' }}"
 
 # Catalogue refresh (Wave 1b V3(c) publish + rollout, built on the incremental builder):
 #
 #   seed       master only: the previous index-state from the newest published build   (publisher SA, READ)
-#   build      fetch (delta_fetch) -> build (incremental_build) -> export the build dir  (NO cloud identity)
+#   build      fetch (delta_fetch) -> evidence for large drops (drop_evidence) -> build (incremental_build)
+#              -> export the build dir                                                    (NO cloud identity)
 #   publish    validate (orchestrator gates) -> create-only publish of builds/<id>/       (publisher SA)
 #   preflight  the previous revision's pinned build must still exist                      (deployer + publisher)
 #   rollout    deploy.yml in index-rollout mode: same image, new revision pinned          (deployer SA)
@@ -30,6 +33,11 @@ name: Catalogue refresh
 # objects create/get/list/update on the index bucket only, no delete) must be created by GG before
 # the first run on master. Every job that needs it fails with an explicit message when the auth step
 # fails; none falls back to another identity (the deployer cannot read the bucket by design).
+#
+# EVIDENCE-ONLY RUNS (input `evidence_only`, docs/ops/first-gated-rollout.md section 5.4): sitemap and link
+# samples of the named stores, no feed crawl, no build, nothing published. Master only, at most two per
+# UTC day, 8 hours apart. Pass the run id of the newest run with evidence as `evidence_run_id` to every
+# later run, or the samples start again.
 #
 # Failure -> exactly one `prod-alert` issue per alert (opened, or commented on if already open); a
 # later successful run closes it. A failed refresh changes nothing in prod.
@@ -69,6 +77,14 @@ on:
       prev_run_id:
         description: "Optional run id of a previous catalogue-refresh run: continues its crawl (cursors, state, raw pages). Empty on master = seed from the served build"
         default: ""
+      evidence_run_id:
+        description: "Optional run id whose drop evidence is continued (a run of this workflow on master). Empty = the samples of triggered stores start again"
+        default: ""
+      evidence_only:
+        description: "Only read the sitemaps of `stores` and sample links for their large drops: no feed crawl, no build, no publish (master only, twice a day, 8 hours apart)"
+        required: false
+        type: boolean
+        default: false
 
 # One refresh at a time, and NEVER cancel a running one: cancel-in-progress is false on purpose. A
 # cancelled publish could strand a half-uploaded build (invisible to serving because the manifest is
@@ -171,6 +187,8 @@ jobs:
       LASTMOD_RATIO: ${{ inputs.lastmod_unusable_ratio }}
       OVERRIDES: ${{ inputs.store_overrides }}
       PREV_RUN: ${{ inputs.prev_run_id }}
+      EVIDENCE_RUN: ${{ inputs.evidence_run_id }}
+      EVIDENCE_ONLY: ${{ inputs.evidence_only }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -190,19 +208,30 @@ jobs:
           case "$OVERRIDES" in *[!a-z0-9=:.,-]*) echo "store_overrides: SLUG=GAP:REQUESTS list only"; exit 1;; esac
           case "$STORES" in *[!a-z0-9,-]*) echo "stores: slug list only"; exit 1;; esac
           case "$PREV_RUN" in *[!0-9]*) echo "prev_run_id must be digits"; exit 1;; esac
+          case "$EVIDENCE_RUN" in *[!0-9]*) echo "evidence_run_id must be digits"; exit 1;; esac
           awk "BEGIN { exit !($MIN_GAP >= 1.0) }" || { echo "min_gap_s must be >= 1.0"; exit 1; }
           if [ "$PUBLISH" = "true" ]; then
             [ "$GITHUB_REF" = "refs/heads/master" ] || { echo "::error::publish=true only runs on refs/heads/master"; exit 1; }
             [ "$EMBEDDER" = "real" ] || { echo "::error::publish=true needs embedder=real (fake vectors must never be served)"; exit 1; }
             [ -z "$STORES" ] || { echo "::error::publish=true needs every refreshable store (stores must be empty): a subset build would drop the other stores' rows"; exit 1; }
           fi
+          if [ "$EVIDENCE_ONLY" = "true" ]; then
+            [ "$GITHUB_REF" = "refs/heads/master" ] || { echo "::error::evidence_only=true only runs on refs/heads/master"; exit 1; }
+            [ "$PUBLISH" != "true" ] || { echo "::error::evidence_only=true publishes nothing: publish must be false"; exit 1; }
+            [ -n "$STORES" ] || { echo "::error::evidence_only=true needs the stores to sample"; exit 1; }
+            [ -z "$PREV_RUN" ] || { echo "::error::evidence_only=true starts from the served index: prev_run_id must be empty"; exit 1; }
+          fi
+
+      - name: At most two evidence-only runs a day, 8 hours apart
+        if: inputs.evidence_only == true
+        run: python scripts/ops/evidence_spacing.py --this-run "$GITHUB_RUN_ID"
 
       # Runtime requirements only: onnxruntime and tokenizers are pinned there. No torch.
       - name: Install dependencies
         run: pip install -r requirements.txt
 
       - name: Restore ONNX encoders (real embedder only)
-        if: inputs.embedder == 'real'
+        if: inputs.embedder == 'real' && inputs.evidence_only != true
         id: onnx
         uses: actions/cache/restore@v6
         with:
@@ -210,7 +239,7 @@ jobs:
           key: onnx-models-${{ hashFiles('scripts/export_onnx.py', 'requirements-export.txt') }}
 
       - name: Require the ONNX encoders
-        if: inputs.embedder == 'real' && steps.onnx.outputs.cache-hit != 'true'
+        if: inputs.embedder == 'real' && inputs.evidence_only != true && steps.onnx.outputs.cache-hit != 'true'
         run: |
           echo "No cached ONNX export for this export script + requirements-export.txt hash."
           echo "Run the 'Export ONNX cache' workflow first (docs/ops/incremental-build-rules.md, section 7) or use embedder=fake."
@@ -219,7 +248,7 @@ jobs:
       # Builder vectors vs the prod encoder (cosine >= 0.9999 on 100 texts). REQUIRE_ONNX_MODELS=1
       # makes a missing export a failure instead of a skip.
       - name: Embedder parity test (real embedder only)
-        if: inputs.embedder == 'real'
+        if: inputs.embedder == 'real' && inputs.evidence_only != true
         env:
           REQUIRE_ONNX_MODELS: "1"
           ONNX_MODEL_DIR: ${{ github.workspace }}/onnx_models
@@ -255,6 +284,18 @@ jobs:
           fi
           ls -la prev raw | head -n 20
 
+      # Evidence decides what is dropped, so it is taken only from a master run of this workflow, and a run
+      # id that has none is an error, not an empty start.
+      - name: Evidence of an earlier run
+        if: inputs.evidence_run_id != ''
+        run: |
+          info=$(gh run view "$EVIDENCE_RUN" --repo "$GITHUB_REPOSITORY" --json headBranch,workflowName --jq '.headBranch + "|" + .workflowName') \
+            || { echo "::error::cannot read run $EVIDENCE_RUN"; exit 1; }
+          [ "$info" = "master|Catalogue refresh" ] \
+            || { echo "::error::evidence_run_id $EVIDENCE_RUN is '$info', not a Catalogue refresh run on master"; exit 1; }
+          gh run download "$EVIDENCE_RUN" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-evidence --dir prev_evidence
+          [ -f prev_evidence/drop-evidence.json ] || { echo "::error::run $EVIDENCE_RUN has no drop evidence"; exit 1; }
+
       - name: Seed artifact (master only)
         if: needs.seed.result == 'success'
         uses: actions/download-artifact@v4
@@ -280,9 +321,14 @@ jobs:
           PREV_ARG=""
           if [ -f prev/fetch-state.json.gz ]; then PREV_ARG="--state-in prev/fetch-state.json.gz";
           elif [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
-          # Rows but no saved position (a seeded state): that store reads its sitemap first.
-          BASE_ARG=""
-          if [ -f prev/index-state.npz ]; then BASE_ARG="--base-state prev/index-state.npz"; fi
+          # A run that continues another one on the same UTC day may use its listings. An ordinary run
+          # with evidence reads every sitemap itself: a triggered store drops only on its own reading.
+          LIST_ARG=""
+          if [ -d prev_fetch/raw ]; then LIST_ARG="--listing-dir prev_fetch/raw"; fi
+          if [ "$EVIDENCE_ONLY" = "true" ]; then
+            LIST_ARG="--listing-only"
+            if [ -d prev_evidence/raw ]; then LIST_ARG="$LIST_ARG --listing-dir prev_evidence/raw"; fi
+          fi
           OVR_ARGS=""
           for o in $(echo "$OVERRIDES" | tr ',' ' '); do OVR_ARGS="$OVR_ARGS --store-override $o"; done
           ONLY_ARG=""
@@ -291,7 +337,7 @@ jobs:
             --requests-per-store "$REQUESTS" --product-requests-per-store "$PRODUCT_REQUESTS" \
             --lastmod-unusable-ratio "$LASTMOD_RATIO" \
             --min-gap "$MIN_GAP" $OVR_ARGS \
-            $PREV_ARG $BASE_ARG | tee fetch.md
+            $PREV_ARG $LIST_ARG | tee fetch.md
           { echo "## Fetch"; cat fetch.md; } >> "$GITHUB_STEP_SUMMARY"
 
       # Uploaded BEFORE the build: crawl progress must survive a build that fails or is cancelled.
@@ -305,8 +351,32 @@ jobs:
             raw
           retention-days: 14
 
+      # Before the build, which decides from it. Stays inside each store's request cap for the run.
+      - name: Evidence for large drops (link samples of triggered stores)
+        run: |
+          set -o pipefail
+          if [ ! -f prev/index-state.npz ]; then echo "no previous rows: nothing can drop"; exit 0; fi
+          EV_ARG=""
+          if [ -f prev_evidence/drop-evidence.json ]; then EV_ARG="--evidence-in prev_evidence/drop-evidence.json"; fi
+          python scripts/ops/drop_evidence.py --base-state prev/index-state.npz --raw-dir raw \
+            --fetch-summary fetch.json $EV_ARG \
+            --evidence-out drop-evidence.json --out dead_links_evidence.json | tee evidence.md
+          { echo "## Evidence for large drops"; cat evidence.md; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the evidence (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: catalogue-refresh-evidence
+          path: |
+            drop-evidence.json
+            dead_links_evidence.json
+            raw/*__sitemap.json.gz
+          if-no-files-found: ignore
+          retention-days: 14
+
       - name: Incremental build
         id: build
+        if: inputs.evidence_only != true
         env:
           ONNX_MODEL_DIR: ${{ github.workspace }}/onnx_models
         run: |
@@ -315,14 +385,16 @@ jobs:
           if [ -f prev/index-state.npz ]; then PREV_ARG="--state-in prev/index-state.npz"; fi
           # publish=true: refuse a fake or unmarked previous state and any fake row in the result
           PUB_ARG=""
-          if [ "$PUBLISH" = "true" ]; then PUB_ARG="--require-publishable"; fi
+          if [ "$PUBLISH" = "true" ]; then PUB_ARG="--require-publishable --executes-drops"; fi
+          EV_ARG=""
+          if [ -f drop-evidence.json ]; then EV_ARG="--evidence drop-evidence.json"; fi
           free -m
           rc=0
           # peak RSS and wall time land in out/time.txt (uploaded with the artifact)
           /usr/bin/time -v -o out/time.txt python scripts/ops/incremental_build.py \
             --fetch-summary fetch.json --raw-dir raw \
             $PREV_ARG --state-out out/index-state.npz --report-json out/report.json \
-            --report-md out/report.md --embedder "$EMBEDDER" $PUB_ARG || rc=$?
+            --report-md out/report.md --embedder "$EMBEDDER" $PUB_ARG $EV_ARG || rc=$?
           free -m
           grep -E "Maximum resident|Elapsed" out/time.txt || true
           { echo "## Build memory"; grep -E "Maximum resident|Elapsed" out/time.txt || true; } >> "$GITHUB_STEP_SUMMARY"
@@ -334,6 +406,7 @@ jobs:
           cat out/report.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Export the state to the served build layout (no manifest yet)
+        if: inputs.evidence_only != true
         run: |
           PUB_ARG=""
           if [ "$PUBLISH" = "true" ]; then PUB_ARG="--require-publishable"; fi
@@ -343,6 +416,7 @@ jobs:
       # by the alert job on publish runs; here it is only rendered (and shown in the step summary).
       - name: Render the refused-drop alert (src.refresh.sitemap_alert)
         id: alert
+        if: inputs.evidence_only != true
         # Not `python -I`: isolated mode drops the working directory from sys.path, so `-m src....`
         # would not import. This is the repo's own checked-out code, not downloaded data.
         run: |
@@ -379,7 +453,7 @@ jobs:
           [ -f out/drop_reconcile.md ] && cat out/drop_reconcile.md >> "$GITHUB_STEP_SUMMARY"
           exit "$rc"
 
-      # n=40 product pages (seed 42, one per store first) sampled from the BUILT index-state.npz:
+      # Up to 40 product pages (seed 42, one per store) sampled from the BUILT index-state.npz:
       # the would-be rollout index, not the served catalogue. Same User-Agent, robots.txt check and
       # <= 1 request/s per domain; a 429 stops that domain. Informational (never gates).
       - name: Dead-link sample (would-be rollout index)
@@ -389,15 +463,17 @@ jobs:
           set -o pipefail  # a failed check must show, not hide behind tee
           PREV_ARG=""
           if [ -f prev/index-state.npz ]; then PREV_ARG="--prev-state prev/index-state.npz"; fi
+          EARLIER=""
+          if [ -f dead_links_evidence.json ]; then EARLIER="--earlier dead_links_evidence.json"; fi
           python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
             $PREV_ARG --out dead_link_sample.json
           python scripts/ops/dead_link_sample.py check --sample dead_link_sample.json \
-            --fetch-summary fetch.json --out dead_links.json | tee dead_links.md
+            --fetch-summary fetch.json $EARLIER --out dead_links.json | tee dead_links.md
           { echo "## Dead-link sample (would-be index)"; cat dead_links.md; } >> "$GITHUB_STEP_SUMMARY"
 
-      # n=40 again, but ONLY rows kept from the served index without a refetch (still carrying the
+      # Up to 40 again, but ONLY rows kept from the served index without a refetch (still carrying the
       # seed content hash): they are the risk, nothing this run has verified them. Seed 42, one per
-      # store first. A branch run has no seed, so possibly no such row: that is printed, not a failure.
+      # store first, at most five. A branch run has no seed, so possibly no such row: that is printed, not a failure.
       - name: Dead-link sample (carried-over rows only)
         if: steps.build.outcome == 'success'
         continue-on-error: true
@@ -405,26 +481,11 @@ jobs:
           set -o pipefail
           python scripts/ops/dead_link_sample.py make-from-state --state out/index-state.npz \
             --carried-only --out dead_link_sample_carried.json | tee dead_links_carried.md
+          EARLIER="--earlier dead_links.json"
+          if [ -f dead_links_evidence.json ]; then EARLIER="$EARLIER --earlier dead_links_evidence.json"; fi
           python scripts/ops/dead_link_sample.py check --sample dead_link_sample_carried.json \
-            --fetch-summary fetch.json --earlier dead_links.json --out dead_links_carried.json | tee -a dead_links_carried.md
+            --fetch-summary fetch.json $EARLIER --out dead_links_carried.json | tee -a dead_links_carried.md
           { echo "## Dead-link sample (carried-over rows only)"; cat dead_links_carried.md; } >> "$GITHUB_STEP_SUMMARY"
-
-      # Rows the sitemap no longer lists: dropped by this build, or carried because the drop was
-      # refused. The two samples above cannot contain a dropped row. Master runs from the seed only.
-      # Stays inside each store's request budget for the run. Report only, never a gate.
-      # theamethyststore needs all its 60 for the fetch: dispatch with store_overrides
-      # theamethyststore=2.0:35 to leave room; the cap below is its normal budget.
-      - name: Dead-link sample (drop candidates)
-        if: steps.build.outcome == 'success' && needs.seed.result == 'success'
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          python scripts/ops/drop_candidate_sample.py --seed seed/index-state.npz --raw-dir raw \
-            --fetch-summary fetch.json --earlier dead_links.json --earlier dead_links_carried.json \
-            --quota theamethyststore=15 --quota jadeblue=8 --quota mohanlalsons=8 --quota kalpraag=8 \
-            --cap theamethyststore=60 \
-            --out dead_links_dropped.json | tee dead_links_dropped.md
-          { echo "## Dead-link sample (drop candidates)"; cat dead_links_dropped.md; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload state and report (artifacts only)
         if: always()
@@ -442,7 +503,8 @@ jobs:
             dead_links.json
             dead_link_sample_carried.json
             dead_links_carried.json
-            dead_links_dropped.json
+            dead_links_evidence.json
+            drop-evidence.json
             fetch.json
             fetch-state.json.gz
             issue.json
@@ -451,6 +513,7 @@ jobs:
 
       # The build directory the publish job validates and (only with publish=true) uploads.
       - name: Upload the build directory (artifact)
+        if: inputs.evidence_only != true
         uses: actions/upload-artifact@v4
         with:
           name: catalogue-refresh-build
@@ -460,7 +523,7 @@ jobs:
 
   publish:
     needs: build
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && inputs.evidence_only != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
