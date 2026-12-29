@@ -394,7 +394,7 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
         skip_stores=skip,
         left=left,
         robots_txt=robots_of(read[0]),
-        **({"http_get": get} if get else {}),
+        http_get=get or rf.urllib_get,
     )
     args.out.write_text(json.dumps(report, indent=1), encoding="utf-8")
     lines = ["| store | status counts |", "|---|---|"]
