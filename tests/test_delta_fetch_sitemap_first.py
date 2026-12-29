@@ -420,6 +420,11 @@ def test_the_fetch_leaves_the_requests_the_samples_need(
     assert (row["budget"], row["reserved"], row["requests"]) == (cap, aside, cap - aside)
     assert len(net.urls) == cap - aside
     assert row["robots_txt"] == {domain: ROBOTS.body}  # the samples need not ask again
+    summary = df.run(
+        [slug], {}, http_get=net, sleep=lambda s: None, sample_links=df.SAMPLE_LINKS,
+        store_overrides=df.DEFAULT_STORE_OVERRIDES, listing_only=True,
+    )  # fmt: skip
+    assert summary["stores"][0]["reserved"] == 0  # an evidence-only run takes no other sample
 
 
 @pytest.mark.parametrize(
