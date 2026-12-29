@@ -281,8 +281,8 @@ class FetchResult:
     fetched_at: str = ""
     items_fetched: int = 0  # distinct products fetched so far; kept when ``products`` is dropped
     rate_limit_retries: int = 0  # 429 waits already spent on this store (policy: at most 1)
-    # Hard cap on ``requests``: nothing is sent once it is reached, retries and redirect hops
-    # included (``delta_fetch.Budget`` sets it). None: no cap.
+    # Hard cap on ``requests``: nothing is sent once it is reached, robots.txt, retries and
+    # redirect hops included (``delta_fetch`` sets it). None: no cap.
     request_cap: int | None = None
     products: list[dict] = field(default_factory=list)
 
@@ -367,14 +367,18 @@ class StoreFetcher:
     def _load_robots(self, domain: str, result: FetchResult) -> bool:
         """Read and store ``domain``'s robots.txt; False (with ``result`` set) when the store must stop.
 
-        Does not touch ``result.requests``: the caller decides whether the request is budgeted.
+        Every read and hop counts in ``result.requests`` and none is sent past its cap
+        (``BUDGET_USED``; nothing is cached then, so the next run reads it again).
         A redirect of robots.txt to the same site (bare <-> www, same path, at most MAX_REDIRECTS
         hops) is followed and its answer is the rules of ``domain``. A redirect anywhere else is
         ``redirect_refused`` (not ``robots_unreachable``: the host answered, the redirect is what
         was refused, and that is the status an operator greps for); the store stops, fail closed.
         """
         url = f"https://{domain}/robots.txt"
+        if self._capped(result, f"for robots.txt of {domain}"):
+            return False
         try:
+            result.requests += 1
             resp = self._fetch(url)
             hops = 0
             while resp.status in REDIRECT_STATUSES:
@@ -391,6 +395,9 @@ class StoreFetcher:
                     return False
                 hops += 1
                 url = target
+                if self._capped(result, f"to follow the robots.txt redirect of {domain}"):
+                    return False
+                result.requests += 1
                 resp = self._fetch(url)
         except NetworkError as exc:
             result.status, result.detail = ROBOTS_UNREACHABLE, f"robots.txt: {exc}"
@@ -422,7 +429,6 @@ class StoreFetcher:
         assert record.domain is not None
         domain = record.domain
         self._site = site_key(domain)
-        result.requests += 1
         if not self._load_robots(domain, result):
             return False
         parser = self._robots[domain]
@@ -438,9 +444,8 @@ class StoreFetcher:
 
         Sitemap indexes often list children on ``www.<domain>`` while the registry holds the bare
         domain (dry run #3: 9 stores refused). Only that alias qualifies; any other host stays
-        unread, so ``robots_allows`` refuses it. The request is not added to ``result.requests``
-        (the store's own robots.txt is not budgeted either) but is throttled and counted in
-        ``requests_by_domain``. False means the store must stop (``result`` is set).
+        unread, so ``robots_allows`` refuses it. The read counts like any other request. False
+        means the store must stop (``result`` is set).
         """
         parts = urlsplit(url)
         host = parts.hostname or ""
@@ -528,6 +533,8 @@ class StoreFetcher:
         elif target:
             src, dst = urlsplit(url).hostname, urlsplit(target).hostname
             if not self._ensure_robots(target, result):  # sets robots_* status: re-label it
+                if result.status == BUDGET_USED:  # our cap, not a refusal by the store
+                    return None
                 why = f"{src} -> {dst}: {result.detail}"
             else:
                 allowed, reason = self.robots_allows(target)
@@ -575,8 +582,8 @@ class StoreFetcher:
                 # urllib_get does not follow: every hop is checked, then sent as a new counted
                 # request through the same throttle and 429 / 5xx policy.
                 # A redirect that would be refused anyway is reported as refused, cap or no cap.
-                # An alias whose robots.txt was never read stays a cap stop: reading it now would
-                # be one more request.
+                # An alias whose robots.txt was never read is a cap stop too: reading it now is
+                # one more request.
                 followable = redirect_target(url, resp.headers.get("location"), self._site)[0]
                 if (
                     followable
@@ -590,6 +597,8 @@ class StoreFetcher:
                     return None
                 hops += 1
                 url = target
+                if self._capped(result, "to follow a redirect"):  # its robots.txt took the last
+                    return None
                 continue
             if resp.status == 429:
                 header = resp.headers.get("retry-after")

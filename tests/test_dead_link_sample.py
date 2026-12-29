@@ -195,7 +195,7 @@ def test_check_records_the_requests_and_the_final_url_of_each_link() -> None:
         for n, h in enumerate(("x", "moved", "blocked"))
     ]
     rows = dl.check(sample, get, _throttle())["rows"]
-    assert [r["requests"] for r in rows] == [1, 2, 0]
+    assert [r["requests"] for r in rows] == [2, 2, 0]  # robots.txt counts for the first link
     assert [r["final_url"] for r in rows] == [f"{a}/products/x", f"{a}/collections/all", ""]
 
 
@@ -207,7 +207,7 @@ def test_a_request_without_an_answer_still_counts() -> None:
 
     sample = [{"store": "a", "article_id": "1", "url": "https://a.example/products/x"}]
     row = dl.check(sample, get, _throttle())["rows"][0]
-    assert (row["status"], row["requests"]) == ("network_error", 1)
+    assert (row["status"], row["requests"]) == ("network_error", 2)  # robots.txt and the page
 
 
 def test_a_429_on_the_robots_txt_of_a_redirect_host_stops_the_store() -> None:
@@ -227,7 +227,7 @@ def test_a_429_on_the_robots_txt_of_a_redirect_host_stops_the_store() -> None:
         "rows"
     ]
     assert [(r["status"], r["requests"]) for r in rows] == [
-        ("skipped_after_429", 1),
+        ("skipped_after_429", 3),  # robots.txt, the page, the alias's robots.txt
         ("skipped_after_429", 0),
     ]
     assert seen[-1] == "https://www.shop.com/robots.txt"
@@ -254,10 +254,8 @@ def _cli_check(tmp_path: Path, stores: list[str], *extra: str) -> tuple[dict, li
 @pytest.fixture()
 def fetch_json(tmp_path: Path) -> str:
     stores = [
-        {"slug": "a", "http_429": 0},
-        {"slug": "b", "http_429": 1},
-        {"slug": "c", "http_429": 0},
-        {"slug": "d", "http_429": 0},
+        {"slug": s, "http_429": n, "budget": 40, "requests": 5}
+        for s, n in {"a": 0, "b": 1, "c": 0, "d": 0}.items()
     ]
     path = tmp_path / "fetch.json"
     path.write_text(json.dumps({"stores": stores}), encoding="utf-8")
@@ -270,16 +268,16 @@ def test_a_store_that_answered_429_to_the_fetch_is_not_asked_again(
     out, seen = _cli_check(tmp_path, ["a", "b"], "--fetch-summary", fetch_json)
     assert out["per_store"] == {"a": {"404": 1}, "b": {"skipped_after_429": 1}}
     assert not [u for u in seen if "b.example" in u]  # not even its robots.txt
-    assert [r["requests"] for r in out["rows"]] == [1, 0]
+    assert [r["requests"] for r in out["rows"]] == [2, 0]
 
 
 def test_a_store_that_answered_429_to_an_earlier_sample_is_not_asked_again(
     tmp_path: Path, fetch_json: str
 ) -> None:
     rows = [
-        {"store": "a", "status": "404"},
-        {"store": "c", "status": "429"},
-        {"store": "d", "status": "skipped_after_429"},  # its robots.txt said 429
+        {"store": "a", "status": "404", "requests": 2},
+        {"store": "c", "status": "429", "requests": 2},
+        {"store": "d", "status": "skipped_after_429", "requests": 1},  # its robots.txt said 429
     ]
     early = tmp_path / "early.json"
     early.write_text(json.dumps({"rows": rows}), encoding="utf-8")

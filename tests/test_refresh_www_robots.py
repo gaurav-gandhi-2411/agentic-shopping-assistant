@@ -242,10 +242,13 @@ def test_www_robots_401_403_429_fail_closed_with_no_wait_and_404_means_no_rules(
     assert res.status == rf.OK and net.count(f"https://{WWW}/x.xml") == 1
 
 
-def test_the_www_robots_request_is_not_charged_to_the_store_budget() -> None:
-    # Budget 3 = sitemap index (1) + www child (1) + one product (1); an uncounted www robots.txt
-    # leaves exactly that, a counted one would drop the product fetch.
+def test_the_www_robots_request_is_charged_to_the_store_budget() -> None:
+    # Architect decision 2026-12-28: one cap for every request. Budget 5 = robots.txt (1) + sitemap
+    # index (1) + www robots.txt (1) + www child (1) + one product (1).
     net = Net(handler_for(ROBOTS))
-    row = df.fetch_store(fetcher(net), REC, META, requests=3, raw_dir=None)
+    row = df.fetch_store(fetcher(net), REC, META, requests=4, raw_dir=None)
+    assert len(net.urls) == 4 and net.count("/products/h2.js") == 0  # one short: no product
+    net = Net(handler_for(ROBOTS))
+    row = df.fetch_store(fetcher(net), REC, META, requests=5, raw_dir=None)
     assert net.count(f"https://{WWW}/robots.txt") == 1
     assert net.count("/products/h2.js") == 1 and row["status"] == rf.OK and row["items"] == 1

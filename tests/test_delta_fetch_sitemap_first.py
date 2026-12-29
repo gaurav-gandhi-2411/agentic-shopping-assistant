@@ -198,7 +198,7 @@ def test_a_trailing_comment_or_a_self_closed_child_is_still_a_whole_sitemap(tmp_
             200, {}, '<?xml version="1.0"?><urlset xmlns="x"/>'
         ),
     }
-    row, rep = _run(tmp_path, Net(_handler([*range(1, 75)], [], 2, answers)), _served(40), 3)
+    row, rep = _run(tmp_path, Net(_handler([*range(1, 75)], [], 2, answers)), _served(40), 1 + 3)
     assert row["sitemap_complete"] is True and rep["sitemap_note"] == "applied"
 
 
@@ -207,7 +207,7 @@ def test_an_uppercase_closing_tag_is_still_a_whole_sitemap(tmp_path: Path) -> No
         "</urlset>", "</URLSET>"
     )
     answers = {"sitemap_products_2.xml": rf.HttpResponse(200, {}, child)}
-    row, rep = _run(tmp_path, Net(_handler([*range(1, 41)], [], 2, answers)), _served(40), 3)
+    row, rep = _run(tmp_path, Net(_handler([*range(1, 41)], [], 2, answers)), _served(40), 1 + 3)
     assert row["sitemap_complete"] is True and rep["sitemap_note"] == "applied"
 
 
@@ -260,14 +260,14 @@ def test_a_budget_that_ends_inside_the_sitemap_drops_nothing_and_saves_no_positi
 ) -> None:
     net = Net(_handler([1, 2, 3], [1, 2, 3], children=5))
     row, rep = _run(tmp_path, net, _served(30), requests=4)
-    assert len(net.urls) == 1 + 4  # robots.txt is outside the budget
+    assert len(net.urls) == 4  # robots.txt included
     assert row["status"] == df.PARTIAL and row["meta"] is None
     assert rep["dropped"] == 0 and rep["carried_over"] == 30  # next run reads the sitemap again
 
 
 def test_a_budget_that_ends_with_the_sitemap_still_allows_its_drops(tmp_path: Path) -> None:
     net = Net(_handler(list(range(1, 28)), [], children=2))
-    row, rep = _run(tmp_path, net, _served(30), requests=3)
+    row, rep = _run(tmp_path, net, _served(30), requests=1 + 3)  # robots, index, 2 children
     assert net.count("/products.json") == 0 and row["status"] == df.PARTIAL
     assert row["meta"]["crawl"] == "partial" and row["meta"]["next_page"] == 1
     assert rep["sitemap_dropped"] == 3 and rep["retained"] == 27
@@ -306,8 +306,8 @@ def test_the_store_budget_covers_sitemap_and_pages(
     )  # fmt: skip
     row = summary["stores"][0]
     assert row["budget"] == cap
-    assert net.count("robots.txt") == 1 and len(net.urls) == cap + 1  # robots is outside the budget
-    assert net.count("sitemap") == 11 and net.count("/products.json") == cap - 11
+    assert net.count("robots.txt") == 1 and len(net.urls) == cap  # robots.txt counts
+    assert net.count("sitemap") == 11 and net.count("/products.json") == cap - 12
 
 
 class _NoWait:

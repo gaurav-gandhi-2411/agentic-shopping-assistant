@@ -187,13 +187,13 @@ def test_sitemap_hosts_accept_the_www_apex_alias_over_https_and_nothing_else() -
 def test_crawl_stops_at_the_page_budget_with_a_cursor_then_resumes_to_complete(tmp_path: Path) -> None:
     net = Net(paged_handler(PAGE * 2 + 10))  # 3 feed pages: 250, 250, 10
     fx = fetcher(net)
-    row1 = df.fetch_store(fx, REC, None, requests=2, raw_dir=tmp_path)
+    row1 = df.fetch_store(fx, REC, None, requests=1 + 2, raw_dir=tmp_path)
     assert row1["status"] == df.PARTIAL and row1["mode"] == "crawl" and row1["items"] == 2 * PAGE
     assert row1["meta"]["crawl"] == "partial" and row1["meta"]["next_page"] == 3
     assert net.count("page=") == 2
 
     net2 = Net(paged_handler(PAGE * 2 + 10))
-    row2 = df.fetch_store(fetcher(net2), REC, row1["meta"], requests=2, raw_dir=tmp_path)
+    row2 = df.fetch_store(fetcher(net2), REC, row1["meta"], requests=1 + 2, raw_dir=tmp_path)
     assert row2["status"] == rf.OK and row2["items"] == 10
     assert net2.count("page=1") == 0 and net2.count("page=3") == 1  # resumed, not restarted
     assert row2["meta"]["crawl"] == "complete" and len(row2["meta"]["handles"]) == 2 * PAGE + 10
@@ -301,19 +301,19 @@ def test_delta_budget_leaves_the_rest_for_the_next_run_and_a_404_is_remembered()
     sm = {h: v[2] for h, v in KNOWN.items()}
     sm.update({"h91": "2026-12-02T00:00:00Z", "h92": "2026-12-02T00:00:00Z", "h93": "2026-12-02T00:00:00Z"})
     net = Net(delta_handler(sm, product_404={"h91"}))
-    # ONE shared budget: 2 sitemap requests + 2 product requests = 4 (robots.txt is not counted)
-    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=4, raw_dir=None)
+    # ONE shared budget: robots.txt + 2 sitemap requests + 2 product requests = 5
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=5, raw_dir=None)
     assert row["status"] == df.PARTIAL and row["remaining"] == 1 and row["items"] == 1
     assert row["meta"]["handles"]["h91"] == ["", "", "2026-12-02T00:00:00Z"]  # not retried next run
     assert "h93" not in row["meta"]["handles"]  # still queued: picked up next run
-    assert net.count("/products/") == 2 and row["requests"] == 4 + 1  # never past the budget (+robots)
+    assert net.count("/products/") == 2 and row["requests"] == 5  # never past the budget
 
 
 def test_delta_budget_too_small_for_the_sitemap_changes_nothing() -> None:
     net = Net(delta_handler({h: v[2] for h, v in KNOWN.items()}))
-    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=1, raw_dir=None)  # index only
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, requests=2, raw_dir=None)  # robots, index
     assert row["status"] == df.PARTIAL and row["meta"] is None and net.count("/products/") == 0
-    assert "budget of 1" in row["detail"] and net.count("sitemap_products_1.xml") == 0
+    assert "budget of 2" in row["detail"] and net.count("sitemap_products_1.xml") == 0
 
 
 @pytest.mark.usefixtures("per_handle_only")

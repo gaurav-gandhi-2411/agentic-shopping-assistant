@@ -135,7 +135,7 @@ def test_the_fetch_and_the_earlier_samples_count_against_the_budget(tmp_path: Pa
     early.write_text(json.dumps({"rows": rows}), encoding="utf-8")
     shop = Shop()
     out = _run(tmp_path, [*args, "--quota", f"{A}=15", "--earlier", str(early)], shop)
-    assert len(shop.urls) == 3  # 40 - 30 - 7 requests that were really sent
+    assert len(shop.urls) == 2  # 40 - 30 - 7 requests that were really sent - robots.txt
     assert _by_store(out)[A]["requests_left"] == 3
 
 
@@ -148,7 +148,7 @@ def test_no_budget_left_sends_nothing(tmp_path: Path) -> None:
 def test_redirect_hops_cannot_pass_the_budget(tmp_path: Path) -> None:
     shop = Shop(301, f"https://{STORE_REGISTRY[A].domain}/products/other")
     out = _run(tmp_path, [*_files(tmp_path, used=30), "--quota", f"{A}=10"], shop)
-    assert len(shop.urls) == 10  # the hard cap, although every link asked for more hops
+    assert len(shop.urls) == 9  # the hard cap with robots.txt, although every link wanted more hops
     got = _by_store(out)[A]
     assert got["statuses"][dc.BUDGET_USED] > 0 and got["dead"] == 0
     assert got["unverifiable"] == 10
@@ -175,9 +175,9 @@ def test_a_blocked_request_never_changes_an_earlier_link_to_the_same_page() -> N
             raise rf.NetworkError("timed out")
         return rf.HttpResponse(301, {"location": "/collections/all"}, "")
 
-    rows = dc.run(_links("a", "b"), {A: 3}, get)["rows"]
+    rows = dc.run(_links("a", "b"), {A: 4}, get)["rows"]
     assert [(r["status"], r["requests"]) for r in rows] == [
-        ("network_error", 2),
+        ("network_error", 3),  # with robots.txt
         ("budget_used", 1),
     ]
     assert len(sent) == 3
@@ -189,9 +189,9 @@ def test_the_same_link_twice_is_counted_for_the_one_that_was_sent() -> None:
             return rf.HttpResponse(404, {}, "")
         raise rf.NetworkError("timed out")
 
-    rows = dc.run(_links("a", "a"), {A: 1}, get)["rows"]
+    rows = dc.run(_links("a", "a"), {A: 2}, get)["rows"]
     assert [(r["status"], r["requests"]) for r in rows] == [
-        ("network_error", 1),
+        ("network_error", 2),  # with robots.txt
         ("budget_used", 0),
     ]
 
@@ -327,8 +327,8 @@ def test_www_and_bare_host_share_one_budget(tmp_path: Path) -> None:
     domain = STORE_REGISTRY[A].domain
     other = domain[4:] if domain.startswith("www.") else f"www.{domain}"
     shop = Shop(301, f"https://{other}/products/x")
-    _run(tmp_path, [*_files(tmp_path, used=36), "--quota", f"{A}=4"], shop)
-    assert len(shop.urls) == 4
+    _run(tmp_path, [*_files(tmp_path, used=34), "--quota", f"{A}=4"], shop)
+    assert len(shop.urls) == 4  # 6 left, two of them for the robots.txt of both hosts
 
 
 def test_an_unreadable_seed_is_refused(tmp_path: Path) -> None:

@@ -248,7 +248,8 @@ version stays 2 and older files read as `{}`).
   nearly every product looked changed (daivik 2,644 of ~2,645).
 - ONE request budget per store per run (`--requests-per-store`, workflow input `requests_per_store`,
   default 60) shared by feed pages, collection pages, sitemap requests and per-product requests;
-  retries and redirect hops count; robots.txt is not counted. The budget is a hard cap (2026-12-27): a
+  retries and redirect hops count, and since 2026-12-28 robots.txt and every dead-link sample of the run
+  too (`first-gated-rollout.md` section 5.4). The budget is a hard cap (2026-12-27): a
   retry or hop that would exceed it is not sent, and the store keeps its progress as `partial`. A 429 still stops the store for the run. Evidence: run C
   made ~115-121 requests per store and got HTTP 429 on 19 of 37 delta stores; runs A/B made ~60-61 with
   none. Practical burst tolerance is about 100 requests per domain; do not probe for the limit again. The
