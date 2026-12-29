@@ -1,10 +1,11 @@
 """May an evidence-only refresh run start now? (docs/ops/first-gated-rollout.md, section 5.4 point 7)
 
 At most two such runs start per UTC day, and one starts at least 8 hours after the last one ended. Earlier
-runs are found by their title. A run that never reached its fetch (refused here, or a failed set-up)
+runs are found by their title. A run that is started again ("Re-run jobs") keeps its id and would hide its first
+attempt, so only a first attempt may start. A run that never reached its fetch (refused here, or a failed set-up)
 sent nothing to a store and does not count. Anything that cannot be read is a refusal.
 
-    python scripts/ops/evidence_spacing.py --this-run "$GITHUB_RUN_ID"     # exit 0 = may start, 1 = refused
+    python scripts/ops/evidence_spacing.py --this-run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"     # exit 0 = may start, 1 = refused
 """
 
 from __future__ import annotations
@@ -67,9 +68,12 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--this-run", required=True, type=int)
+    ap.add_argument("--attempt", required=True, type=int)
     a = ap.parse_args(argv)
     try:
         why = refusal(a.this_run, datetime.now(timezone.utc))
+        if a.attempt != 1:
+            why = "it was started again: start a new run instead"
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
         why = f"the earlier runs could not be read ({type(exc).__name__})"
     print(f"::error::evidence-only run refused: {why}" if why else "evidence-only run may start")

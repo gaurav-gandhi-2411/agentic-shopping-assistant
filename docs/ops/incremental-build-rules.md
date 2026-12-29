@@ -290,8 +290,9 @@ Any change to them needs a dated amendment here, before the run it would affect.
     (all of them and 90%, rounded up, when there are fewer than 40), and only in a run that read the sitemap
     itself. Until then every row is carried and an alert is raised.
   - The sample is collected by `scripts/ops/drop_evidence.py` between the fetch and the build, over as many
-    runs as its links need, valid for 7 days from its oldest link. It travels in the artifact
-    `catalogue-refresh-evidence` (input `evidence_run_id`). The last listed count is saved with the crawl
+    runs as its links need, valid for 7 days from its oldest link. A sampled row that is listed again counts as not
+    dead for good. The sample travels in the artifact `catalogue-refresh-evidence`; every run continues the newest
+    one of a master run (`scripts/ops/evidence_source.py`), nobody chooses it. The last listed count is saved with the crawl
     positions (`previous_listed`) and moves after a fall only when a published build dropped the rows.
   - The comparisons are integer and strict, so exactly 0.8 x and exactly 20% do not trigger.
 - **Handle comparison (2026-12-27).** Both sides are compared as decoded text in Unicode NFC

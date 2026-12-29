@@ -42,7 +42,8 @@ from src.refresh import state as st  # noqa: E402
 from src.refresh.delta import canonical_handle, handle_path  # noqa: E402
 
 GAP_S = 3.0  # the slow stores' gap, used for every store here
-NOT_SENT = frozenset({dl.BUDGET_USED, "skipped_after_429"})  # the link stays open
+# The link's own page was not asked for: it stays open and no try is counted.
+NOT_SENT = frozenset({dl.BUDGET_USED, "skipped_after_429", "robots_unreadable", "robots_disallow"})
 
 
 def candidates_of(
@@ -97,14 +98,15 @@ def collect(
         old = evidence.get(slug) or {}
         previous, sample = old.get("previous_listed"), old.get("sample")
         why = drop_rule.triggers(len(held[slug]), listed, previous, len(pool))
+        sample = drop_rule.carry_sample(sample, pool, held[slug], now())
         # Not moved by a fall. The builder moves it when it publishes the drops.
         out[slug] = {
             "previous_listed": drop_rule.next_previous(previous, listed, executed=False),
-            "sample": None,
+            "sample": sample,  # kept without a trigger too: a result stands until it expires
         }
         if not why or not pool:
             continue
-        if sample is None or drop_rule.verdict(sample, pool, now()) == drop_rule.EXPIRED:
+        if sample is None:
             sample = draw(pool, held[slug])
         out[slug]["sample"] = sample
         judged[slug] = why, listed, pool

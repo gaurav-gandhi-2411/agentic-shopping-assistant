@@ -1255,8 +1255,8 @@ def run(
                 budget = min(cap, ceiling)
             else:
                 budget = min(budget, cap)
-        # a redirecting store's other host may need its robots.txt read too
-        reserve = sample_links * 2 + 1 if slug in REDIRECTING_STORES else sample_links
+        # a redirecting store's other host may need its robots.txt read too, once by each of the two samples
+        reserve = sample_links * 2 + 2 if slug in REDIRECTING_STORES else sample_links
         # An evidence-only run takes no other sample: the evidence may use the whole cap.
         reserve = reserve if sample_links and not listing_only else 0
         spend = max(budget - reserve, 1)

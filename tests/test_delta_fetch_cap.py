@@ -198,3 +198,14 @@ def test_state_v3_roundtrips_unicode_rows_and_v2_files_stay_readable(tmp_path: P
 
 def test_slug_fixture_is_the_libas_store() -> None:
     assert STORE_REGISTRY["libas"].domain == DOM
+
+
+def test_held_products_are_refreshed_before_new_ones_at_a_page_capped_store() -> None:
+    """Each costs one request there, and the budget rarely reaches all of them."""
+    old, same = "2026-10-01T00:00:00+00:00", "2026-11-01T00:00:00+00:00"
+    handles = {f"h{n}": [str(n), old, old if n <= 3 else same] for n in range(1, CAP + 1)}
+    meta = {"crawl": "sitemap", "next_page": 1, "handles": handles}
+    net = Net(capped_site())
+    df.fetch_store(fetcher(net), REC, meta, 12, None)
+    asked = [u.rsplit("/products/", 1)[1] for u in net.urls if "/products/h" in u]
+    assert asked[:3] == ["h1.js", "h2.js", "h3.js"] and len(asked) > 3

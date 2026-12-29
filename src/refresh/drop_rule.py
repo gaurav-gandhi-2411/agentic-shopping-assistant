@@ -15,6 +15,7 @@ several runs::
 from __future__ import annotations
 
 import json
+from collections.abc import Collection
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,7 @@ VALIDITY = timedelta(days=7)
 MAX_TRIES = 2  # an unverifiable link gets one retry, in a later run
 
 NONE, OPEN, PASSED, FAILED, EXPIRED = "none", "open", "passed", "failed", "expired"
+LEFT = "no_candidate_any_more"  # link status: judged, not dead, and never asked again
 LISTING_REUSED = "listing_reused"  # a triggered store drops only from a sitemap read in the same run
 
 
@@ -74,6 +76,8 @@ def is_open(link: dict[str, Any]) -> bool:
     """True when the link may still be asked: never answered, or unverifiable with a retry left."""
     if not link["status"]:
         return True
+    if link["status"] == LEFT:
+        return False
     judged = dead_links.outcome(link["status"]) != dead_links.UNVERIFIABLE
     return not judged and link["tries"] < MAX_TRIES
 
@@ -97,6 +101,28 @@ def verdict(sample: dict[str, Any] | None, candidates: set[str], now: datetime) 
     if dead + undecided < need:
         return FAILED
     return OPEN if undecided else PASSED
+
+
+def carry_sample(
+    sample: dict[str, Any] | None, candidates: set[str], held: Collection[str], now: datetime
+) -> dict[str, Any] | None:
+    """The sample a run with a complete sitemap continues with. A sampled row that is no candidate in this run is
+    marked for good: it counts as not dead even when it leaves the sitemap again, so a finished result stands.
+    None: there is none, it expired, or it passed and a published build has dropped its rows."""
+    if not sample or expired(sample, now):
+        return None
+    dead = [x for x in sample["links"] if dead_links.outcome(x["status"]) == dead_links.DEAD]
+    if len(dead) >= dead_needed(len(sample["candidates"])) and not any(
+        x["article_id"] in held for x in dead
+    ):
+        return None
+    links = [
+        x
+        if x["article_id"] in candidates or x["status"] == LEFT
+        else {**x, "status": LEFT, "tries": max(x["tries"], 1), "at": x["at"] or now.isoformat()}
+        for x in sample["links"]
+    ]
+    return {**sample, "links": links}
 
 
 # --- the evidence file, kept between runs as an artifact ----------------------------------------------

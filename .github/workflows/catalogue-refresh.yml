@@ -36,8 +36,7 @@ run-name: "${{ inputs.evidence_only && 'Catalogue refresh: evidence only' || 'Ca
 #
 # EVIDENCE-ONLY RUNS (input `evidence_only`, docs/ops/first-gated-rollout.md section 5.4): sitemap and link
 # samples of the named stores, no feed crawl, no build, nothing published. Master only, at most two per
-# UTC day, 8 hours apart. Pass the run id of the newest run with evidence as `evidence_run_id` to every
-# later run, or the samples start again.
+# UTC day, 8 hours apart. Every run continues the newest evidence of a master run by itself.
 #
 # Failure -> exactly one `prod-alert` issue per alert (opened, or commented on if already open); a
 # later successful run closes it. A failed refresh changes nothing in prod.
@@ -76,9 +75,6 @@ on:
         default: "mohanlalsons=3.0:40,5-elements=3.0:40,chappers=3.0:40,fashor=3.0:40,houseofvian=3.0:40,jadeblue=3.0:40,kalpraag=3.0:40,kraftojodhpur=3.0:40,powerlook=3.0:40,silvertraq=3.0:40,sukkhi=3.0:40,thejewelbox=3.0:40,vhaan=3.0:40,libas=2.0:70"
       prev_run_id:
         description: "Optional run id of a previous catalogue-refresh run: continues its crawl (cursors, state, raw pages). Empty on master = seed from the served build"
-        default: ""
-      evidence_run_id:
-        description: "Optional run id whose drop evidence is continued (a run of this workflow on master). Empty = the samples of triggered stores start again"
         default: ""
       evidence_only:
         description: "Only read the sitemaps of `stores` and sample links for their large drops: no feed crawl, no build, no publish (master only, twice a day, 8 hours apart)"
@@ -187,7 +183,6 @@ jobs:
       LASTMOD_RATIO: ${{ inputs.lastmod_unusable_ratio }}
       OVERRIDES: ${{ inputs.store_overrides }}
       PREV_RUN: ${{ inputs.prev_run_id }}
-      EVIDENCE_RUN: ${{ inputs.evidence_run_id }}
       EVIDENCE_ONLY: ${{ inputs.evidence_only }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -208,7 +203,6 @@ jobs:
           case "$OVERRIDES" in *[!a-z0-9=:.,-]*) echo "store_overrides: SLUG=GAP:REQUESTS list only"; exit 1;; esac
           case "$STORES" in *[!a-z0-9,-]*) echo "stores: slug list only"; exit 1;; esac
           case "$PREV_RUN" in *[!0-9]*) echo "prev_run_id must be digits"; exit 1;; esac
-          case "$EVIDENCE_RUN" in *[!0-9]*) echo "evidence_run_id must be digits"; exit 1;; esac
           awk "BEGIN { exit !($MIN_GAP >= 1.0) }" || { echo "min_gap_s must be >= 1.0"; exit 1; }
           if [ "$PUBLISH" = "true" ]; then
             [ "$GITHUB_REF" = "refs/heads/master" ] || { echo "::error::publish=true only runs on refs/heads/master"; exit 1; }
@@ -224,7 +218,7 @@ jobs:
 
       - name: At most two evidence-only runs a day, 8 hours apart
         if: inputs.evidence_only == true
-        run: python scripts/ops/evidence_spacing.py --this-run "$GITHUB_RUN_ID"
+        run: python scripts/ops/evidence_spacing.py --this-run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
 
       # Runtime requirements only: onnxruntime and tokenizers are pinned there. No torch.
       - name: Install dependencies
@@ -284,17 +278,15 @@ jobs:
           fi
           ls -la prev raw | head -n 20
 
-      # Evidence decides what is dropped, so it is taken only from a master run of this workflow, and a run
-      # id that has none is an error, not an empty start.
-      - name: Evidence of an earlier run
-        if: inputs.evidence_run_id != ''
+      # Evidence decides what is dropped. It is the newest of a master run of this workflow, always: a run that
+      # could start without it could sample a store again until the sample passes. A failed lookup stops here.
+      - name: Evidence of the earlier runs
         run: |
-          info=$(gh run view "$EVIDENCE_RUN" --repo "$GITHUB_REPOSITORY" --json headBranch,workflowName --jq '.headBranch + "|" + .workflowName') \
-            || { echo "::error::cannot read run $EVIDENCE_RUN"; exit 1; }
-          [ "$info" = "master|Catalogue refresh" ] \
-            || { echo "::error::evidence_run_id $EVIDENCE_RUN is '$info', not a Catalogue refresh run on master"; exit 1; }
-          gh run download "$EVIDENCE_RUN" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-evidence --dir prev_evidence
-          [ -f prev_evidence/drop-evidence.json ] || { echo "::error::run $EVIDENCE_RUN has no drop evidence"; exit 1; }
+          id=$(python scripts/ops/evidence_source.py)
+          if [ -z "$id" ]; then echo "no earlier evidence"; exit 0; fi
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > prev_evidence.zip
+          unzip -q prev_evidence.zip -d prev_evidence
+          [ -f prev_evidence/drop-evidence.json ] || { echo "::error::artifact $id has no drop evidence"; exit 1; }
 
       - name: Seed artifact (master only)
         if: needs.seed.result == 'success'
@@ -364,6 +356,7 @@ jobs:
           { echo "## Evidence for large drops"; cat evidence.md; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload the evidence (artifact)
+        if: hashFiles('drop-evidence.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: catalogue-refresh-evidence

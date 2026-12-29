@@ -404,7 +404,7 @@ def test_listing_only_reads_robots_and_the_sitemap_and_saves_no_position(tmp_pat
 # --- requests set aside for the samples (decision 1 of 2026-12-29) ------------------------------------
 
 
-@pytest.mark.parametrize(("slug", "cap", "aside"), [("libas", 70, 13), ("sukkhi", 40, 6)])
+@pytest.mark.parametrize(("slug", "cap", "aside"), [("libas", 70, 14), ("sukkhi", 40, 6)])
 def test_the_fetch_leaves_the_requests_the_samples_need(
     monkeypatch: pytest.MonkeyPatch, slug: str, cap: int, aside: int
 ) -> None:

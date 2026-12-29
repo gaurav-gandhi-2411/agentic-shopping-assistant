@@ -6,6 +6,7 @@ import copy
 import gzip
 import json
 import sys
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -47,7 +48,7 @@ class Shop:
         return got
 
 
-def _listing(tmp: Path, listed: range, products: list[dict] | None = None) -> None:
+def _listing(tmp: Path, listed: Iterable[int], products: list[dict] | None = None) -> None:
     body = {"handles": {f"h{i}": "t" for i in listed}, "read_at": NOW.isoformat()}
     (tmp / f"{SLUG}__sitemap.json.gz").write_bytes(gzip.compress(json.dumps(body).encode()))
     if products:
@@ -156,7 +157,11 @@ def test_a_renamed_product_is_no_candidate(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize(
     "change",
-    [{"sitemap_complete": False}, {"sitemap_children": [{**CH_OK[0], "status": 503}]}],
+    [
+        {"sitemap_complete": False},
+        {"sitemap_children": [{**CH_OK[0], "status": 503}]},
+        {"sitemap_children": [{**CH_OK[0], "parsed": False}]},
+    ],
 )
 def test_without_a_complete_listing_the_evidence_is_kept_as_it_is(
     tmp_path: Path, change: dict
@@ -180,6 +185,62 @@ def test_the_builder_drops_exactly_what_the_evidence_covers(tmp_path: Path) -> N
         )
         assert store_rep(res, SLUG)["kept"] == len(res.state.rows) == kept
         assert res.state.store_meta[SLUG]["previous_listed"] == 40
+
+
+def test_a_sampled_row_that_was_listed_again_stays_not_dead(tmp_path: Path) -> None:
+    """A finished failed sample stands: rows that leave the sitemap once more do not make it pass."""
+    _listing(tmp_path, range(1, 41))
+    first, _ = _collect(tmp_path, Shop(), _fetch())
+    back = [int(x["article_id"]) for x in first[SLUG]["sample"]["links"][:10]]
+    _listing(tmp_path, [*range(1, 41), *back])
+    second, report = _collect(tmp_path, Shop(), _fetch(), first, now=NOW + timedelta(days=2))
+    assert report["stores"][0]["verdict"] == rule.FAILED
+    _listing(tmp_path, range(1, 41))
+    third, report = _collect(tmp_path, shop := Shop(), _fetch(), second, now=NOW + timedelta(days=3))
+    assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
+    rule.write_evidence(third, tmp_path / "e.json")
+    feeds = ib.load_feeds(_fetch(), tmp_path, rule.read_evidence(tmp_path / "e.json"))
+    res = inc.build_incremental(feeds, _prev(SLUG, range(1, 101)), _prepare, FakeEmbedder(), now=NOW)
+    assert len(res.state.rows) == 100
+
+
+def test_a_result_outlives_a_run_without_a_trigger(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    failed, _ = _collect(tmp_path, Shop(LIVE), _fetch())
+    _listing(tmp_path, range(1, 101))  # everything is back, for a day
+    calm, report = _collect(tmp_path, Shop(), _fetch(), failed, now=NOW + timedelta(days=1))
+    assert report["stores"] == [] and calm[SLUG]["sample"]
+    _listing(tmp_path, range(1, 41))
+    _, report = _collect(tmp_path, shop := Shop(), _fetch(), calm, now=NOW + timedelta(days=2))
+    assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
+
+
+def test_a_used_sample_is_over_once_its_rows_are_gone(tmp_path: Path) -> None:
+    """A published build dropped the rows: the next large fall is sampled for itself."""
+    _listing(tmp_path, range(1, 41))
+    passed, _ = _collect(tmp_path, Shop(), _fetch())
+    _listing(tmp_path, range(1, 21))
+    out, _ = _collect(tmp_path, shop := Shop(), _fetch(), passed, held=40, now=NOW + timedelta(days=1))
+    assert len(shop.urls) == 20 and len(out[SLUG]["sample"]["candidates"]) == 20
+
+
+@pytest.mark.parametrize("robots", [rf.HttpResponse(500, {}, ""), rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /")])  # fmt: skip
+def test_a_link_robots_txt_kept_back_was_not_tried(tmp_path: Path, robots: rf.HttpResponse) -> None:
+    _listing(tmp_path, range(1, 41))
+    out = None
+    for _ in range(3):
+        shop = Shop(**{"robots.txt": robots})
+        out, report = _collect(tmp_path, shop, _fetch(robots_txt={}), out)
+        assert [u.rsplit("/", 1)[1] for u in shop.urls] == ["robots.txt"]
+        assert (report["stores"][0]["verdict"], report["stores"][0]["open"]) == (rule.OPEN, 40)
+
+
+def test_a_store_that_told_the_fetch_to_stop_is_not_asked(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    fetch = _fetch(http_429=1)
+    assert fetch["stores"][0]["sitemap_complete"]
+    _, report = _collect(tmp_path, shop := Shop(), fetch)
+    assert shop.urls == [] and report["stores"][0]["open"] == 40
 
 
 # --- the file ------------------------------------------------------------------------------------------
@@ -233,6 +294,24 @@ def test_the_count_survives_a_published_build(tmp_path: Path) -> None:
     st.write_crawl_state({"a": meta, "b": bad}, tmp_path / "catalogue.parquet", tmp_path / "c.gz")
     owner = st._file_sha256(tmp_path / "catalogue.parquet")  # noqa: SLF001
     assert st.parse_crawl_state((tmp_path / "c.gz").read_bytes(), owner) == ({"a": meta}, ["b"])
+
+
+@pytest.mark.parametrize(("before", "rows"), [(100, 60), (60, 55)])
+def test_the_builder_compares_with_the_count_of_its_base_state(
+    tmp_path: Path, before: int, rows: int
+) -> None:
+    """55 of 60 rows listed: only the fall from 100 listed products keeps the rows."""
+    pytest.importorskip("faiss")
+    _listing(tmp_path, range(1, 56))
+    base = _prev(SLUG, range(1, 61))
+    base.store_meta[SLUG] = {"crawl": "partial", "next_page": 1, "handles": {}, "previous_listed": before}
+    st.write_state(base, tmp_path / "base.npz")
+    (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
+    args = ["--fetch-summary", str(tmp_path / "fetch.json"), "--raw-dir", str(tmp_path)]
+    args += ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
+    args += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
+    assert ib.main([*args, "--embedder", "fake"]) == 0
+    assert len(st.read_rows_light(tmp_path / "s.npz")) == rows
 
 
 def test_the_command_reads_and_writes_the_files(tmp_path: Path) -> None:
