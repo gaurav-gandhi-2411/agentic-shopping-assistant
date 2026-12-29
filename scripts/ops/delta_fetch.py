@@ -690,6 +690,8 @@ def delta_store(
             res.status = SITEMAP_INVALID
             res.detail = info["sitemap_error"] = res.detail or info.get("sitemap_first", "")
         elif diag.get("children"):  # a child stopped the run: the store may stay partial
+            if res.status == rf.OK:  # cleared for the page crawl, which ended at the page cap
+                res.status, res.detail = SITEMAP_INVALID, info.get("sitemap_first", "")
             info["sitemap_error"] = res.detail
         return meta
     if not sitemap and (known or collections_first):  # fail closed: never delete a whole store

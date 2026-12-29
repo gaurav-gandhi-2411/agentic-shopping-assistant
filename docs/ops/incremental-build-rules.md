@@ -225,7 +225,7 @@ version stays 2 and older files read as `{}`).
   empty, HTML, cut off or has a foreign or non-https product child stops the store with an alert, so a
   store whose sitemap stays broken gets no price or stock refresh until someone acts on the alert. A 404
   on `sitemap.xml` is treated the same way. A child that answers 429 or not at all keeps the store
-  partial and alerts; a request budget that ends inside the sitemap does not alert.
+  partial and alerts, and so does a request budget that ends inside the sitemap (rollout doc 5.4, point 5).
 - `scripts/ops/compare_served_vs_state.py` compares a state with the served catalogue offline (join key
   `article_id`, cross-check `pdp_handle`, public stores only); output in `reports/6e-dry-run/`.
 - Vector comparison for a real-embedder run: for items whose `search_text` is unchanged, cosine between the
