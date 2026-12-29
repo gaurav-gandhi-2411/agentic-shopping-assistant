@@ -324,3 +324,13 @@ Any change to them needs a dated amendment here, before the run it would affect.
   2,257 vs 1,733 (1.302), 1,384 rows dropped. Run F predates the child evidence (`sitemap_children`),
   so (a) was taken from run F's `sitemap_complete: true`, which `load_sitemap` only sets after every
   followed child answered 200 and parsed; the first gated run records the children for real.
+- **Amendment 2026-12-27 (pre-registered, not built yet).** A large drop will be allowed only
+  when a complete sitemap and a dead-link sample of the rows to drop agree:
+  `first-gated-rollout.md` section 5. The evidence may be collected over several runs and is valid for
+  7 days (section 5.1). A drop is large when the store lists < 0.8 x the rows held or < 0.8 x its previous
+  listed count, or when > 20% of the rows held would drop (section 5.2). A store with fewer than 40
+  candidates has all of them sampled (section 5.3). Since 2026-12-28 (section 5.4) the complete sitemap
+  is the only source of truth: a product that only the feed shows is not added or kept, and every
+  request of a run, robots.txt and samples included, counts against one cap per store. Until
+  that is merged, the rule above applies unchanged and only a drop below the 0.8 floor is refused. It does not
+  apply to the first master rehearsal.
