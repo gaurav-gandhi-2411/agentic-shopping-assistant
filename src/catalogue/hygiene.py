@@ -189,6 +189,26 @@ def title_head(title: object) -> tuple[str, str] | None:
     return (hit[0], hit[1]) if hit else None
 
 
+# "Clutch In D Shape Frame", "Jutti with Frame Detailing": what follows only describes the item. "and" is not
+# here: "Kemp Stone And Lakshmi Idol Studded Mathapatti" goes on to its head noun.
+_DESCRIBES_FROM = re.compile(r"\b(?:for|with|in|by|from|featuring)\b")
+
+
+def only_describes_fashion(word: re.Pattern[str], title: object) -> bool:
+    """True when *word* occurs in *title* only as a modifier of a fashion item.
+
+    The head noun ends the phrase before the first preposition. A fashion noun after *word* in that
+    phrase ("Half Frame Clutch"), or in it when *word* comes later ("Jutti with Silver Frame
+    Detailing"), is what is sold. "Lakshmi Idol With Pearl Necklace" is an idol.
+    """
+    t = _norm(title)
+    cut = _DESCRIBES_FROM.search(t, 1)
+    phrase = t[: cut.start()] if cut else t
+    hits = list(word.finditer(phrase))
+    noun = _last_match(phrase[hits[-1].end() :] if hits else phrase, skip=frozenset({"hamper"}))
+    return noun is not None and noun[1] in (_G, _J, _F, _A)
+
+
 _PACKAGING_ONLY = re.compile(r"\b(?:organi[sz]ers?|trunks?|trousseau|storage|empty)\b")
 
 
@@ -335,7 +355,15 @@ def derive_category(product_type: object, title: object) -> CategoryResult:
                 # title is decisive here and nothing is quarantined.
                 return CategoryResult(_G, head[0], "title")
             # A dupatta/accessory named last in a garment set title is not a contradiction.
-            if (head[1] == _G) != (cat == _G) and not (cat == _G and head[1] == _A):
+            # "Malachite Tops", typed earrings: tops are also a kind of ear stud. Only when "top" is
+            # the title's one garment word ("Black Formal Shirt" typed earrings stays held back).
+            other = title_head(re.sub(r"\btops?\b", " ", _norm(title)))
+            ear_tops = gtype == "earrings" and (other is None or other[1] != _G)
+            if (
+                (head[1] == _G) != (cat == _G)
+                and not (cat == _G and head[1] == _A)
+                and not ear_tops
+            ):
                 reason = f"title head '{head[0]}' ({head[1]}) vs product type '{gtype}' ({cat})"
                 return CategoryResult(cat, gtype, "type", reason)
         return CategoryResult(cat, gtype, "type")

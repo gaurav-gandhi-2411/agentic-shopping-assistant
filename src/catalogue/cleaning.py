@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 
 from src.agents.intent_parser import _COLOUR_SORTED
+from src.catalogue.hygiene import only_describes_fashion
 
 # ---------------------------------------------------------------------------
 # Saree / fabric-bolt classification
@@ -670,10 +671,13 @@ _RELIGIOUS_DECOR_RE = re.compile(
 def is_religious_decor_item(prod_name: str | None) -> bool:
     """Return True when *prod_name* is a religious statue/idol/frame/puja item.
 
+    A fashion item that only mentions one ("Half Frame Clutch", "Idol Choker Necklace") is not.
     Not fashion jewellery or apparel — see module comment above
     _RELIGIOUS_DECOR_RE for the theamethyststore rows that motivated this.
     """
-    return bool(_RELIGIOUS_DECOR_RE.search(prod_name or ""))
+    if not _RELIGIOUS_DECOR_RE.search(prod_name or ""):
+        return False
+    return not only_describes_fashion(_RELIGIOUS_DECOR_RE, prod_name)
 
 
 def drop_religious_decor_items(
