@@ -328,9 +328,18 @@ changed by that decision):
 - Of the approved readings in section 5.3, those about page-capped stores and the two sitemaps no longer
   have anything to apply to. The others stand.
 
-**Decisions of 2026-12-29** (architect), recorded before any code for them exists and before the verdict run. The
-one part of section 5.4 that already had code is the hard cap of point 6 (PR #199). **The verdict thresholds are
-unchanged.**
+**Decisions of 2026-12-29** (architect), recorded before the verdict run. **The verdict thresholds are unchanged.**
+
+What already had code when these were recorded (this also corrects "before any code for section 5 exists" at the
+top of this section):
+
+- On master: rows absent from a complete sitemap drop at stores that list at least 80% of the rows held; a refused
+  drop and an unusable sitemap carry the rows and raise an alert; a fixed-seed sample of drop candidates is
+  reported, without the 36 of 40 condition.
+- In open PRs: the hard cap of point 6 (#199), the definition of dead of point 4 (#184), and part of decision 4 (#198
+  stops the samples of a store that answered 429; the fetch still retries once at most stores).
+- Not built: triggers (b) and (c), evidence over several runs, the 36 of 40 condition as a gate, evidence-only runs,
+  the sample reserve and decisions 2, 3 and 5.
 
 1. **Sample requests are reserved.** Before a store's fetch starts, the requests its sample links need (links x
    request cost, redirect hops included) are set aside inside its one hard cap. Links that are still unsent after
@@ -344,9 +353,9 @@ unchanged.**
    text built from its title, product type and tags, and its row is flagged.
 4. **Stop after a 429.** After any 429 from a host, no further request goes to that host in the run. That includes a
    429 on a second read of robots.txt.
-5. **Sitemap freshness.** A store's sitemap is read at least once per UTC day. A run that continues a store's crawl
-   on the same UTC day may reuse the stored listing when that is less than 24 hours old; otherwise it reads the
-   sitemap again before anything else. Without a complete listing less than 24 hours old nothing is added and
+5. **Sitemap freshness.** A store's sitemap is read at least once per UTC day. A continuing run on the
+   same UTC day may reuse the stored listing when that is less than 24 hours old; otherwise it reads the
+   sitemap again before anything else (robots.txt apart). Without a complete listing less than 24 hours old nothing is added and
    nothing is dropped; price and sold-out updates of rows already held may continue. The request caps do not
    change.
 
@@ -354,3 +363,7 @@ How decision 1 and the reading on evidence links fit together, until the archite
 of the would-be index and of the carried rows belong to one run, so their unsent links count as unverifiable in
 that run. The evidence sample of a triggered store runs over several runs, so its unsent links stay open until the
 evidence window ends.
+
+How decision 5 and sections 5.1 and 5.2 fit together, until the architect decides otherwise (the stricter reading): the
+run that drops rows of a triggered store reads that store's sitemap itself, as section 5.1 says, and does not reuse
+a stored listing. A held product that the feed shows as sold out is removed as an update, not as a drop.
