@@ -336,14 +336,16 @@ top of this section):
 - On master: rows absent from a complete sitemap drop at stores that list at least 80% of the rows held; a refused
   drop, and an unusable sitemap at a store with no saved crawl position, carry the rows and raise an alert; a
   fixed-seed sample of drop candidates is reported, without the 36 of 40 condition, and leaves a store that
-  answered 429 alone; the fetch stops at a 429 on the store's robots.txt, and at libas on any first 429; the
-  collection pass adds only products that the sitemap lists (part of point 5).
+  answered 429 alone; the fetch stops at a 429 on its first read of the store's robots.txt, and at libas, when it
+  runs with its raised budget (the default), on any first 429; the collection pass, when it has a sitemap
+  listing, adds only products that it lists (part of point 5).
 - In open PRs: the completeness checks and alerts for stores with a saved position (#196); the hard cap of point 6
   (#199); the definition of dead of point 4 (#184); the 429 stop for the other two samples (#198, part of
   decision 4).
 - Not built: triggers (b) and (c), the frozen previous count, evidence over several runs, the 36 of 40 and 90%
   conditions as a gate, the rest of point 5, evidence-only runs, the sample reserve, decisions 2, 3 and 5, and the
-  rest of decision 4 (at most stores the fetch still retries once after a 429).
+  rest of decision 4 (at most stores the fetch still retries once after a 429, and after a 429 on the second read
+  of robots.txt it still asks for the collection list).
 
 1. **Sample requests are reserved.** Before a store's fetch starts, the requests its sample links need (links x
    request cost, redirect hops included) are set aside inside its one hard cap. Links that are still unsent after
@@ -371,4 +373,4 @@ evidence window ends.
 How decision 5 and sections 5.1 and 5.2 fit together, until the architect decides otherwise (the stricter reading): the
 run that drops rows of a triggered store reads that store's sitemap itself, as section 5.1 says, and does not reuse
 a stored listing. A held product that the feed shows as sold out is removed as an update, not as a drop. In
-every other continuing run, "this run's complete sitemap" in section 5.2 means the reused listing.
+every other continuing run that reuses a listing, "this run's complete sitemap" in section 5.2 means the reused listing.
