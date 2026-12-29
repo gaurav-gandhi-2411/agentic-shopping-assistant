@@ -28,11 +28,13 @@ CLASSES = (
     "misleading_text",
     "unhelpful_text",
 )
+NOTES = ("asked", "cards_check", "text_check")
 MAX_CARDS = 20
 SCHEMA = {
     "type": "object",
-    "properties": {**{c: {"type": "boolean"} for c in CLASSES}, "reason": {"type": "string"}},
-    "required": [*CLASSES, "reason"],
+    # The notes come first: a small model that has to decide before it has looked misses plain errors.
+    "properties": {**{n: {"type": "string"} for n in NOTES}, **{c: {"type": "boolean"} for c in CLASSES}},
+    "required": [*NOTES, *CLASSES],
 }
 
 
@@ -78,7 +80,7 @@ def ask(model: str, system: str, user: str) -> dict[str, Any]:
         "stream": False,
         "keep_alive": "10m",
         "format": SCHEMA,
-        "options": {"temperature": 0, "seed": 42, "num_predict": 400, "num_ctx": 4096},
+        "options": {"temperature": 0, "seed": 42, "num_predict": 900, "num_ctx": 4096},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
     req = urllib.request.Request(  # noqa: S310 - a constant local address

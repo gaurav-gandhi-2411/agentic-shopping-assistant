@@ -127,7 +127,7 @@ def test_the_judge_sees_the_exchange_and_nothing_else() -> None:
 
 
 def _verdict(*true: str) -> dict[str, Any]:
-    return {**{c: c in true for c in jd.CLASSES}, "reason": ""}
+    return {**{c: c in true for c in jd.CLASSES}, "cards_check": "", "text_check": ""}
 
 
 QUERY = {

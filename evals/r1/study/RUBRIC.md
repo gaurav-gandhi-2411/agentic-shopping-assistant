@@ -41,14 +41,20 @@ particular.
 
 | class | true when |
 |---|---|
-| `wrong_gender` | a card is for a gender that the message rules out |
-| `wrong_item` | the cards are not the kind of item asked for |
-| `wrong_occasion` | the cards do not suit the named function, role or tradition |
-| `missed_constraint` | a stated colour, fabric, style, size, fit or modesty wish is ignored |
+| `wrong_gender` | at least one card is for a gender that the message rules out |
+| `wrong_item` | at least one card is not the kind of item asked for |
+| `wrong_occasion` | at least one card clearly does not suit the named function, role or tradition |
+| `missed_constraint` | a stated colour, fabric, style, size, fit or modesty wish is not met by at least one card |
 | `over_budget` | the cards, or the look together when the budget is for all of it, exceed the stated amount |
 | `incomplete` | several functions, people or pieces were asked for and only some are covered |
 | `misleading_text` | the reply says something the cards contradict, or invents a fact |
 | `unhelpful_text` | the reply does not answer the question asked (for example what is appropriate to wear) |
+
+A judge first writes what was asked, what is wrong with each card and with the text, and only then decides.
+**Changed before the first query was sent** (2026-12-29): the first version of the prompt asked for the decision
+at once, and on an invented exchange with a plain error one judge saw nothing wrong. `make_pilot.py` holds eight
+invented exchanges with known answers that were used to check the prompt. They are not in the query set, and
+the prompt is not changed after the first query.
 
 A class holds when at least 2 judges say so. At least 2 valid verdicts are needed; otherwise the transcript is
 `unjudged` and is reported as such. A transcript may have several classes.

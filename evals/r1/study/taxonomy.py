@@ -94,7 +94,7 @@ def classify(
         "classes": [c for c in (*CODE_CLASSES, *CLASSES) if found[c]],
         "stale_cards": sum(s is True for s in stale),
         "stale_unknown": sum(s is None for s in stale),
-        "reasons": [v["reason"] for v in verdicts],
+        "reasons": [f"{v['cards_check']} / {v['text_check']}" for v in verdicts],
     }
 
 
