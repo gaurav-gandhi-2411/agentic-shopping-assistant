@@ -125,9 +125,9 @@ def test_delta_mode_on_a_sitemap_fallback_store_switches_to_collections() -> Non
 def test_empty_sitemap_diagnostics_name_status_counts_child_verdicts_and_robots() -> None:
     index = (
         f"<sitemapindex><sitemap><loc>https://{DOM}/sitemap_products_1.xml</loc></sitemap>"
-        f"<sitemap><loc>https://other.example/sitemap_products_2.xml</loc></sitemap>"
+        f"<sitemap><loc>https://other.example/sitemap_blogs_2.xml</loc></sitemap>"
         f"<sitemap><loc>https://{DOM}/sitemap_pages_1.xml</loc></sitemap>"
-        f"<sitemap><loc>http://{DOM}/sitemap_products_3.xml</loc></sitemap></sitemapindex>"
+        f"<sitemap><loc>http://{DOM}/sitemap_blogs_3.xml</loc></sitemap></sitemapindex>"
     )
     child = "<urlset><url><loc>https://x/collections/a</loc></url></urlset>"  # urls, none a product
 
@@ -147,8 +147,8 @@ def test_empty_sitemap_diagnostics_name_status_counts_child_verdicts_and_robots(
     diag = row["sitemap_diag"]
     assert diag["index"]["status"] == 200 and diag["index"]["sitemap"] == 4 and diag["index"]["url"] == 0
     verdicts = {c["path"]: c["verdict"] for c in diag["children"]}
-    assert verdicts == {"/sitemap_products_1.xml": "ok", "/sitemap_products_2.xml": "foreign_host",
-                        "/sitemap_pages_1.xml": "not_product", "/sitemap_products_3.xml": "not_https"}
+    assert verdicts == {"/sitemap_products_1.xml": "ok", "/sitemap_blogs_2.xml": "foreign_host",
+                        "/sitemap_pages_1.xml": "not_product", "/sitemap_blogs_3.xml": "not_https"}
     followed = next(c for c in diag["children"] if c["verdict"] == "ok")
     assert followed["status"] == 200 and followed["url"] == 1 and followed["product_url"] == 0
     assert diag["robots"]["disallowed"] == ["/sitemap_pages_1.xml"]

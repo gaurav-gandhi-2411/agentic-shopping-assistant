@@ -141,6 +141,10 @@ version stays 2 and older files read as `{}`).
   the drop rule of section 8 can run, then crawl mode with the rest of the same budget. A 429,
   other HTTP error, challenge or network error on the sitemap stops the store. A missing (404), invalid,
   cut-off or empty sitemap is a refused drop (`sitemap_not_complete`, an alert) and the crawl goes ahead.
+- Sitemap completeness is one check for every store (2026-12-27), with or without a saved position: a
+  sitemap that answers 200 but is cut off, empty or not a sitemap, or that lists a product sitemap on
+  another host or without https, proves nothing. A store with a position then stops as
+  `sitemap_invalid`: rows and position kept, one alert (`sitemap_not_complete`).
 - Delta mode (crawl complete): `sitemap.xml` -> `sitemap_products_*.xml` (same site only, https;
   regex-parsed, DOCTYPE/ENTITY rejected). NEW handles and handles whose sitemap `lastmod` is later than
   the stored sitemap lastmod (7d) are fetched one by one (`/products/<handle>.json`) within the shared
@@ -206,6 +210,11 @@ version stays 2 and older files read as `{}`).
   newer, shared request budget (7d), cursor `coll` (names, idx, page) persisted, a finished
   pass restarts next run. Nothing is marked gone in collection mode (a product outside every collection must
   not be dropped), so removals need a working sitemap or another source.
+  Since 2026-12-27 only a well-formed sitemap that lists no products reaches this fallback. One that is
+  empty, HTML, cut off or has a foreign or non-https product child stops the store with an alert, so a
+  store whose sitemap stays broken gets no price or stock refresh until someone acts on the alert. A 404
+  on `sitemap.xml` is treated the same way. A child that answers 429 or not at all keeps the store
+  partial and alerts; a request budget that ends inside the sitemap does not alert.
 - `scripts/ops/compare_served_vs_state.py` compares a state with the served catalogue offline (join key
   `article_id`, cross-check `pdp_handle`, public stores only); output in `reports/6e-dry-run/`.
 - Vector comparison for a real-embedder run: for items whose `search_text` is unchanged, cosine between the

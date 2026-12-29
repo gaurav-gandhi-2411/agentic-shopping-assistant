@@ -178,8 +178,8 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
                 load_sitemap_handles(raw_dir, s["slug"]) if s.get("sitemap_complete") else None
             )
             complete = handles is not None
-            if handles is None and s.get("sitemap_first"):
-                # A sitemap-first store whose sitemap was unusable but whose crawl went ahead: an
+            if handles is None and (s.get("sitemap_first") or s.get("sitemap_error")):
+                # A store whose sitemap was unusable but whose crawl went ahead or was kept: an
                 # empty, not-complete set makes the builder refuse the drop ("sitemap_not_complete")
                 # and raise the alert, where None would read as a silent no_sitemap.
                 handles = frozenset()
