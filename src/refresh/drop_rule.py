@@ -15,7 +15,6 @@ several runs::
 from __future__ import annotations
 
 import json
-from collections.abc import Collection
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -104,17 +103,12 @@ def verdict(sample: dict[str, Any] | None, candidates: set[str], now: datetime) 
 
 
 def carry_sample(
-    sample: dict[str, Any] | None, candidates: set[str], held: Collection[str], now: datetime
+    sample: dict[str, Any] | None, candidates: set[str], now: datetime
 ) -> dict[str, Any] | None:
-    """The sample a run with a complete sitemap continues with. A sampled row that is no candidate in this run is
+    """The sample a triggered store continues with in a run with a complete sitemap. A sampled row that is no candidate in this run is
     marked for good: it counts as not dead even when it leaves the sitemap again, so a finished result stands.
-    None: there is none, it expired, or it passed and a published build has dropped its rows."""
+    None: there is none, or it expired."""
     if not sample or expired(sample, now):
-        return None
-    dead = [x for x in sample["links"] if dead_links.outcome(x["status"]) == dead_links.DEAD]
-    if len(dead) >= dead_needed(len(sample["candidates"])) and not any(
-        x["article_id"] in held for x in dead
-    ):
         return None
     links = [
         x

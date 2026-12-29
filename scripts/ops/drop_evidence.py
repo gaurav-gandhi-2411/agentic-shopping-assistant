@@ -98,11 +98,11 @@ def collect(
         old = evidence.get(slug) or {}
         previous, sample = old.get("previous_listed"), old.get("sample")
         why = drop_rule.triggers(len(held[slug]), listed, previous, len(pool))
-        sample = drop_rule.carry_sample(sample, pool, held[slug], now())
+        sample = drop_rule.carry_sample(sample, pool, now())
         # Not moved by a fall. The builder moves it when it publishes the drops.
         out[slug] = {
             "previous_listed": drop_rule.next_previous(previous, listed, executed=False),
-            "sample": sample,  # kept without a trigger too: a result stands until it expires
+            "sample": sample if why else None,  # a store without a trigger leaves the rule
         }
         if not why or not pool:
             continue

@@ -31,8 +31,10 @@ def newest(read: Callable[..., Any] = gh_json) -> int | None:
     for run in sorted(mine, reverse=True):
         found = read("api", f"repos/{{owner}}/{{repo}}/actions/runs/{run}/artifacts?name={ARTIFACT}")
         usable = [a for a in found["artifacts"] if a["name"] == ARTIFACT and not a["expired"]]
-        if usable:  # a run that was started again has one per attempt
+        if usable:
             return int(max(usable, key=lambda a: a["created_at"])["id"])
+    if len(runs) >= RUN_LIMIT:
+        raise ValueError("too many runs to say that there is no evidence")
     return None
 
 

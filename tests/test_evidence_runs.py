@@ -33,12 +33,13 @@ def _run(i: int, started_h: float, ended_h: float, **kw: Any) -> dict[str, Any]:
     }
 
 
-def _refusal(*runs: dict[str, Any], fetch: str = "success") -> str:
+def _refusal(*runs: dict[str, Any], fetch: str = "success", attempt: int = 1) -> str:
     def read(*args: str) -> Any:
         if args[1] == "list":
             return [_run(1, 0, 0, status="in_progress"), *runs]
         name = next(s["name"] for s in STEPS if "delta_fetch.py" in s.get("run", ""))
-        return {"jobs": [{"steps": [{"name": "x", "conclusion": "success"}, {"name": name, "conclusion": fetch}]}]}  # fmt: skip
+        assert "jobs,attempt" in args
+        return {"attempt": attempt, "jobs": [{"steps": [{"name": "x", "conclusion": "success"}, {"name": name, "conclusion": fetch}]}]}  # fmt: skip
 
     return es.refusal(1, NOW, read)
 
@@ -64,6 +65,11 @@ def test_a_run_that_never_contacted_a_store_does_not_count() -> None:
     assert _refusal(_run(2, 1, 0.9), fetch="failure") != ""
 
 
+def test_a_run_that_was_started_again_counts() -> None:
+    """gh shows only its last attempt: a refused second one must not hide what the first one sent."""
+    assert "wait 8 hours" in _refusal(_run(2, 1, 0.9), fetch="skipped", attempt=2)
+
+
 def test_unfinished_or_unreadable_runs_refuse(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "not finished" in _refusal(_run(2, 1, 0, status="in_progress"))
     assert es.refusal(1, NOW, lambda *a: []) != ""
@@ -72,13 +78,14 @@ def test_unfinished_or_unreadable_runs_refuse(monkeypatch: pytest.MonkeyPatch) -
         raise subprocess.CalledProcessError(1, "gh")
 
     monkeypatch.setattr(es.subprocess, "run", fail)
-    assert es.main(["--this-run", "1", "--attempt", "1"]) == 1
+    assert es.main(["--this-run", "1"]) == 1
 
 
-def test_a_run_that_is_started_again_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(es, "refusal", lambda *a: "")
-    assert es.main(["--this-run", "1", "--attempt", "1"]) == 0
-    assert es.main(["--this-run", "1", "--attempt", "2"]) == 1
+def test_no_run_is_started_again() -> None:
+    """A second attempt has a new request cap, and its evidence would look older than that of later runs."""
+    first = next(s for s in STEPS if "run" in s)
+    assert '[ "$GITHUB_RUN_ATTEMPT" = "1" ] ||' in first["run"] and "exit 1" in first["run"]
+    assert "if" not in first and "continue-on-error" not in first
 
 
 def _artifacts(*runs: dict[str, Any], **by_run: list[dict[str, Any]]) -> Any:
@@ -112,6 +119,8 @@ def test_every_run_continues_the_newest_evidence_of_a_master_run() -> None:
     }
     assert ev.newest(_artifacts(*runs, **arts)) == 31
     assert ev.newest(_artifacts(*runs)) is None
+    with pytest.raises(ValueError, match="too many runs"):
+        ev.newest(_artifacts(*[run(i) for i in range(es.RUN_LIMIT)]))
 
 
 def test_an_unreadable_lookup_is_no_empty_start(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -172,8 +181,6 @@ def test_the_evidence_is_looked_up_in_every_run_and_not_chosen() -> None:
     assert "if" not in step and "continue-on-error" not in step and "||" not in step["run"].splitlines()[0]
     assert _index("evidence_source.py") < _index("delta_fetch.py")
     assert "evidence_run_id" not in WF[True]["workflow_dispatch"]["inputs"]
-    guard = STEPS[_index("evidence_spacing.py")]["run"]
-    assert '--attempt "$GITHUB_RUN_ATTEMPT"' in guard
 
 
 def test_an_ordinary_run_does_not_reuse_the_listings_of_the_evidence() -> None:

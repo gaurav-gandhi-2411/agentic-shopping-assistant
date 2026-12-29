@@ -194,8 +194,11 @@ jobs:
           cache: pip
           cache-dependency-path: requirements.txt
 
+      # "Re-run jobs" would give every store a second request cap on the same run, and its evidence would look
+      # older than that of the runs since. Re-running only a failed later job (publish, rollout) still works.
       - name: Validate inputs
         run: |
+          [ "$GITHUB_RUN_ATTEMPT" = "1" ] || { echo "::error::this job is not started again: start a new run (prev_run_id continues a crawl)"; exit 1; }
           case "$REQUESTS" in ''|*[!0-9]*) echo "requests_per_store must be an integer"; exit 1;; esac
           case "$PRODUCT_REQUESTS" in ''|*[!0-9]*) echo "product_requests_per_store must be an integer"; exit 1;; esac
           case "$LASTMOD_RATIO" in ''|*[!0-9.]*) echo "lastmod_unusable_ratio must be a number"; exit 1;; esac
@@ -218,7 +221,7 @@ jobs:
 
       - name: At most two evidence-only runs a day, 8 hours apart
         if: inputs.evidence_only == true
-        run: python scripts/ops/evidence_spacing.py --this-run "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+        run: python scripts/ops/evidence_spacing.py --this-run "$GITHUB_RUN_ID"
 
       # Runtime requirements only: onnxruntime and tokenizers are pinned there. No torch.
       - name: Install dependencies

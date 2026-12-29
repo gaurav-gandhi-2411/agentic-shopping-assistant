@@ -168,8 +168,9 @@ def test_without_a_complete_listing_the_evidence_is_kept_as_it_is(
 ) -> None:
     _listing(tmp_path, range(1, 41))
     old, _ = _collect(tmp_path, Shop(), _fetch())
-    out, _ = _collect(tmp_path, shop := Shop(), _fetch(**change), copy.deepcopy(old))
-    assert out == old and shop.urls == []
+    for before in ({}, old):
+        out, report = _collect(tmp_path, shop := Shop(), _fetch(**change), copy.deepcopy(before))
+        assert out == before and shop.urls == [] and report["stores"] == []
 
 
 def test_the_builder_drops_exactly_what_the_evidence_covers(tmp_path: Path) -> None:
@@ -204,24 +205,25 @@ def test_a_sampled_row_that_was_listed_again_stays_not_dead(tmp_path: Path) -> N
     assert len(res.state.rows) == 100
 
 
-def test_a_result_outlives_a_run_without_a_trigger(tmp_path: Path) -> None:
+def test_the_evidence_ends_when_no_trigger_holds(tmp_path: Path) -> None:
+    """Section 5.2: the store leaves the rule, whatever its sample said."""
     _listing(tmp_path, range(1, 41))
-    failed, _ = _collect(tmp_path, Shop(LIVE), _fetch())
-    _listing(tmp_path, range(1, 101))  # everything is back, for a day
-    calm, report = _collect(tmp_path, Shop(), _fetch(), failed, now=NOW + timedelta(days=1))
-    assert report["stores"] == [] and calm[SLUG]["sample"]
-    _listing(tmp_path, range(1, 41))
-    _, report = _collect(tmp_path, shop := Shop(), _fetch(), calm, now=NOW + timedelta(days=2))
-    assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
+    for shop in (Shop(), Shop(LIVE)):
+        old, _ = _collect(tmp_path, shop, _fetch())
+        _listing(tmp_path, range(1, 101))
+        out, report = _collect(tmp_path, Shop(), _fetch(), old, now=NOW + timedelta(days=1))
+        assert report["stores"] == [] and out[SLUG]["sample"] is None
+        _listing(tmp_path, range(1, 41))
 
 
-def test_a_used_sample_is_over_once_its_rows_are_gone(tmp_path: Path) -> None:
-    """A published build dropped the rows: the next large fall is sampled for itself."""
+def test_rows_that_are_gone_do_not_start_a_new_sample(tmp_path: Path) -> None:
+    """Only 7 days, or a run without a trigger, end a sample: nothing is asked and nothing drops before."""
     _listing(tmp_path, range(1, 41))
     passed, _ = _collect(tmp_path, Shop(), _fetch())
     _listing(tmp_path, range(1, 21))
-    out, _ = _collect(tmp_path, shop := Shop(), _fetch(), passed, held=40, now=NOW + timedelta(days=1))
-    assert len(shop.urls) == 20 and len(out[SLUG]["sample"]["candidates"]) == 20
+    out, report = _collect(tmp_path, shop := Shop(), _fetch(), passed, held=40, now=NOW + timedelta(days=1))
+    assert shop.urls == [] and report["stores"][0]["verdict"] == rule.FAILED
+    assert {x["status"] for x in out[SLUG]["sample"]["links"]} == {rule.LEFT}
 
 
 @pytest.mark.parametrize("robots", [rf.HttpResponse(500, {}, ""), rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /")])  # fmt: skip
