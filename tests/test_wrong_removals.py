@@ -59,7 +59,16 @@ def test_all_24_are_here() -> None:
     assert (len(set(NOT_DECOR)), len({t for t, _, _ in HELD_BACK}), len(set(DECOR))) == (18, 6, 9)
 
 
-@pytest.mark.parametrize("title", [*NOT_DECOR, "Royal Lakshmi Idol Temple Jhumka", "Radha Krishna Idol Necklace"])
+OTHERS = [
+    "Royal Lakshmi Idol Temple Jhumka",
+    "Radha Krishna Idol Necklace",
+    "Half Frame Clutch For Women",
+    "Designer Clutch For Women With Half Frame",
+    "Temple Necklace Set For Women With Lakshmi Idol",
+]
+
+
+@pytest.mark.parametrize("title", [*NOT_DECOR, *OTHERS])
 def test_a_fashion_product_that_mentions_a_frame_or_an_idol_stays(title: str) -> None:
     assert not is_religious_decor_item(title)
 

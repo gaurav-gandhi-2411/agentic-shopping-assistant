@@ -207,7 +207,8 @@ def only_describes_fashion(
     t = _norm(title)
     cut = _DESCRIBES_FROM.search(t, 1)
     phrase = t[: cut.start()] if cut else t
-    if cut and cut.group() == "for" and word.search(t, cut.end()):
+    # Whom or what it is for: up to the next preposition ("For Women With Half Frame" is for women).
+    if cut and cut.group() == "for" and word.search(_DESCRIBES_FROM.split(t[cut.end() :])[0]):
         return False
     hits = list(word.finditer(phrase))
     noun = _last_match(phrase[hits[-1].end() :] if hits else phrase, skip=frozenset({"hamper"}))
