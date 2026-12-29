@@ -44,7 +44,7 @@ from src.refresh.delta import canonical_handle, handle_path  # noqa: E402
 
 GAP_S = 3.0  # the slow stores' gap, used for every store here
 DEAD = ("404", "410")  # docs/ops/first-gated-rollout.md, section 3
-RATE_LIMITED = ("429", "skipped_after_429")
+RATE_LIMITED = dl.RATE_LIMITED
 BUDGET_USED = dl.BUDGET_USED
 
 
@@ -78,15 +78,12 @@ def requests_left(
     for slug, cap in caps.items():
         budget[slug] = min(cap, int(fetch["requests_per_store"]))
     left = {s["slug"]: budget[s["slug"]] - int(s["requests"]) for s in fetch["stores"]}
-    for s in fetch["stores"]:
-        if s.get("http_429"):  # a store that asked us to stop is left alone for the whole run
-            left[s["slug"]] = 0
     for report in earlier:
         for row in report["rows"]:
             if row["store"] in left:
                 left[row["store"]] -= int(row["requests"])  # redirect hops included
-                if row["status"] in RATE_LIMITED:
-                    left[row["store"]] = 0
+    for slug in dl.rate_limited_stores(fetch, earlier):
+        left[slug] = 0
     return {k: max(v, 0) for k, v in left.items()}
 
 

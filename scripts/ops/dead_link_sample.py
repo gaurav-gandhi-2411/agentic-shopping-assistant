@@ -30,7 +30,7 @@ import json
 import sys
 import urllib.robotparser
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -50,6 +50,7 @@ from src.refresh.delta import canonical_handle, handle_path  # noqa: E402
 
 MAX_URLS = 40
 BUDGET_USED = "budget_used"  # the request was never sent
+RATE_LIMITED = ("429", "skipped_after_429")
 SEED = 42  # project-wide determinism rule
 
 
@@ -133,12 +134,23 @@ class RequestNotSentError(rf.NetworkError):
     """Raised by an ``http_get`` that refused to send the request (its budget is used)."""
 
 
+def rate_limited_stores(fetch: dict[str, Any], earlier: list[dict[str, Any]]) -> set[str]:
+    """Stores that already answered 429 in this run, to the fetch or to an earlier sample. They
+    asked us to stop, so nothing is sent to them again until the next run."""
+    said_stop = {s["slug"] for s in fetch.get("stores", []) if s.get("http_429")}
+    return said_stop | {
+        r["store"] for report in earlier for r in report["rows"] if r["status"] in RATE_LIMITED
+    }
+
+
 def check(
     sample: list[dict[str, str]],
     http_get: rf.HttpGet = rf.urllib_get,
     throttle: rf.DomainThrottle | None = None,
+    skip_stores: Collection[str] = (),
 ) -> dict[str, Any]:
-    """GET every sampled URL politely; return per-store status counts and the dead ones."""
+    """GET every sampled URL politely; return per-store status counts and the dead ones.
+    Nothing at all is sent to ``skip_stores`` (see ``rate_limited_stores``)."""
     th = throttle or rf.DomainThrottle()
     headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
     robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
@@ -225,7 +237,7 @@ def check(
         domain = item["url"].split("/")[2]
         sent.update(requests=0, final_url="")
         status: str
-        if domain in stopped:
+        if domain in stopped or item["store"] in skip_stores:
             status = "skipped_after_429"
         else:
             read_robots(domain, rf.site_key(domain))
@@ -277,6 +289,13 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     c = sub.add_parser("check")
     c.add_argument("--sample", required=True, type=Path)
     c.add_argument("--out", required=True, type=Path)
+    c.add_argument(
+        "--fetch-summary", type=Path, help="fetch.json: skip stores that answered it 429"
+    )
+    c.add_argument(
+        "--earlier", action="append", default=[], type=Path,
+        help="report of an earlier sample of this run: skip stores that answered it 429",
+    )
     args = ap.parse_args(argv)
     if args.cmd == "make":
         args.out.write_text(json.dumps(make_sample(args.catalogue), indent=1), encoding="utf-8")
@@ -290,7 +309,12 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
             print("no carried-over rows in the state (no seed): nothing to sample")
         return 0
     sample = json.loads(args.sample.read_text(encoding="utf-8"))
-    report = check(sample, **({"http_get": get} if get else {}))
+    read = [
+        json.loads(f.read_text(encoding="utf-8")) if f else {}
+        for f in (args.fetch_summary, *args.earlier)
+    ]
+    skip = rate_limited_stores(read[0], read[1:])
+    report = check(sample, skip_stores=skip, **({"http_get": get} if get else {}))
     args.out.write_text(json.dumps(report, indent=1), encoding="utf-8")
     lines = ["| store | status counts |", "|---|---|"]
     lines += [f"| {s} | {c} |" for s, c in report["per_store"].items()]

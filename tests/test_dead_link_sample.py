@@ -231,3 +231,81 @@ def test_a_429_on_the_robots_txt_of_a_redirect_host_stops_the_store() -> None:
         ("skipped_after_429", 0),
     ]
     assert seen[-1] == "https://www.shop.com/robots.txt"
+
+
+def _cli_check(tmp_path: Path, stores: list[str], *extra: str) -> tuple[dict, list[str]]:
+    """Run ``check`` from the command line on one link per store; return (report, URLs asked for)."""
+    sample = [
+        {"store": s, "article_id": s, "url": f"https://{s}.example/products/p"} for s in stores
+    ]
+    (tmp_path / "sample.json").write_text(json.dumps(sample), encoding="utf-8")
+    seen: list[str] = []
+
+    def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        seen.append(url)
+        return rf.HttpResponse(404, {}, "")
+
+    out = tmp_path / "out.json"
+    args = ["check", "--sample", str(tmp_path / "sample.json"), "--out", str(out), *extra]
+    assert dl.main(args, get=get) == 0
+    return json.loads(out.read_text(encoding="utf-8")), seen
+
+
+@pytest.fixture()
+def fetch_json(tmp_path: Path) -> str:
+    stores = [
+        {"slug": "a", "http_429": 0},
+        {"slug": "b", "http_429": 1},
+        {"slug": "c", "http_429": 0},
+        {"slug": "d", "http_429": 0},
+    ]
+    path = tmp_path / "fetch.json"
+    path.write_text(json.dumps({"stores": stores}), encoding="utf-8")
+    return str(path)
+
+
+def test_a_store_that_answered_429_to_the_fetch_is_not_asked_again(
+    tmp_path: Path, fetch_json: str
+) -> None:
+    out, seen = _cli_check(tmp_path, ["a", "b"], "--fetch-summary", fetch_json)
+    assert out["per_store"] == {"a": {"404": 1}, "b": {"skipped_after_429": 1}}
+    assert not [u for u in seen if "b.example" in u]  # not even its robots.txt
+    assert [r["requests"] for r in out["rows"]] == [1, 0]
+
+
+def test_a_store_that_answered_429_to_an_earlier_sample_is_not_asked_again(
+    tmp_path: Path, fetch_json: str
+) -> None:
+    rows = [
+        {"store": "a", "status": "404"},
+        {"store": "c", "status": "429"},
+        {"store": "d", "status": "skipped_after_429"},  # its robots.txt said 429
+    ]
+    early = tmp_path / "early.json"
+    early.write_text(json.dumps({"rows": rows}), encoding="utf-8")
+    out, seen = _cli_check(
+        tmp_path, ["a", "b", "c", "d"], "--fetch-summary", fetch_json, "--earlier", str(early)
+    )
+    assert {s for s, c in out["per_store"].items() if c == {"skipped_after_429": 1}} == set("bcd")
+    assert {u.split("/")[2] for u in seen} == {"a.example"}
+
+
+def test_an_unreadable_record_of_the_run_sends_nothing(tmp_path: Path, fetch_json: str) -> None:
+    broken = tmp_path / "broken.json"
+    broken.write_text("{", encoding="utf-8")
+    for extra in (["--fetch-summary", str(broken)], ["--earlier", str(tmp_path / "missing.json")]):
+        with pytest.raises((ValueError, OSError)):
+            _cli_check(tmp_path, ["a"], *extra)
+
+
+def test_the_workflow_tells_every_sample_what_the_run_already_heard() -> None:
+    root = Path(__file__).resolve().parents[1]
+    text = (root / ".github" / "workflows" / "catalogue-refresh.yml").read_text(encoding="utf-8")
+    joined = text.replace("\\\n", " ")
+    checks = [x for x in joined.splitlines() if "dead_link_sample.py check" in x]
+    assert len(checks) == 2
+    assert all("--fetch-summary fetch.json" in x for x in checks)
+    assert "--earlier dead_links.json" in checks[1] and "--earlier" not in checks[0]
+    steps = [s for s in text.split("      - name: ") if "_sample.py" in s and "| tee" in s]
+    assert len(steps) == 3
+    assert all("set -o pipefail" in s for s in steps)  # a refused record must not look green
