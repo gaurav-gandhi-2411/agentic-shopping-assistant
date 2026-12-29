@@ -105,3 +105,272 @@ The thresholds, the verdict rules and the request limits in this document and in
   rollout while a `catalogue-refresh` run is in progress, and after a manual rollout of an old build
   check that its objects carry no `customTime` (DEPLOY.md, operating note b).
 - **After a successful first rollout:** the daily schedule is enabled in a separate, reviewed change.
+
+## 5. Corroborated large-drop rule (architect and GG decision; PRE-REGISTERED 2026-12-27)
+
+Recorded before the master rehearsal and before any code for it exists. **It does not apply to that
+rehearsal**, which runs under the rules above, unchanged. It applies from the first run after it is
+built, tested, verified and merged.
+
+It is general: it names no store except the page-capped exclusion below. It replaces the earlier proposal
+to drop rows on a verified-complete page pass alone, which was never built.
+
+**Rule.** When a store's complete sitemap lists fewer than 0.8 x the previous row count, the drops are
+allowed only if ALL of these hold:
+
+- (a) **Sitemap complete**, under the completeness checks of the sitemap-first change (PR #188).
+- (b) ~~**Page pass agrees.** A verified-complete page pass (it ran to a short or empty final page, with no
+  non-200 response) whose product count agrees with the sitemap count within 5%.~~ Removed by section 5.4.
+- (c) **The rows are really dead.** In a random sample of 40 would-be-dropped rows, drawn with a fixed
+  seed, at least 36 are dead under the dead-link gate's definition (section 3).
+
+**If any condition fails**, all of the store's rows are carried and an alert is raised.
+
+- ~~A store whose page listing is capped (libas, 25,000 items) never qualifies.~~ Replaced by section 5.3:
+  such a store uses two complete sitemaps instead of the page pass.
+- The extra requests count against the store's existing request budget. No budget is raised.
+- ~~Listing at least 0.8 x the previous rows: the existing rule applies as before.~~ Replaced the same day
+  by section 5.2: the corroborated rule applies when any of three triggers holds.
+
+**How unstated cases are read until the architect decides otherwise.** Each reading is the one that
+drops less:
+
+- "Within 5%" is relative to the sitemap count: `abs(pages - sitemap) * 100 <= sitemap * 5`, counting
+  distinct products.
+- A sampled link that is alive or unverifiable is not dead, so it counts against the 36.
+- ~~Fewer than 40 would-be-dropped rows: no sample of 40 exists, so (c) fails and the rows are carried.~~
+  Replaced by section 5.3: all of them are sampled.
+- ~~All three conditions are met in one run. A budget that ends before all three are checked is a failed
+  condition.~~ Replaced the same day by section 5.1, before any run or code.
+
+**Known consequence, resolved by section 5.1.** Condition (c) needs at least 40 requests, and more when a link
+redirects. The 13 slow stores have 40 requests per run in total, so none of them can also read a sitemap
+and its pages in the same run: they can never qualify in one run. jadeblue, the only store below the 0.8
+floor on the 2026-12-14 numbers (4,626 listed, 8,023 rows), is one of them. A store with 60 requests has at
+most 20 left for its sitemap and its pages. Letting the evidence build up over several runs would need its
+own dated amendment here, including how old the evidence may be.
+
+### 5.1 Amendment: evidence over several runs (architect decision 2026-12-27; PRE-REGISTERED)
+
+Recorded before the first master rehearsal and before any code for section 5 exists. **No threshold and no
+verdict rule changes.** The 0.8 floor, the 5% agreement, the sample of 40 with at least 36 dead, the libas
+exclusion, the +-15% reconciliation and the verdict order of `scripts/ops/drop_reconcile.py` stay as they
+are. What changes is that the evidence for one store may be collected over several runs, so that a slow store
+can qualify and its rows are not kept indefinitely.
+
+- **Evidence state, per store:** the sitemap count, the progress and result of the page pass, and the sample
+  with its results. It is saved and restored the same way as the crawl positions, in publish-off runs too.
+- **Validity: 7 days.** Older evidence is expired.
+- **On the run that drops**, all of these hold:
+  - the sitemap read in that run is complete (condition (a));
+  - its count agrees within 5% with the stored count of a verified-complete page pass (condition (b));
+  - the 40-row sample, drawn with a fixed seed, is finished and at least 36 rows are dead (condition (c)).
+- **Until all conditions hold:** all of the store's rows are carried and an alert stays open.
+- **Expired or inconsistent evidence** restarts the collection for that store.
+- **Budgets:** the per-run request budgets are unchanged and remain hard caps.
+
+**How unstated cases are read until the architect decides otherwise.** Again, each reading is the one that
+drops less:
+
+- The 7 days are counted from the oldest piece of evidence used: the first page of the page pass or the first
+  sampled link, whichever is older.
+- A non-200 response during the page pass voids that pass. It starts again at page 1 in a later run.
+- The sample is drawn once per collection, from the rows that are would-be-dropped at that moment. A sampled
+  row that the sitemap lists again before the drop counts as not dead.
+- A finished sample with fewer than 36 dead is a result, not inconsistent evidence. It stands until it
+  expires, so a store cannot be sampled again and again until a sample passes.
+- Only rows that were would-be-dropped when the sample was drawn, and still are, may be dropped. Later ones
+  are carried, and the next run judges them under the usual rule.
+- ~~A store that lists at least 0.8 x its previous rows again leaves this procedure, and its evidence is
+  discarded.~~ Replaced by section 5.2: it leaves when none of the three triggers holds.
+- A publish run accepts evidence only from runs of this workflow on master.
+
+**The rehearsals.** The first master rehearsal is **data collection**. It runs before the changes that the
+rollout will use, so its verdict is reported but never allows the rollout. The verdict run is a second
+rehearsal on the final code, under section 1 unchanged. Section 1 requires it to start from the served index,
+so evidence from earlier publish-off runs must be restorable on its own, without that run's rows. Without
+such evidence a slow store below the floor is untested in the verdict run and counts towards INCONCLUSIVE.
+
+The architect approved these readings as written on 2026-12-27.
+
+### 5.2 Amendment: three triggers (architect decision 2026-12-27; PRE-REGISTERED)
+
+Recorded before the first master rehearsal and before any code for section 5 exists. **This makes the rule
+stricter: more stores need corroboration, none needs less. The verdict thresholds are unchanged**, and so are
+the three conditions, the evidence rules of section 5.1 and the request budgets.
+
+The corroborated large-drop rule applies to a store when ANY of these holds:
+
+- (a) **Size against the rows held:** listed < 0.8 x rows held.
+- (b) **Size against the last count:** listed < 0.8 x the previous listed count, when a previous count is known.
+- (c) **Share to be dropped:** drop candidates > 20% of rows held.
+
+When none holds, the existing rule applies as before.
+
+**Why.** Listed / held compares sizes only, so it misses a catalogue that was replaced. On the 2026-12-20
+sitemaps, mohanlalsons has a size ratio of 0.69 but 94% of its held rows would drop. theamethyststore passes
+the 0.8 floor, yet 32% of its rows would drop, and its sitemap shrank from 17,779 to 12,751 in six days.
+
+**How unstated cases are read until the architect decides otherwise.** Each reading is the one that drops
+less:
+
+- "Rows held" are the store's rows at the start of the run. "Listed" is the product count of this run's
+  complete sitemap. "Drop candidates" are held rows whose handle that sitemap does not list and whose product
+  was not fetched in the run.
+- The comparisons are strict: exactly 0.8 x, or exactly 20%, does not trigger.
+- After (b) triggers, the previous listed count stays at the value from before the fall. ~~It moves to the new
+  count only when the store's drops are allowed under this rule or when no trigger holds.~~ (When it moves:
+  section 5.3.) Otherwise the next run would compare the fallen count with itself and drop the rows without
+  evidence.
+- Only complete sitemaps give a previous listed count.
+- A store under the rule leaves it when none of the three triggers holds, and its evidence is discarded.
+
+**Known consequences, measured offline on the 2026-12-20 sitemaps against the 89,407 served rows** (previous
+count = 2026-12-14). The second and third are resolved by section 5.3:
+
+- Ten of the 38 stores trigger: mohanlalsons, jadeblue, kalpraag, chappers, libas, theamethyststore,
+  mortantra, tjori, vastramay and kisah. They hold 18,299 of the 19,648 drop candidates.
+- **libas triggers (c) (35.1%) and can never qualify**, because its page listing is capped. Its 5,164 rows
+  would always be carried. On 2026-12-14 the same number of its rows was absent, 30.7% of the 16,833
+  baseline. A store whose drop is refused counts as untested, and the limit is 15%, so under the unchanged
+  verdict rules a run in which libas triggers is INCONCLUSIVE.
+- chappers has 21 drop candidates, fewer than the 40 a sample needs, so it can never qualify either.
+- The rule judges one run at a time. A store that loses just under 20% in each of several runs never triggers.
+
+### 5.3 Amendment: page-capped stores, small samples, frozen count (architect decision 2026-12-28; PRE-REGISTERED)
+
+Recorded before the first master rehearsal and before any code for section 5 exists. **The verdict thresholds
+are unchanged**: the +-15% reconciliation, the 15% limit on untested rows and the verdict order of
+`scripts/ops/drop_reconcile.py` stay as they are. So do the three triggers, the 5% agreement, the 36 of 40,
+the 7-day validity and the request budgets. Unlike section 5.2, points 1 and 2 do not make the rule stricter:
+they give two kinds of store that could never qualify a way to do so.
+
+1. (Removed by section 5.4.) **Page-capped stores** (libas, and any store whose page listing is capped below its catalogue size). The page
+   pass, condition (b), is replaced by **two complete sitemaps**. Both pass the completeness checks of PR #188,
+   they are fetched **at least 24 hours apart**, and their product counts agree within 5%. The sample of 40
+   with at least 36 dead is still required. The multi-run evidence rules and the 7-day validity of section 5.1
+   apply unchanged.
+2. **Fewer than 40 drop candidates.** ALL candidates are sampled, and at least 90% must be dead, rounded up. The
+   other conditions are unchanged.
+3. **Frozen previous count (confirms section 5.2).** After trigger (b) fires, the previous listed count stays
+   at its value from before the fall until corroborated drops are executed or the store recovers to at least
+   0.8 x that value.
+
+**How unstated cases are read until the architect decides otherwise.** Each reading is the one that drops
+less:
+
+- A store is page-capped only when its complete sitemap lists more than 25,000 products, the most that the
+  page listing returns. A page pass that stops for any other reason, such as the request budget or a non-200
+  response, does not make a store page-capped.
+- One of the two sitemaps is the one read in the run that drops. The 24 hours run from the end of the earlier
+  read to the start of the later one. "Within 5%" is relative to the later count.
+- The earlier sitemap counts as evidence for the 7 days: it may not be older than that when the rows drop.
+- A row may be dropped only when it is absent from both sitemaps.
+- "Rounded up" is the smallest whole number that is at least 0.9 x the candidates: 19 of 21, and all of them
+  when there are fewer than 10. The number of candidates is taken when the sample is drawn.
+- A drop in a publish-off run is not an executed drop: it does not move the frozen count of point 3.
+
+### 5.4 Amendment: the sitemap is the source of truth (architect decision 2026-12-28; PRE-REGISTERED)
+
+Recorded **after** the first master rehearsal (run 52312146949, data collection, verdict INCONCLUSIVE) and
+based on what it measured, so that run cannot be used to confirm it: it is tested on a fresh verdict run.
+Recorded before any code for section 5 exists. **The verdict thresholds are unchanged**: the +-15%
+reconciliation, the 15% limit on untested rows and the verdict order of `scripts/ops/drop_reconcile.py`. So
+are the three triggers of section 5.2, the 36 of 40, the 90% for small samples and the 7-day validity.
+
+**Why.** Stores' feeds return products that their own sitemap does not list. Of 82 links to unlisted products
+checked on 2026-12-28 at six stores, none reached a live product page: 76 answered 404 and 6 redirected to a
+collection page. No store's sitemap listed a product that its finished page pass lacked. A page pass is
+therefore the weaker source and cannot corroborate the sitemap.
+
+1. **Source of truth.** The complete sitemap, under the completeness checks of PR #188. A served row absent from
+   it is a drop candidate. Condition (b) of section 5, "page pass agrees", and the two sitemaps of section 5.3
+   point 1 are REMOVED.
+2. **Untriggered stores.** Candidates drop on absence from the complete sitemap alone.
+3. **Triggered stores** (any of the triggers a, b, c). Candidates drop only after a fixed-seed sample of 40
+   candidates has at least 36 dead. With fewer than 40 candidates all are sampled and at least 90% must be dead,
+   rounded up. Evidence over several runs, the 7-day validity and the frozen previous count stay as they are.
+   libas follows the same rule as every other store.
+4. **One definition of dead**, the same function for every sampler and for the gate of section 3 (this replaces
+   the definition there):
+   - **Dead:** HTTP 404 or 410; or a redirect that, after its same-site hops, ends on a page that is not a
+     product page (a collection, the home page, search).
+   - **Live:** a final 200 on a product page, redirected or not.
+   - **Unverifiable, not dead:** a network error, a 429, and everything else section 3 lists as unverifiable.
+5. **Products only the feed shows.** A product is added to the index, or kept in it, only if the complete sitemap
+   lists it. When a store's sitemap is unusable in a run, nothing new is added for that store, its existing
+   rows are carried and an alert is raised.
+6. **One hard cap per store and run.** Every request to a store's hosts counts against it: robots.txt, sitemap,
+   feed, single products, every sample and every redirect hop. The caps are the existing budgets. An evidence
+   sample that does not fit continues in the next run; for the samples of a single run see decision 1 of
+   2026-12-29 below.
+7. **Evidence-only runs** (sitemap and samples, no feed crawl) for triggered stores may run up to twice a day, at
+   least 8 hours apart, on master only, each within the same cap.
+
+**How unstated cases are read** (approved by the architect on 2026-12-29; the one on unverifiable links was
+changed by that decision):
+
+- Point 5 does not go around point 3: at a triggered store, a held row that only the feed shows is a drop
+  candidate like any other, and it is carried until the sample passes.
+- A held row whose product was fetched in the run under a new handle that the sitemap lists is a renamed
+  product: it is updated, not a candidate. This replaces "whose product was not fetched in the run" in
+  section 5.2.
+- With an unusable sitemap, a held product that the feed shows as sold out is still removed, as today, and
+  prices are still updated. Only additions stop.
+- A redirect that ends on any same-site page that is not a product page counts as dead, not only the three kinds
+  named above. A redirect to another product's page counts as live.
+- Links of a triggered store's evidence sample: a link that was never sent (cap reached, or the store had already
+  answered 429) stays open and is sent in a later run. A link that was sent and is unverifiable (network error,
+  429, timeout) gets ONE retry in a later run within the evidence window. It counts against the 36 only if it
+  is still unverifiable after that retry.
+- An evidence-only run adds, updates and drops no row. "A day" is a UTC day; the 8 hours run from the end of one
+  run to the start of the next.
+- Of the approved readings in section 5.3, those about page-capped stores and the two sitemaps no longer
+  have anything to apply to. The others stand.
+
+**Decisions of 2026-12-29** (architect), recorded before the verdict run. **The verdict thresholds are unchanged.**
+
+What already had code when these were recorded (this also corrects "before any code for section 5 exists" at the
+top of this section):
+
+- On master: rows absent from a complete sitemap drop at stores that list at least 80% of the rows held; a refused
+  drop, and an unusable sitemap at a store with no saved crawl position, carry the rows and raise an alert; a
+  fixed-seed sample of drop candidates is reported, without the 36 of 40 condition, and leaves a store that
+  answered 429 alone; the fetch stops at a 429 on its first read of the store's robots.txt, and at libas, when it
+  runs with its raised budget (the default), on any first 429; the collection pass, when it has a sitemap
+  listing, adds only products that it lists (part of point 5).
+- In open PRs: the completeness checks and alerts for stores with a saved position (#196); the hard cap of point 6
+  (#199); the definition of dead of point 4 (#184); the 429 stop for the other two samples (#198, part of
+  decision 4).
+- Not built: triggers (b) and (c), the frozen previous count, evidence over several runs, the 36 of 40 and 90%
+  conditions as a gate, the rest of point 5, evidence-only runs, the sample reserve, decisions 2, 3 and 5, and the
+  rest of decision 4 (at most stores the fetch still retries once after a 429, and after a 429 on the second read
+  of robots.txt it still asks for the collection list).
+
+1. **Sample requests are reserved.** Before a store's fetch starts, the requests its sample links need (links x
+   request cost, redirect hops included) are set aside inside its one hard cap. Links that are still unsent after
+   that count as unverifiable.
+2. **Wrong removals by the content filters.** The rehearsal removed 24 real products: 18 as religious decor and 6
+   held back because title and type seemed to disagree. They are fixed in a separate PR, with all 24 as test cases and
+   a before/after comparison over the full rehearsal catalogue. None of the 9 correct religious-decor removals or
+   the 220 "not fashion" removals may come back.
+3. **Emptied descriptions.** A held product whose store has emptied its description is kept, with the description
+   already held, when the complete sitemap lists it and it is in stock. A new product without a description gets a
+   text built from its title, product type and tags, and its row is flagged.
+4. **Stop after a 429.** After any 429 from a host, no further request goes to that host in the run. That includes a
+   429 on a second read of robots.txt.
+5. **Sitemap freshness.** A store's sitemap is read at least once per UTC day. A continuing run on the same UTC day
+   may reuse the stored listing when that is less than 24 hours old; otherwise it reads the sitemap again before
+   anything else (robots.txt apart). Without a complete listing less than 24 hours old nothing is added and
+   nothing is dropped; price and sold-out updates of rows already held may continue. The request caps do not
+   change.
+
+How decision 1 and the reading on evidence links fit together, until the architect decides otherwise: the samples
+of the would-be index and of the carried rows belong to one run, so their unsent links count as unverifiable in
+that run. The evidence sample of a triggered store runs over several runs, so its unsent links stay open until the
+evidence window ends.
+
+How decision 5 and sections 5.1 and 5.2 fit together, until the architect decides otherwise (the stricter reading): the
+run that drops rows of a triggered store reads that store's sitemap itself, as section 5.1 says, and does not reuse
+a stored listing. A held product that the feed shows as sold out is removed as an update, not as a drop. In
+every other continuing run that reuses a listing, "this run's complete sitemap" in section 5.2 means the reused listing.
