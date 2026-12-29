@@ -344,6 +344,11 @@ unchanged.**
    text built from its title, product type and tags, and its row is flagged.
 4. **Stop after a 429.** After any 429 from a host, no further request goes to that host in the run. That includes a
    429 on a second read of robots.txt.
+5. **Sitemap freshness.** A store's sitemap is read at least once per UTC day. A run that continues a store's crawl
+   on the same UTC day may reuse the stored listing when that is less than 24 hours old; otherwise it reads the
+   sitemap again before anything else. Without a complete listing less than 24 hours old nothing is added and
+   nothing is dropped; price and sold-out updates of rows already held may continue. The request caps do not
+   change.
 
 How decision 1 and the reading on evidence links fit together, until the architect decides otherwise: the samples
 of the would-be index and of the carried rows belong to one run, so their unsent links count as unverifiable in
