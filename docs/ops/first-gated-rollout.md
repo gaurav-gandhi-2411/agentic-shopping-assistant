@@ -334,12 +334,16 @@ What already had code when these were recorded (this also corrects "before any c
 top of this section):
 
 - On master: rows absent from a complete sitemap drop at stores that list at least 80% of the rows held; a refused
-  drop and an unusable sitemap carry the rows and raise an alert; a fixed-seed sample of drop candidates is
-  reported, without the 36 of 40 condition.
-- In open PRs: the hard cap of point 6 (#199), the definition of dead of point 4 (#184), and part of decision 4 (#198
-  stops the samples of a store that answered 429; the fetch still retries once at most stores).
-- Not built: triggers (b) and (c), evidence over several runs, the 36 of 40 condition as a gate, evidence-only runs,
-  the sample reserve and decisions 2, 3 and 5.
+  drop, and an unusable sitemap at a store with no saved crawl position, carry the rows and raise an alert; a
+  fixed-seed sample of drop candidates is reported, without the 36 of 40 condition, and leaves a store that
+  answered 429 alone; the fetch stops at a 429 on the store's robots.txt, and at libas on any first 429; the
+  collection pass adds only products that the sitemap lists (part of point 5).
+- In open PRs: the completeness checks and alerts for stores with a saved position (#196); the hard cap of point 6
+  (#199); the definition of dead of point 4 (#184); the 429 stop for the other two samples (#198, part of
+  decision 4).
+- Not built: triggers (b) and (c), the frozen previous count, evidence over several runs, the 36 of 40 and 90%
+  conditions as a gate, the rest of point 5, evidence-only runs, the sample reserve, decisions 2, 3 and 5, and the
+  rest of decision 4 (at most stores the fetch still retries once after a 429).
 
 1. **Sample requests are reserved.** Before a store's fetch starts, the requests its sample links need (links x
    request cost, redirect hops included) are set aside inside its one hard cap. Links that are still unsent after
@@ -353,9 +357,9 @@ top of this section):
    text built from its title, product type and tags, and its row is flagged.
 4. **Stop after a 429.** After any 429 from a host, no further request goes to that host in the run. That includes a
    429 on a second read of robots.txt.
-5. **Sitemap freshness.** A store's sitemap is read at least once per UTC day. A continuing run on the
-   same UTC day may reuse the stored listing when that is less than 24 hours old; otherwise it reads the
-   sitemap again before anything else (robots.txt apart). Without a complete listing less than 24 hours old nothing is added and
+5. **Sitemap freshness.** A store's sitemap is read at least once per UTC day. A continuing run on the same UTC day
+   may reuse the stored listing when that is less than 24 hours old; otherwise it reads the sitemap again before
+   anything else (robots.txt apart). Without a complete listing less than 24 hours old nothing is added and
    nothing is dropped; price and sold-out updates of rows already held may continue. The request caps do not
    change.
 
@@ -366,4 +370,5 @@ evidence window ends.
 
 How decision 5 and sections 5.1 and 5.2 fit together, until the architect decides otherwise (the stricter reading): the
 run that drops rows of a triggered store reads that store's sitemap itself, as section 5.1 says, and does not reuse
-a stored listing. A held product that the feed shows as sold out is removed as an update, not as a drop.
+a stored listing. A held product that the feed shows as sold out is removed as an update, not as a drop. In
+every other continuing run, "this run's complete sitemap" in section 5.2 means the reused listing.
