@@ -306,7 +306,8 @@ therefore the weaker source and cannot corroborate the sitemap.
 7. **Evidence-only runs** (sitemap and samples, no feed crawl) for triggered stores may run up to twice a day, at
    least 8 hours apart, on master only, each within the same cap.
 
-**How unstated cases are read until the architect decides otherwise:**
+**How unstated cases are read** (approved by the architect on 2026-12-29; the one on unverifiable links was
+changed by that decision):
 
 - Point 5 does not go around point 3: at a triggered store, a held row that only the feed shows is a drop
   candidate like any other, and it is carried until the sample passes.
@@ -317,9 +318,32 @@ therefore the weaker source and cannot corroborate the sitemap.
   prices are still updated. Only additions stop.
 - A redirect that ends on any same-site page that is not a product page counts as dead, not only the three kinds
   named above. A redirect to another product's page counts as live.
-- A link that was never sent (cap reached, or the store had already answered 429) stays open and is sent in a
-  later run. A link that was sent and is unverifiable is finished and counts against the 36.
+- Links of a triggered store's evidence sample: a link that was never sent (cap reached, or the store had already
+  answered 429) stays open and is sent in a later run. A link that was sent and is unverifiable (network error,
+  429, timeout) gets ONE retry in a later run within the evidence window. It counts against the 36 only if it
+  is still unverifiable after that retry.
 - An evidence-only run adds, updates and drops no row. "A day" is a UTC day; the 8 hours run from the end of one
   run to the start of the next.
 - Of the approved readings in section 5.3, those about page-capped stores and the two sitemaps no longer
   have anything to apply to. The others stand.
+
+**Decisions of 2026-12-29** (architect), recorded before any code for this section exists and before the verdict
+run. **The verdict thresholds are unchanged.**
+
+1. **Sample requests are reserved.** Before a store's fetch starts, the requests its sample links need (links x
+   request cost, redirect hops included) are set aside inside its one hard cap. Links that are still unsent after
+   that count as unverifiable.
+2. **Wrong removals by the content filters.** The rehearsal removed 24 real products: 18 as religious decor and 6
+   held back because title and type seemed to disagree. They are fixed in a separate PR, with all 24 as test cases and
+   a before/after comparison over the full rehearsal catalogue. None of the 9 correct religious-decor removals or
+   the 220 "not fashion" removals may come back.
+3. **Emptied descriptions.** A held product whose store has emptied its description is kept, with the description
+   already held, when the complete sitemap lists it and it is in stock. A new product without a description gets a
+   text built from its title, product type and tags, and its row is flagged.
+4. **Stop after a 429.** After any 429 from a host, no further request goes to that host in the run. That includes a
+   429 on a second read of robots.txt.
+
+How decision 1 and the reading on evidence links fit together, until the architect decides otherwise: the samples
+of the would-be index and of the carried rows belong to one run, so their unsent links count as unverifiable in
+that run. The evidence sample of a triggered store runs over several runs, so its unsent links stay open until the
+evidence window ends.
