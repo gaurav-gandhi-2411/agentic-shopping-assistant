@@ -18,7 +18,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from judge import CLASSES, JUDGES  # noqa: E402
+from judge import CLASSES, JUDGES, shown  # noqa: E402
 from run_dev import canary, dev_queries  # noqa: E402
 
 from src.refresh.delta import canonical_handle  # noqa: E402
@@ -66,26 +66,27 @@ def classify(
     freshness: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     """The classes of one transcript."""
+    answer, cards = shown(row)
     said = query["judge_consensus"]
     budget = said.get("budget_inr") if said.get("has_budget") else None
-    prices = [c["price_inr"] for c in row["cards"] if isinstance(c.get("price_inr"), (int, float))]
+    prices = [c["price_inr"] for c in cards if isinstance(c.get("price_inr"), (int, float))]
     failed = bool(row["error"]) or canary.LLM_BUSY_MESSAGE in row["answer"]
     found = {
         "error": failed,
-        "no_products": not failed and not row["cards"],
+        "no_products": not failed and not cards,
         "card_over_budget": bool(budget) and any(p > budget for p in prices),
     }
     judged = not failed and len(verdicts) >= 2
     for c in CLASSES:
         found[c] = judged and sum(v[c] for v in verdicts) >= 2
-    stale = [is_stale(c, freshness) for c in row["cards"]]
+    stale = [is_stale(c, freshness) for c in cards]
     return {
         "id": row["id"],
         "query": row["query"],
-        "answer": row["answer"],
+        "answer": answer,
         "cards": [
             {k: c.get(k) for k in ("display_name", "product_type", "price_inr", "store")}
-            for c in row["cards"]
+            for c in cards
         ],
         "gender": said["gender"],
         "budget": bool(said["has_budget"]),

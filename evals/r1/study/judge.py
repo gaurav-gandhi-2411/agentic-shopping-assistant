@@ -54,13 +54,31 @@ def card_line(i: int, card: dict[str, Any]) -> str:
     )
 
 
+def shown(row: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """(text, cards) as the page shows them: with a look's explanation, and the partner's look,
+    which the page shows as a second message."""
+    state = row.get("final_state") or {}
+    text, cards = row["answer"].strip(), list(row["cards"])
+    if state.get("outfit_rationale"):
+        text = f"{text}\n{state['outfit_rationale']}".strip()
+    partner = state.get("partner_look") or {}
+    if partner.get("items"):
+        title = partner.get("look_title") or "Your partner's look"
+        first, last = len(cards) + 1, len(cards) + len(partner["items"])
+        why = partner.get("outfit_rationale") or ""
+        text = f"{text}\n\n**{title}** (products {first} to {last})\n{why}".strip()
+        cards += partner["items"]
+    return text, cards
+
+
 def render(row: dict[str, Any], template: str) -> tuple[str, str]:
     """(system, user) text for one transcript."""
     system, user = template.split("=====SYSTEM=====\n")[1].split("=====USER=====\n")
-    cards = [card_line(i, c) for i, c in enumerate(row["cards"][:MAX_CARDS], 1)]
+    answer, all_cards = shown(row)
+    cards = [card_line(i, c) for i, c in enumerate(all_cards[:MAX_CARDS], 1)]
     fields = {
         "{query}": row["query"],
-        "{answer}": row["answer"].strip() or "(no text)",
+        "{answer}": answer or "(no text)",
         "{n}": str(len(cards)),
         "{cards}": "\n".join(cards) or "(none)",
     }

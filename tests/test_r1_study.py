@@ -128,6 +128,30 @@ def test_the_judge_sees_the_exchange_and_nothing_else() -> None:
     assert all(f"`{c}`" in (STUDY / "RUBRIC.md").read_text(encoding="utf-8") for c in jd.CLASSES)
 
 
+def test_an_outfit_answer_is_judged_as_the_page_shows_it() -> None:
+    """The page adds the look's explanation, and the partner's look as a second message."""
+    row = {
+        "answer": "**His look**",
+        "cards": [{"prod_name": "Kurta"}],
+        "final_state": {
+            "outfit_rationale": "The green kurta anchors it.",
+            "partner_look": {
+                "look_title": "Her look",
+                "outfit_rationale": "Beige meets green.",
+                "items": [{"prod_name": "Anarkali"}, {"prod_name": "Juttis"}],
+            },
+        },
+    }
+    answer, cards = jd.shown(row)
+    assert answer == (
+        "**His look**\nThe green kurta anchors it.\n\n"
+        "**Her look** (products 2 to 3)\nBeige meets green."
+    )
+    assert [c["prod_name"] for c in cards] == ["Kurta", "Anarkali", "Juttis"]
+    plain = {"answer": "Two sarees.", "cards": [{"prod_name": "Saree"}], "final_state": None}
+    assert jd.shown(plain) == ("Two sarees.", plain["cards"])
+
+
 def _verdict(*true: str) -> dict[str, Any]:
     return {**{c: c in true for c in jd.CLASSES}, "cards_check": "", "text_check": ""}
 

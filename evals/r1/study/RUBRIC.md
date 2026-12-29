@@ -68,3 +68,15 @@ A class holds when at least 2 judges say so. At least 2 valid verdicts are neede
 - Slices: failure class, gender group and explicit budget. Category is descriptive only (`../README.md`).
 - Examples: the first 5 transcripts of the class in run order, so they are not picked by hand.
 - Transcripts that carry `stale_row` are counted separately in every class.
+
+## Changes after the first query
+
+- **2026-12-29, after the first 39 queries, before any result was tabulated.** The judges got less than the page
+  shows: for an outfit, the page adds the look's explanation, and the partner's look as a second message with its own
+  products. The transcripts hold both, but `judge.py` passed on neither. Now it does (`shown`), and the code
+  checks use the same cards. The prompt, the classes and the thresholds are unchanged. The judging that had begun (one
+  judge, part of the rows) was thrown away and every row is judged again. I had seen three of its verdicts, all on
+  answers this change does not touch.
+- **Same day.** An answer that another model than gpt-oss-20b gave (the fallback that ends a day's run) is kept in the
+  transcripts, not judged, and reported as left out. It is not sent again.
+- Not covered: the page offers up to three versions of a look. Only the first, which is shown on arrival, is judged.
