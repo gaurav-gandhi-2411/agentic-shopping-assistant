@@ -80,6 +80,8 @@ CHALLENGE_MARKERS = (
 OK = "ok"
 OPTED_OUT = "opted_out"
 ROBOTS_DISALLOWED = "robots_disallowed"
+BUDGET_USED = "budget_used"  # the store's request cap left no room for a page or a redirect hop
+BUDGET_USED_5XX = "budget_used_5xx"  # same, for the retry of a server error: the store was failing
 ROBOTS_UNREACHABLE = "robots_unreachable"
 CHALLENGE = "challenge"
 RATE_LIMITED = "rate_limited"
@@ -279,6 +281,9 @@ class FetchResult:
     fetched_at: str = ""
     items_fetched: int = 0  # distinct products fetched so far; kept when ``products`` is dropped
     rate_limit_retries: int = 0  # 429 waits already spent on this store (policy: at most 1)
+    # Hard cap on ``requests``: nothing is sent once it is reached, retries and redirect hops
+    # included (``delta_fetch.Budget`` sets it). None: no cap.
+    request_cap: int | None = None
     products: list[dict] = field(default_factory=list)
 
     def summary(self) -> dict[str, object]:
@@ -346,6 +351,12 @@ class StoreFetcher:
         if parser is not None and not parser.can_fetch(ROBOTS_TOKEN, url):
             return False, f"robots.txt disallows {parts.path}"
         return True, ""
+
+    def _known_refused(self, url: str) -> bool:
+        """Whether a robots.txt ALREADY read (or refused) forbids ``url``; sends nothing."""
+        host = urlsplit(url).hostname or ""
+        seen = host in self._robots or host in self._refused
+        return seen and not self.robots_allows(url)[0]
 
     def _fetch(self, url: str) -> HttpResponse:
         domain = urlsplit(url).hostname or ""
@@ -527,8 +538,19 @@ class StoreFetcher:
             return None
         return target
 
+    @staticmethod
+    def _capped(result: FetchResult, before: str, status: str = BUDGET_USED) -> bool:
+        """True (and ``result`` set) when the store's request cap is reached."""
+        if result.request_cap is None or result.requests < result.request_cap:
+            return False
+        result.status, result.detail = status, f"no request left {before}"
+        return True
+
     def _page(self, url: str, result: FetchResult) -> HttpResponse | None:
-        """One page with the 429 / 5xx policy; None (and ``result`` set) when the store must stop."""
+        """One page with the 429 / 5xx policy; None (and ``result`` set) when the store must stop.
+
+        Every request, retry and redirect hop counts in ``result.requests`` and none is sent past
+        ``result.request_cap``; a retry that could not be sent is not waited for either."""
         if not self._ensure_robots(url, result):
             return None
         allowed, why = self.robots_allows(url)
@@ -540,6 +562,8 @@ class StoreFetcher:
         # By site, not exact host: libas's sitemap children are on www.libas.in.
         stop_sites = {site_key(d) for d in self.stop_on_first_429}
         max_429_waits = 0 if site_key(urlsplit(url).hostname or "") in stop_sites else 1
+        if self._capped(result, "for another page"):
+            return None
         while True:
             result.requests += 1
             try:
@@ -550,6 +574,17 @@ class StoreFetcher:
             if resp.status in REDIRECT_STATUSES:
                 # urllib_get does not follow: every hop is checked, then sent as a new counted
                 # request through the same throttle and 429 / 5xx policy.
+                # A redirect that would be refused anyway is reported as refused, cap or no cap.
+                # An alias whose robots.txt was never read stays a cap stop: reading it now would
+                # be one more request.
+                followable = redirect_target(url, resp.headers.get("location"), self._site)[0]
+                if (
+                    followable
+                    and hops < MAX_REDIRECTS
+                    and not self._known_refused(followable)
+                    and self._capped(result, "to follow a redirect")
+                ):
+                    return None
                 target = self._redirect_target(url, resp, hops, result)
                 if target is None:
                     return None
@@ -563,6 +598,7 @@ class StoreFetcher:
                     result.rate_limit_retries >= max_429_waits
                     or wait is None
                     or wait > MAX_RETRY_AFTER_S
+                    or (result.request_cap is not None and result.requests >= result.request_cap)
                 ):
                     result.status = RATE_LIMITED
                     result.detail = (
@@ -575,6 +611,8 @@ class StoreFetcher:
                 continue
             if resp.status >= 500 and not has_challenge_marker(resp):
                 if server_retries < MAX_5XX_RETRIES:
+                    if self._capped(result, f"to retry after HTTP {resp.status}", BUDGET_USED_5XX):
+                        return None
                     self._sleep(BACKOFF_BASE_S * 2**server_retries)
                     server_retries += 1
                     continue
