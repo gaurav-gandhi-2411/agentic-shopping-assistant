@@ -78,21 +78,35 @@ def read_logs(since: datetime, account: str) -> list[dict[str, Any]]:
 
 
 def canary_or_stop(runs: list[dict[str, Any]], now: datetime) -> None:
-    """The newest canary of this UTC day must have passed."""
-    today = [r for r in runs if str(r["createdAt"])[:10] == now.date().isoformat()]
+    """The newest canary of this UTC day that sent its queries must have passed. A second run on a day is
+    skipped by the canary's own limit and still ends as a success after a second."""
+    day = now.date().isoformat()
+    today = [
+        r for r in runs
+        if str(r["createdAt"])[:10] == day and not (r["conclusion"] == "success" and r["seconds"] < 60)
+    ]  # fmt: skip
     if not today or max(today, key=lambda r: r["createdAt"])["conclusion"] != "success":
         raise Stop("today's canary has not passed")
 
 
 def canary_runs() -> list[dict[str, Any]]:
-    """The latest runs of the live canary."""
-    cmd = ["gh", "run", "list", "--workflow", "canary.yml", "--limit", "10"]
-    try:
+    """The latest runs of the live canary, with how long each spent on its queries."""
+
+    def gh(*args: str) -> Any:
         done = subprocess.run(  # noqa: S603
-            [*cmd, "--json", "createdAt,conclusion"], capture_output=True, timeout=60, check=True, cwd=REPO
+            ["gh", "run", *args], capture_output=True, timeout=60, check=True, cwd=REPO  # noqa: S607
         )
         return json.loads(done.stdout)
-    except (OSError, subprocess.SubprocessError, ValueError) as exc:
+
+    try:
+        runs = gh("list", "--workflow", "canary.yml", "--limit", "5", "--json", "databaseId,createdAt,conclusion")
+        for r in runs:
+            jobs = gh("view", str(r["databaseId"]), "--json", "jobs")["jobs"]
+            step = next(s for j in jobs for s in j["steps"] if s["name"].startswith("Run canary"))
+            began, ended = (datetime.fromisoformat(step[k]) for k in ("startedAt", "completedAt"))
+            r["seconds"] = (ended - began).total_seconds()
+        return runs
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, StopIteration) as exc:
         raise Stop(f"canary runs cannot be read ({type(exc).__name__})") from None
 
 

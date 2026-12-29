@@ -41,7 +41,7 @@ def _run(tmp: Path, logs: list[list[dict]], limit: int = 3, now=lambda: NOW, **r
         sent.append(query)
         return {"answer": "a", "cards": [], "error": None, "latency_ms": 1, **res}
 
-    ok = lambda: [{"createdAt": now().isoformat(), "conclusion": "success"}]  # noqa: E731
+    ok = lambda: [{"createdAt": now().isoformat(), "conclusion": "success", "seconds": 600}]  # noqa: E731
     end = rd.run(
         tmp / "t.jsonl", limit, lambda since: next(feed), ask, lambda: "s", ok, now, lambda s: None
     )  # fmt: skip
@@ -97,14 +97,16 @@ def test_a_new_utc_day_during_the_run_stops_it(tmp_path: Path) -> None:
 
 
 def test_the_newest_canary_of_the_day_must_have_passed() -> None:
-    def runs(*days_and_ends: tuple[int, str]) -> list[dict[str, str]]:
+    def runs(*days_and_ends: tuple[int, str], seconds: int = 600) -> list[dict[str, Any]]:
         return [
-            {"createdAt": (NOW - timedelta(hours=h)).isoformat(), "conclusion": c}
+            {"createdAt": (NOW - timedelta(hours=h)).isoformat(), "conclusion": c, "seconds": seconds}
             for h, c in days_and_ends
         ]
 
     rd.canary_or_stop(runs((1, "success"), (5, "failure"), (30, "failure")), NOW)
-    for bad in (runs(), runs((23, "success")), runs((1, "failure"), (5, "success")), runs((1, ""))):
+    skipped = runs((1, "success"), seconds=1)
+    rd.canary_or_stop(skipped + runs((5, "success")), NOW)
+    for bad in (runs(), skipped, skipped + runs((5, "failure")), runs((23, "success")), runs((1, "failure"), (5, "success")), runs((1, ""))):
         with pytest.raises(rd.Stop):
             rd.canary_or_stop(bad, NOW)
 

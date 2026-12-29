@@ -13,7 +13,7 @@ the change are judged again.
 - Order: the ids sorted, then shuffled with seed 42. Each day takes the next 40, so any finished day is a
   random sample of the 120.
 - One message per new conversation, as a demo visitor sends it. No follow-up message.
-- The run starts only when the newest canary of that UTC day has passed.
+- The run starts only when the newest canary of that UTC day that sent its queries has passed.
 - The rules of `../README.md` are checked in the live logs before the first query (clean 15 minutes) and before
   every further one. The run stops for the day on: any model other than gpt-oss-20b, any 429, 100,000 tokens used
   by all live traffic since the run began, a limit reached at the demo, or logs that cannot be read.
