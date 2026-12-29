@@ -46,6 +46,7 @@ from src.config.store_registry import (  # noqa: E402
     public_stores,
     refreshable_stores,
 )
+from src.refresh.delta import canonical_handle, handle_path  # noqa: E402
 
 MAX_URLS = 40
 BUDGET_USED = "budget_used"  # the request was never sent
@@ -75,7 +76,7 @@ def _stratified(df: Any, n: int) -> list[dict[str, str]]:
     for r in [*first.itertuples(index=False), *fill.itertuples(index=False)]:
         dom = STORE_REGISTRY[r.store].domain
         item = {"store": r.store, "article_id": str(r.article_id),
-                "url": f"https://{dom}/products/{r.pdp_handle}"}
+                "url": f"https://{dom}/products/{handle_path(canonical_handle(str(r.pdp_handle)))}"}
         if hasattr(r, "carried_over"):
             item["carried_over"] = bool(r.carried_over)  # type: ignore[assignment]
         out.append(item)

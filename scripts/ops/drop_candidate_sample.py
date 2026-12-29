@@ -40,6 +40,7 @@ from incremental_build import load_pages_latest, load_sitemap_handles  # noqa: E
 
 from src.config.store_registry import STORE_REGISTRY  # noqa: E402
 from src.refresh import state as st  # noqa: E402
+from src.refresh.delta import canonical_handle, handle_path  # noqa: E402
 
 GAP_S = 3.0  # the slow stores' gap, used for every store here
 DEAD = ("404", "410")  # docs/ops/first-gated-rollout.md, section 3
@@ -59,13 +60,13 @@ def candidates(
     for slug in slugs:
         handles = load_sitemap_handles(raw_dir, slug) if slug in complete else None
         if handles:
-            listed[slug], out[slug] = handles, []
+            listed[slug], out[slug] = frozenset(map(canonical_handle, handles)), []
             fetched[slug] = {str(p.get("id")) for p in load_pages_latest(raw_dir, slug)}
     for store, aid, _hash, row in st.read_rows_light(seed):
-        handle = row.get("pdp_handle")
+        handle = canonical_handle(str(row.get("pdp_handle") or ""))
         if store in listed and handle and handle not in listed[store]:
             if str(aid) not in fetched[store]:
-                out[store].append((str(aid), str(handle)))
+                out[store].append((str(aid), handle))
     return out
 
 
@@ -96,7 +97,7 @@ def draw(rows: dict[str, Any], quota: dict[str, int], left: dict[str, int]) -> l
         pool = sorted(rows.get(slug) or [])
         n = min(want, left.get(slug, 0), len(pool))
         for aid, handle in random.Random(dl.SEED).sample(pool, n):  # noqa: S311 - not security
-            url = f"https://{STORE_REGISTRY[slug].domain}/products/{handle}"
+            url = f"https://{STORE_REGISTRY[slug].domain}/products/{handle_path(handle)}"
             out.append({"store": slug, "article_id": aid, "url": url})
     return out
 

@@ -14,14 +14,17 @@ from __future__ import annotations
 
 import html
 import re
+import unicodedata
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 _SITEMAP_RE = re.compile(r"<sitemap\b[^>]*>(.*?)</sitemap>", re.S | re.I)
 _URL_RE = re.compile(r"<url\b[^>]*>(.*?)</url>", re.S | re.I)
 _LOC_RE = re.compile(r"<loc>\s*(.*?)\s*</loc>", re.S | re.I)
 _LASTMOD_RE = re.compile(r"<lastmod>\s*(.*?)\s*</lastmod>", re.S | re.I)
 HANDLE_RE = re.compile(r"[A-Za-z0-9._%~-]+")  # a handle becomes a URL path segment: allow-list it
+# Never decoded into, or accepted as, handle text: these change what a URL means or hide in a log.
+_UNSAFE_IN_HANDLE = frozenset('/\\?#%"<>')
 MAX_SITEMAPS = 60  # product sitemaps hold up to 5,000 URLs each: 300K products per store
 CAP_SITEMAP_CHARS = 20_000_000
 
@@ -110,13 +113,53 @@ def count_entries(text: str) -> dict[str, int]:
     return {"sitemap": len(_SITEMAP_RE.findall(text)), "url": len(urls), "product_url": handles}
 
 
+def _is_plain_text(text: str) -> bool:
+    """No URL-changing character, no space and no control character (format marks inside an emoji,
+    category Cf, are allowed except the bidi overrides)."""
+    return not any(
+        c in _UNSAFE_IN_HANDLE
+        or unicodedata.category(c) in ("Cc", "Cs", "Zs", "Zl", "Zp")
+        or unicodedata.bidirectional(c) in ("LRE", "RLE", "LRO", "RLO", "PDF")
+        for c in text
+    )
+
+
+def canonical_handle(handle: str) -> str:
+    """The one spelling of a product handle used for every comparison: decoded text, NFC.
+
+    A feed gives the text (``blissterry\u2122-joggers``), a sitemap its percent-encoding
+    (``blissterry%E2%84%A2-joggers``). An escape that is not UTF-8, or that would decode to a
+    character which changes the URL (``/``, ``?``, ``#``, ``%``, a space, a control character), is
+    left exactly as written.
+    """
+    if "%" in handle:
+        try:
+            decoded = unquote(handle, errors="strict")
+        except UnicodeDecodeError:
+            return handle
+        if not _is_plain_text(decoded):
+            return handle
+        handle = decoded
+    return unicodedata.normalize("NFC", handle)
+
+
+def handle_path(handle: str) -> str:
+    """A canonical handle as a URL path segment. Letters, digits and ``-._~`` come back unchanged,
+    anything else is percent-encoded; an escape ``canonical_handle`` left as written is not
+    encoded twice."""
+    return quote(handle, safe="%-._~")
+
+
 def handle_of(loc: str) -> str | None:
-    """The product handle of a ``.../products/<handle>`` URL, or None when it is not one / unsafe."""
+    """The canonical product handle of a ``.../products/<handle>`` URL, or None when it is not one or
+    is unsafe."""
     path = urlsplit(html.unescape(loc)).path
     if "/products/" not in path:
         return None
     handle = path.rsplit("/products/", 1)[1].strip("/")
-    return handle if handle and HANDLE_RE.fullmatch(handle) else None
+    if not handle or not (HANDLE_RE.fullmatch(handle) or _is_plain_text(handle)):
+        return None
+    return canonical_handle(handle)
 
 
 def parse_product_sitemap(text: str) -> dict[str, str]:
