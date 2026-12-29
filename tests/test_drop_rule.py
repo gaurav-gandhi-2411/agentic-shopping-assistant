@@ -17,6 +17,7 @@ from test_incremental_sitemap_drop import CH_OK, _handles, _prepare, _prev  # no
 from src.refresh import dead_links as dead
 from src.refresh import drop_rule as rule
 from src.refresh import incremental as inc
+from src.refresh.sitemap_alert import render_alert_issue
 
 NOW = datetime(2026, 12, 30, 6, 0, tzinfo=timezone.utc)
 
@@ -391,3 +392,20 @@ def test_every_store_whose_sitemap_was_not_read_alerts() -> None:
         res = _build(feed)
         assert len(_ids(res)) == 100, status
         assert [a["slug"] for a in res.report["sitemap_alerts"]] == ["s"], status
+
+
+def test_a_store_the_shrink_guard_holds_back_raises_an_alert() -> None:
+    """Rehearsal data, globalrepublic: 2,443 of 3,740 rows sold out. Most new products were feed-only, so
+    the store fell under the guard and would have stayed unrefreshed with nobody told."""
+    sold_out = [prod(i, avail=False) for i in range(1, 32)]
+    feed = inc.FeedStore(
+        "s", inc.OK, sold_out, incremental=True, sitemap_complete=True, sitemap_children=CH_OK,
+        sitemap_handles=_handles(*range(1, 41)),
+    )  # fmt: skip
+    res = inc.build_incremental([feed], _prev("s", range(1, 41)), _prepare, FakeEmbedder())
+    r = store_rep(res, "s")
+    assert (r["carry_reason"], r["kept"], r["sitemap_note"]) == ("shrink_guard", 40, "applied")
+    (alert,) = res.report["sitemap_alerts"]
+    assert (alert["slug"], alert["reason"]) == ("s", "shrink_guard")
+    assert "shrink_guard" in res.report["warnings"][0]
+    assert "half" in render_alert_issue([alert])[1]

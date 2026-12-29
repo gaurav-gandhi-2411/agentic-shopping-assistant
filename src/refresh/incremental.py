@@ -14,7 +14,7 @@ import json
 import logging
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Protocol
 
@@ -571,6 +571,10 @@ def build_incremental(
         if len(prev_rows) >= SHRINK_GUARD_MIN_PREVIOUS and (
             len(kept_ids) + len(sitemap_dropped) < SHRINK_GUARD_RATIO * len(prev_rows)
         ):
+            if plan.note == APPLIED:  # any other note has raised its alert above
+                held_back = replace(plan, note="shrink_guard")
+                warnings.append(f"{slug}: every row kept (shrink_guard)")
+                alerts.append(alert_entry(slug, held_back, prev_rows, feed.sitemap_children))
             carry("shrink_guard")
             continue
 
