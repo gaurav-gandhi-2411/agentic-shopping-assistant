@@ -1,0 +1,291 @@
+"""The budget over a whole conversation, and the nearest options (evals/budget/ACCEPTANCE.md, conditions 3 and 4).
+
+Found by the independent check of the first version. Hermetic: synthetic catalogue, scripted model, no network.
+"""
+
+from __future__ import annotations
+
+import unittest.mock as mock
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from api.budget_guard import apply_budget_guard, catalogue_prices
+from api.routes.chat import _build_invoke_state, _fresh_session, _persist_result
+from src.agents.budget_parser import parse_budget
+from src.agents.graph import build_graph
+from src.agents.nearest import nearest_above
+from src.retrieval.hybrid_search import HybridRetriever
+from tests.test_plain_search_postprocess_graph import _CONFIG, _LLM, _row
+
+STORES = ("libas", "fashor", "tjori", "vastramay", "kisah")
+
+
+def _typed(i: int, kind: str, gender: str, title: str, price: float, text: str, colour: str = "Yellow") -> dict[str, Any]:
+    row = _row(i, STORES[i % 5], gender, title, price, colour)
+    row["detail_desc"] = text
+    row["product_type_name"] = row["facets"]["product_type_name"] = kind
+    return row
+
+
+def _shop() -> list[dict[str, Any]]:
+    """Expensive products first in every search, cheap ones after them."""
+    rows, i = [], 0
+    for price in (9000.0, 6000.0, 4000.0, 1400.0, 1100.0, 900.0):
+        for gender in ("women", "men"):
+            for kind, title in (("kurta", "Silk Kurta Set"), ("lehenga" if gender == "women" else "sherwani", "Festive Set")):
+                rows.append(_typed(i, kind, gender, f"{title} {i}", price, "festive embroidered haldi wedding"))
+                i += 1
+            for kind, title in (("footwear", "Embroidered Juttis"), ("jewellery", "Gold Necklace Set")):
+                rows.append(_typed(i, kind, gender, f"{title} {i}", price, "festive ethnic", "Gold"))
+                i += 1
+    return rows
+
+
+class Talk:
+    """A conversation as the server holds it: the session is saved after each message, the cards pass the guard."""
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.frame = pd.DataFrame(rows)
+        ids = self.frame["article_id"].tolist()
+        # The real retrievers narrow the search with a mask; the stand-ins do the same.
+        order = {a: 1.0 / (n + 1) for n, a in enumerate(ids)}
+
+        def find(*args: Any, **kw: Any) -> list[tuple[str, float]]:
+            allowed = kw.get("allowed_ids")
+            return [(a, s) for a, s in order.items() if allowed is None or a in allowed]
+
+        dense, sparse = mock.MagicMock(), mock.MagicMock()
+        dense.search.side_effect = sparse.search.side_effect = find
+        dense.article_ids = ids
+        self.llm = _LLM()
+        retriever = HybridRetriever(dense, sparse, self.frame, _CONFIG)
+        self.agent = build_graph(retriever, self.frame, self.llm, _CONFIG, streaming_mode=False)
+        self.session = _fresh_session(self.llm, _CONFIG)
+
+    def say(self, message: str) -> dict[str, Any]:
+        result = self.agent.invoke(_build_invoke_state(self.session, message))
+        result = apply_budget_guard(result, message, catalogue_prices(self.frame))
+        _persist_result(self.session, result)
+        return result
+
+
+def _cards(result: dict[str, Any]) -> list[dict[str, Any]]:
+    if not result["new_items_this_turn"]:
+        return []
+    looks = result.get("outfit_variants") or []
+    out = [*result["retrieved_items"], *(result.get("more_options") or []), *(result.get("partner_retrieved_items") or [])]
+    return out + [c for v in looks for c in [v.get("seed_item"), *v["complements"]] if c]
+
+
+def _unlabelled_over(result: dict[str, Any], cap: float) -> list[float]:
+    return [c["price_inr"] for c in _cards(result) if c["price_inr"] > cap and not c.get("_over_budget")]
+
+
+# --- the budget stays in force ---------------------------------------------------------------------------
+
+
+def test_the_partner_look_keeps_the_budget_of_the_first_look() -> None:
+    talk = Talk(_shop())
+    assert _cards(talk.say("haldi outfit for women under 1500"))
+    result = talk.say("what should my husband wear with this")
+    assert _cards(result) and _unlabelled_over(result, 1500) == []
+
+
+def test_a_later_look_budget_replaces_an_earlier_search_budget() -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women under 10000")
+    talk.say("haldi outfit for women under 1500")
+    for message in ("what should my husband wear with this", "swap the jewellery"):
+        result = talk.say(message)
+        assert _unlabelled_over(result, 1500) == [], message
+    assert talk.session["filters"]["price_max"] == 1500
+
+
+def test_a_comparison_labels_what_is_over_the_earlier_budget() -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women under 2000")
+    over = [r for r in _shop() if r["price_inr"] > 2000][:2]
+    talk.session["retrieved_items"] = [{**r, "price_inr": r["price_inr"]} for r in over]
+    result = talk.say("compare the first two")
+    assert len(_cards(result)) == 2 and _unlabelled_over(result, 2000) == []
+
+
+@pytest.mark.parametrize("message", ["under 1200", "my budget is 1200", "1200 budget", "budget 1.2k"])
+def test_a_budget_alone_repeats_the_last_search_within_it(message: str) -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women")
+    cards = _cards(talk.say(message))
+    assert cards and all(c["price_inr"] <= 1200 for c in cards)
+    assert {(c["product_type"], c["gender"]) for c in cards} == {("kurta", "women")}
+
+
+def test_a_budget_alone_after_a_look_makes_the_look_within_it() -> None:
+    talk = Talk(_shop())
+    talk.say("haldi outfit for women")
+    result = talk.say("under 1500")
+    assert result.get("outfit_variants") and _cards(result) and _unlabelled_over(result, 1500) == []
+
+
+def test_a_budget_alone_that_nothing_fits_shows_the_nearest() -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women")
+    result = talk.say("under 500")
+    assert [c["price_inr"] for c in _cards(result)][:2] == [900.0, 1100.0]
+    assert all(c["_over_budget"] for c in _cards(result)) and "₹500" in result["final_answer"]
+
+
+def test_a_smaller_budget_in_the_message_wins_over_the_saved_one() -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women under 5000")
+    result = talk.say("kurta for women under 1000")
+    assert _cards(result) and all(c["price_inr"] <= 1000 for c in _cards(result))
+
+
+# --- the nearest options -----------------------------------------------------------------------------------
+
+
+def test_the_nearest_options_are_the_cheapest_even_deep_in_the_list() -> None:
+    dear = [_row(i, STORES[i % 5], "women", f"Kurta design {i}", 3000.0 + i) for i in range(200)]
+    cheap = [_row(300 + i, STORES[i], "women", f"Plain kurta {i}", 700.0 + i) for i in range(3)]
+    result = Talk([*dear, *cheap]).say("kurta for women under 500")
+    assert [c["price_inr"] for c in _cards(result)][:3] == [700.0, 701.0, 702.0]
+
+
+def test_the_nearest_anchors_of_a_look_are_the_cheapest_too() -> None:
+    dear = [_typed(i, "lehenga", "women", f"Embroidered Lehenga Choli {i}", 9000.0 + i, "festive lehenga choli", "Pink") for i in range(120)]
+    cheap = _typed(400, "lehenga", "women", "Printed Lehenga Choli", 2000.0, "festive lehenga choli", "Pink")
+    result = Talk([*dear, cheap]).say("sangeet outfit for women under 1k")
+    assert _cards(result)[0]["price_inr"] == 2000.0 and _cards(result)[0]["_over_budget"]
+
+
+def test_the_reply_only_speaks_of_the_options_it_shows() -> None:
+    result = Talk(_shop()).say("kurta for women under 500")
+    shown = min(c["price_inr"] for c in _cards(result))
+    assert f"₹{shown:,.0f}" in result["final_answer"]
+    assert "prices start" not in result["final_answer"] and "Nothing in our partner stores" not in result["final_answer"]
+
+
+def test_kids_products_and_unwanted_colours_are_no_nearest_option() -> None:
+    kids = _row(1, "libas", "women", "Kids Girls Kurta Set", 700.0)
+    result = Talk([kids, _row(2, "fashor", "women", "Silk Kurta", 900.0)]).say("kurta for women under 500")
+    assert [c["price_inr"] for c in _cards(result)] == [900.0]
+    talk = Talk([_row(1, "libas", "women", "Kurta one", 700.0, "Red"), _row(2, "fashor", "women", "Kurta two", 900.0, "Blue")])
+    result = talk.say("kurta for women not red under 500")
+    assert [c["price_inr"] for c in _cards(result)] == [900.0]
+
+
+def test_a_partner_look_that_nothing_fits_shows_labelled_options() -> None:
+    rows = [r for r in _shop() if r["gender"] == "women" or r["price_inr"] >= 4000]
+    talk = Talk(rows)
+    talk.say("haldi outfit for women under 1500")
+    result = talk.say("what should my husband wear with this")
+    cards = _cards(result)
+    assert cards and all(c["_over_budget"] and c["gender"] == "men" for c in cards)
+    assert "₹1,500" in result["final_answer"]
+
+
+def test_a_couple_request_that_nothing_fits_shows_labelled_options() -> None:
+    result = Talk(_shop()).say("haldi couple outfits under 500")
+    assert _cards(result) and all(c.get("_over_budget") for c in _cards(result))
+
+
+def test_nearest_above_widens_until_there_is_enough() -> None:
+    prices, asked = [90.0, 100.0, 140.0, 250.0, 9000.0], []
+
+    def search(band: dict[str, float]) -> list[dict[str, Any]]:
+        asked.append(band)
+        high = band.get("price_max", float("inf"))
+        return [{"price_inr": p} for p in reversed(prices) if band["price_min"] <= p <= high]
+
+    assert [i["price_inr"] for i in nearest_above(search, 100, 1)] == [140.0] and len(asked) == 1
+    assert [i["price_inr"] for i in nearest_above(search, 100, 2)] == [140.0, 250.0]
+    assert [i["price_inr"] for i in nearest_above(search, 100, 9)] == [140.0, 250.0, 9000.0]
+    assert nearest_above(lambda band: [{"price_inr": None}], 100, 1) == []
+
+
+# --- products the shopper chose ------------------------------------------------------------------------------
+
+
+def test_a_product_the_shopper_styles_stays_labelled() -> None:
+    talk = Talk(_shop())
+    first = talk.say("lehenga for women")["retrieved_items"][0]
+    assert first["price_inr"] > 1500
+    result = talk.say(f"Style this {first['prod_name']} for a haldi under 1500")
+    seed = next(c for c in _cards(result) if c["article_id"] == first["article_id"])
+    assert seed["_over_budget"] and _unlabelled_over(result, 1500) == []
+
+
+def test_the_pieces_kept_in_a_swap_stay_labelled() -> None:
+    talk = Talk(_shop())
+    before = {c["article_id"] for c in _cards(talk.say("haldi outfit for women"))}
+    talk.session["filters"] = {"price_max": 1000}
+    result = talk.say("swap the jewellery")
+    assert _unlabelled_over(result, 1000) == []
+    assert before & {c["article_id"] for c in _cards(result)}
+
+
+def test_the_first_card_of_a_search_is_not_taken_as_chosen_when_it_is_over_budget() -> None:
+    talk = Talk(_shop())
+    talk.say("lehenga for women")
+    result = talk.say("haldi outfit for women under 1500")
+    assert _cards(result) and not [c for c in _cards(result) if c["price_inr"] > 1500]
+
+
+# --- the guard ------------------------------------------------------------------------------------------------
+
+PRICES = {"a": 900.0, "b": 5000.0}
+A, B = ({"article_id": x, "price_inr": PRICES[x]} for x in "ab")
+
+
+def _guard(**result: Any) -> dict[str, Any]:
+    return apply_budget_guard({"new_items_this_turn": True, "budget_cap_inr": 1000.0, **result}, "ok", PRICES.get)
+
+
+def test_the_guard_drops_an_empty_look_and_a_partner_seed_over_the_budget() -> None:
+    out = _guard(outfit_variants=[{"seed_item": B, "complements": [B]}, {"seed_item": A, "complements": []}], partner_seed_item=B)
+    assert len(out["outfit_variants"]) == 1 and out["partner_seed_item"] is None
+
+
+def test_the_guard_labels_a_comparison() -> None:
+    out = _guard(retrieved_items=[A, B], tool_calls=[{"compare": {"article_ids": ["a", "b"]}}])
+    assert [bool(c.get("_over_budget")) for c in out["retrieved_items"]] == [False, True]
+
+
+def test_every_card_carries_the_budget_for_the_similar_items_panel() -> None:
+    from api.schemas import ItemSummary
+
+    out = _guard(retrieved_items=[{**A, "prod_name": "x"}])
+    assert ItemSummary.from_agent_item(out["retrieved_items"][0]).budget_inr == 1000
+    assert ItemSummary.from_agent_item(dict(A)).budget_inr is None
+
+
+# --- reading amounts --------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "lehenga 2000 se kam nahi", "kam se kam 5000 ka lehenga", "kam se kam 5k", "starting price 2000 sarees",
+        "don't show below 2000", "do not show me anything under 2000", "5000 ke aage", "budget 2000 se kam nahi hona chahiye",
+        "saree with 1000-1500 butis", "outfit for batch of 1995-2005 reunion", "house warming at 1204.", "saree for 1500.",
+        "size 123456789 kurta", "party for 2026", "flat 12000000 sqft venue under 0",
+    ],
+)  # fmt: skip
+def test_a_minimum_or_a_bare_number_is_no_budget(message: str) -> None:
+    assert parse_budget(message) is None
+
+
+@pytest.mark.parametrize(
+    ("message", "budget"),
+    [
+        ("kam se kam 2000 aur zyada se zyada 5000", 5000), ("2000 se zyada par 5000 se kam", 5000),
+        ("minimum 2k maximum 6k", 6000), ("kurta 1000-1500", 1500), ("kurta 1000-1500 for my brother", 1500),
+        ("5 se 8 hazaar", 8000), ("budjet 5000", 5000), ("bajat 5000", 5000), ("nothing fancy under 2000", 2000),
+        ("saree without blouse under 3000", 3000), ("not too heavy, under 3k", 3000), ("don't want silk, under 2000", 2000),
+        ("lehenga 5000 se zyada nahi", 5000), ("price range 1000-1500 only", 1500),
+    ],
+)  # fmt: skip
+def test_the_maximum_is_read(message: str, budget: int) -> None:
+    assert parse_budget(message) == budget
