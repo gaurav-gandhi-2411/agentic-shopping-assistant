@@ -131,8 +131,10 @@ _THAT_ONE_RE = re.compile(r"\b(?:this|that)\s*$", re.IGNORECASE)  # "is this ₹
 # shows products the shopper cannot pay, one too many shows fewer products.
 _CLAUSE_END_RE = re.compile(r"[?!;\n]|[.,](?!\d)|\b(?:also|but\s+show)\b", re.IGNORECASE)
 _NO_BUDGET_CLAUSE_RE = re.compile(
-    r"\b(?:returns?|returned|returnable|refunds?|refundable|exchanges?|shipping|shipped|delivery|deliver|delivered|cod|emi|policy"
-    r"|charges?|fees?|gst|customs|orders?"
+    # A question about the terms. "Return gift under 500" and "need delivery by friday, under 2000" are requests.
+    r"\b(?:(?:is|are|do|does|what|how|when|kya)\b.*\b(?:returns?(?!\s+gifts?)|returned|returnable|refunds?|refundable|exchanges?"
+    r"|shipping|deliver(?:y|ed)?|cod|emi|orders)"
+    r"|(?:shipping|delivery)\s+on\s+orders|policy|charges?|fees?|gst|customs"
     r"|cancel|ignore|forget|undo|scrap|remove|(?:drop|clear)(?!.*\bto\b)|no\s+budget|anything\s+but"
     r"|have\s+to\s+pay|had\s+to\s+pay|pay\b.*\b(?:now|online|later|upfront|advance)"
     r"|(?:is|was|are|were)\s+(?:it|this|that|these|those|the\s+(?:price|cost|first|second|third|last))"
