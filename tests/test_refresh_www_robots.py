@@ -8,6 +8,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 sys.path.insert(0, str(Path(__file__).parent))
 import delta_fetch as df  # noqa: E402
@@ -125,36 +127,30 @@ def test_throttle_spaces_alternating_bare_and_www_requests_by_the_store_gap() ->
     assert fx.requests_by_domain == {DOM: 2, WWW: 2}  # reporting stays per exact hostname
 
 
-def _429_fetcher(raised: str) -> tuple[rf.StoreFetcher, list[float]]:
-    """Fetcher whose every non-robots request is 429 Retry-After 5; returns it and its 429 waits."""
-    waits: list[float] = []
+@pytest.mark.parametrize("limited", ["robots", "page"])
+@pytest.mark.parametrize(("first", "then"), [(DOM, WWW), (WWW, DOM)])
+def test_a_429_from_either_host_stops_both(first: str, then: str, limited: str) -> None:
+    """Also when it answers the second robots.txt read (architect decision 4 of 2026-12-29)."""
+    urls: list[str] = []
 
     def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
-        if url.endswith("/robots.txt"):
+        urls.append(url)
+        robots_429 = limited == "robots" and url == f"https://{WWW}/robots.txt"
+        if url.endswith("/robots.txt") and not robots_429:
             return ROBOTS
         return rf.HttpResponse(429, {"retry-after": "5"}, "")
 
+    waits: list[float] = []
     th = rf.DomainThrottle(clock=lambda: 0.0, sleep=lambda s: None)
     fx = rf.StoreFetcher(get, throttle=th, sleep=waits.append, now=lambda: NOW)
-    fx.stop_on_first_429.add(raised)
-    return fx, waits
-
-
-def test_stop_on_first_429_covers_the_www_host_and_the_bare_host_either_way() -> None:
-    for raised, target in ((DOM, WWW), (WWW, DOM)):
-        fx, waits = _429_fetcher(raised)
-        res = rf.FetchResult(slug="libas", status=rf.OK)
-        assert fx._check_robots(REC, res)  # noqa: SLF001
-        assert fx._page(f"https://{target}/sitemap_products_1.xml", res) is None  # noqa: SLF001
-        assert res.status == rf.RATE_LIMITED and waits == []  # stopped at once, no wait
-
-
-def test_a_store_not_marked_stop_on_first_429_keeps_its_one_wait_on_www() -> None:
-    fx, waits = _429_fetcher("other.example")
     res = rf.FetchResult(slug="libas", status=rf.OK)
     assert fx._check_robots(REC, res)  # noqa: SLF001
-    assert fx._page(f"https://{WWW}/sitemap_products_1.xml", res) is None  # noqa: SLF001
-    assert waits == [5.0] and res.status == rf.RATE_LIMITED  # one wait, then the 2nd 429 stops
+    assert fx._page(f"https://{first}/sitemap_products_1.xml", res) is None  # noqa: SLF001
+    sent = len(urls)
+    for host in (first, then):
+        assert fx._page(f"https://{host}/collections.json", res) is None  # noqa: SLF001
+        assert res.status == rf.RATE_LIMITED
+    assert len(urls) == sent and waits == []
 
 
 def _routed_fetcher(

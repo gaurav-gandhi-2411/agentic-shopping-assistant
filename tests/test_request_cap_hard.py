@@ -37,7 +37,6 @@ LM = "2026-12-01T00:00:00+00:00"
 PAGE = 3
 CHILDREN = 3
 POSITIONS: dict[str, dict[str, Any] | None] = {
-    "crawl": None,
     "sitemap first": None,
     "delta": {"crawl": "complete", "next_page": 1, "handles": {"h1": ["1", LM, LM]}},
     "partial": {"crawl": "partial", "next_page": 2, "handles": {"h1": ["1", LM, ""]}},
@@ -111,7 +110,6 @@ def test_no_store_ever_sends_more_than_its_budget(position: str, kind: str) -> N
                 POSITIONS[position],
                 budget,
                 None,
-                has_base_rows=position == "sitemap first",
             )
             where = f"budget {budget}, trouble from request {start}: {row['status']}"
             assert row["requests"] == len(net.urls) <= budget, where
@@ -120,9 +118,9 @@ def test_no_store_ever_sends_more_than_its_budget(position: str, kind: str) -> N
 @pytest.mark.parametrize("kind", ["429", "500", "redirect"])
 def test_a_retry_with_no_request_left_is_neither_waited_for_nor_sent(kind: str) -> None:
     sleeps: list[float] = []
-    net = Net(_failing(kind, 2))
-    row = df.fetch_store(fetcher(net, sleeps), REC, None, 1 + 2, None)
-    assert _budgeted(net) == 2
+    net = Net(_failing(kind, 6))  # the sitemap takes 4 requests, then page 1, then the trouble
+    row = df.fetch_store(fetcher(net, sleeps), REC, None, 1 + 6, None)
+    assert _budgeted(net) == 6
     assert row["status"] == df.PARTIAL and row["items"] == PAGE  # page 1 is kept
     assert row["meta"]["next_page"] == 2 and row["meta"]["crawl"] == "partial"
     gap_waits = len(net.urls) - 1  # the per-domain limiter only
@@ -135,27 +133,23 @@ def test_a_sitemap_cut_short_by_the_cap_is_incomplete_and_drops_nothing(
 ) -> None:
     """Index + 3 children needs 4 requests: the 4th is trouble and there is no 5th."""
     net = Net(_failing(kind, 4))
-    row = df.fetch_store(fetcher(net), REC, None, 1 + 4, tmp_path, has_base_rows=True)
+    row = df.fetch_store(fetcher(net), REC, None, 1 + 4, tmp_path)
     assert _budgeted(net) == 4
     assert not row.get("sitemap_complete") and row["meta"] is None
     assert not list(tmp_path.glob("*__sitemap.json.gz"))
 
 
-@pytest.mark.parametrize("has_rows", [True, False], ids=["sitemap first", "crawl"])
-def test_the_cap_alone_reads_as_partial(has_rows: bool) -> None:
+def test_the_cap_alone_reads_as_partial() -> None:
     net = Net(_failing("redirect", 1))
-    row = df.fetch_store(fetcher(net), REC, None, 2, None, has_base_rows=has_rows)
+    row = df.fetch_store(fetcher(net), REC, None, 2, None)
     assert row["status"] == df.PARTIAL and "budget of 2" in row["detail"]
 
 
 @pytest.mark.parametrize("kind", ["500", "503"])
-@pytest.mark.parametrize("has_rows", [True, False], ids=["sitemap first", "crawl"])
-def test_a_server_error_with_nothing_fetched_is_a_failure_not_a_fresh_store(
-    has_rows: bool, kind: str
-) -> None:
+def test_a_server_error_with_nothing_fetched_is_a_failure_not_a_fresh_store(kind: str) -> None:
     """``partial`` counts as fresh in the publish gate (refresh_index.FRESH_STATUSES)."""
     row = df.fetch_store(
-        fetcher(Net(_failing(kind, 1))), REC, None, 1 + 1, None, has_base_rows=has_rows
+        fetcher(Net(_failing(kind, 1))), REC, None, 1 + 1, None
     )
     assert row["status"] == rf.HTTP_ERROR and f"HTTP {kind}" in row["detail"]
     assert row["status"] not in ri.FRESH_STATUSES
@@ -165,7 +159,7 @@ def test_a_server_error_with_nothing_fetched_is_a_failure_not_a_fresh_store(
 def test_a_failing_child_sitemap_still_alerts_at_the_cap(tmp_path: Path, position: str) -> None:
     net = Net(_failing("500", 3))  # index, child 1, then child 2 fails on the last request
     row = df.fetch_store(
-        fetcher(net), REC, POSITIONS[position], 1 + 3, tmp_path, has_base_rows=position != "delta"
+        fetcher(net), REC, POSITIONS[position], 1 + 3, tmp_path
     )
     base = _prev(5)
     res = inc.build_incremental(load_feeds({"stores": [row]}, tmp_path), base, _prepare, _Emb())
@@ -196,7 +190,7 @@ def test_a_redirect_loop_that_ends_on_the_last_request_is_still_refused() -> Non
 
 
 def test_a_retry_inside_the_budget_still_happens() -> None:
-    answers = iter([rf.HttpResponse(429, {"retry-after": "1"}, "")])
+    answers = iter([rf.HttpResponse(500, {}, "oops")])
 
     def handler(url: str) -> rf.HttpResponse:
         if url.endswith("/robots.txt"):
@@ -204,8 +198,8 @@ def test_a_retry_inside_the_budget_still_happens() -> None:
         return next(answers, None) or _shop(url)
 
     net = Net(handler)
-    row = df.fetch_store(fetcher(net), REC, None, 1 + 3, None)
-    assert _budgeted(net) == 3 and row["items"] == 2 * PAGE
+    row = df.fetch_store(fetcher(net), REC, None, 1 + 1 + 4 + 2, None)  # retry, sitemap, 2 pages
+    assert _budgeted(net) == 7 and row["items"] == 2 * PAGE
 
 
 def test_a_fetch_without_a_budget_is_unchanged() -> None:
@@ -234,7 +228,6 @@ def test_a_store_failing_before_anything_is_fetched_is_never_fresh(
             POSITIONS[position],
             budget,
             None,
-            has_base_rows=position == "sitemap first",
         )
         assert len(net.urls) <= budget and row["items"] == 0
         assert row["status"] not in ri.FRESH_STATUSES, f"budget {budget}: {row['status']}"

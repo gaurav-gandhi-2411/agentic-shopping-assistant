@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -11,6 +12,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 import dead_link_sample as dl  # noqa: E402
+import delta_fetch as df  # noqa: E402
 import refresh_feed as rf  # noqa: E402
 
 from src.config.store_registry import (  # noqa: E402
@@ -18,6 +20,7 @@ from src.config.store_registry import (  # noqa: E402
     public_stores,
     refreshable_stores,
 )
+from src.refresh import dead_links as dead  # noqa: E402
 
 
 def _throttle() -> rf.DomainThrottle:
@@ -112,9 +115,12 @@ def _state(path: Path, rows: list[tuple[str, int, str]]) -> None:
     st.write_state(st.IndexState(out, {}, "t", {}), path)
 
 
-def test_sample_from_state_covers_carried_over_rows_and_flags_them(tmp_path: Path) -> None:
+def test_sample_from_state_covers_carried_over_rows_and_flags_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """The would-be index is sampled, one per store first; a row unchanged since the previous
     state is flagged carried_over, a new or changed one is not."""
+    monkeypatch.setattr(dl, "PER_STORE", 2)
     a, b = sorted(public_stores() & refreshable_stores())[:2]
     prev = [(a, 1, "x"), (a, 2, "x"), (b, 3, "x")]
     new = [(a, 1, "x"), (a, 2, "CHANGED"), (b, 3, "x"), (b, 4, "y")]
@@ -146,7 +152,75 @@ def test_carried_only_samples_just_the_rows_kept_from_the_served_index(tmp_path:
     assert {r["store"] for r in out[:2]} == {a, b}  # one per store first
     assert out == dl.make_sample_from_state(tmp_path / "new.npz", None, n=40, carried_only=True)
     everything = dl.make_sample_from_state(tmp_path / "new.npz", None, n=40)
-    assert {r["article_id"] for r in everything} == {"1", "2", "3", "4", "5"}  # default unchanged
+    assert [r["store"] for r in everything] == [a, b]  # one link per store
+    assert [r["population"] for r in everything] == [3, 2]
+
+
+def test_the_two_samples_of_a_run_stay_inside_what_the_fetch_set_aside(tmp_path: Path) -> None:
+    from src.refresh import state as st
+
+    stores = sorted(public_stores() & refreshable_stores())
+    rows = [(s, 100 * k + i, st.SEED_CONTENT_HASH) for k, s in enumerate(stores) for i in range(9)]
+    _state(tmp_path / "s.npz", rows)
+    general = Counter(r["store"] for r in dl.make_sample_from_state(tmp_path / "s.npz"))
+    carried = dl.make_sample_from_state(tmp_path / "s.npz", carried_only=True)
+    assert dl.PER_STORE + dl.PER_STORE_CARRIED == df.SAMPLE_LINKS
+    assert set(general.values()) == {1} and len(general) == len(stores) and len(carried) == 40
+    few = [r for r in rows if r[0] in stores[:3]]
+    _state(tmp_path / "few.npz", few)
+    carried = dl.make_sample_from_state(tmp_path / "few.npz", carried_only=True)
+    assert set(Counter(r["store"] for r in carried).values()) == {5}
+
+
+def test_dead_rates_raw_and_weighted_by_the_share_of_the_population() -> None:
+    def row(store: str, status: str, population: int) -> dict:
+        return {"store": store, "status": status, "population": population}
+
+    rows = [row("big", "200", 900)] * 4 + [row("big", "404", 900)]  # 20% dead, 90% of the rows
+    rows += [row("small", "redirect_to_non_product:homepage", 100)]  # 100% dead, 10%
+    rows += [row("unjudged", "network_error", 5000)]
+    assert dead.dead_rates(rows) == {"raw": round(2 / 6, 4), "weighted": 0.28}
+    assert dead.dead_rates([row("x", "429", 1)]) == {"raw": None, "weighted": None}
+
+
+@pytest.mark.parametrize(
+    ("target", "status"),
+    [
+        ("/products/other", "200"),
+        ("/collections/sale", "redirect_to_non_product:collection"),
+        ("/", "redirect_to_non_product:homepage"),
+        ("/search?q=x", "redirect_to_non_product:search"),
+        ("/pages/gone", "redirect_to_non_product:other"),
+    ],
+)
+def test_where_a_redirect_ends_decides(target: str, status: str) -> None:
+    def get(url: str, headers: dict, timeout: float) -> rf.HttpResponse:
+        if url.endswith("/products/gone"):
+            return rf.HttpResponse(301, {"location": target}, "")
+        return rf.HttpResponse(200, {}, "")
+
+    dom = STORE_REGISTRY["libas"].domain
+    link = {"store": "libas", "article_id": "1", "url": f"https://{dom}/products/gone"}
+    out = dl.check([link], get, rf.DomainThrottle(clock=lambda: 0.0, sleep=lambda s: None))
+    assert out["rows"][0]["status"] == status and bool(out["dead"]) == (status != "200")
+
+
+def test_robots_txt_the_fetch_read_is_used_and_not_asked_for_again() -> None:
+    urls: list[str] = []
+
+    def get(url: str, headers: dict, timeout: float) -> rf.HttpResponse:
+        urls.append(url)
+        return rf.HttpResponse(200, {}, "")
+
+    dom = STORE_REGISTRY["libas"].domain
+    links = [
+        {"store": "libas", "article_id": h, "url": f"https://{dom}/products/{h}"} for h in ("a", "b")
+    ]
+    fetch = {"stores": [{"slug": "libas", "robots_txt": {dom: "User-agent: *\nDisallow: /products/b"}}]}
+    th = rf.DomainThrottle(clock=lambda: 0.0, sleep=lambda s: None)
+    out = dl.check(links, get, th, robots_txt=dl.robots_of(fetch))
+    assert urls == [links[0]["url"]]
+    assert [r["status"] for r in out["rows"]] == ["200", "robots_disallow"]
 
 
 def test_carried_only_with_no_seed_rows_is_empty_and_the_cli_does_not_fail(
@@ -303,7 +377,15 @@ def test_the_workflow_tells_every_sample_what_the_run_already_heard() -> None:
     checks = [x for x in joined.splitlines() if "dead_link_sample.py check" in x]
     assert len(checks) == 2
     assert all("--fetch-summary fetch.json" in x for x in checks)
-    assert "--earlier dead_links.json" in checks[1] and "--earlier" not in checks[0]
-    steps = [s for s in text.split("      - name: ") if "_sample.py" in s and "| tee" in s]
+    assert all("$EARLIER" in x for x in checks)
+    steps = [
+        s
+        for s in text.split("      - name: ")
+        if ("_sample.py" in s or "drop_evidence.py" in s) and "| tee" in s
+    ]
+    evidence, general, carried = steps
+    assert "--fetch-summary fetch.json" in evidence  # the first to ask after the fetch
+    assert 'EARLIER="--earlier dead_links_evidence.json"' in general
+    assert "--earlier dead_links.json" in carried and "dead_links_evidence.json" in carried
     assert len(steps) == 3
     assert all("set -o pipefail" in s for s in steps)  # a refused record must not look green

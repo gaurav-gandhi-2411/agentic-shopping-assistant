@@ -216,7 +216,8 @@ _GARMENT_RULES: list[tuple[str, str, str]] = [
     (r"\bha+rams?\b", "jewellery", "accessories"),  # "Haaram" is a real spelling (ishhaara)
     (r"\bpendants?\b", "jewellery", "accessories"),
     (r"\bchains?\b", "jewellery", "accessories"),
-    (r"\bpins?\b", "jewellery", "accessories"),
+    # Not "pin striped" / "pin tuck": a fabric pattern and a pleat (virgio shirts and tops).
+    (r"\bpins?\b(?![\s-]*(?:strip|tuck))", "jewellery", "accessories"),
     (r"\bclips?\b", "jewellery", "accessories"),
     (r"\bkasumalai\b", "jewellery", "accessories"),
     (r"\bguttapusalu\b|\bguttaspusalu\b", "jewellery", "accessories"),

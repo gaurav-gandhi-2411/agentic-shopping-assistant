@@ -39,6 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from delta_fetch import SITEMAP_FILE  # noqa: E402
 from feed_delta_funnel import load_pages  # noqa: E402
 
+from src.refresh import drop_rule  # noqa: E402
 from src.refresh import incremental as inc  # noqa: E402
 from src.refresh import state as st  # noqa: E402
 
@@ -160,7 +161,9 @@ def load_brands(slugs: list[str]) -> dict[str, object]:
     return out
 
 
-def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
+def load_feeds(
+    summary: dict, raw_dir: Path, evidence: dict[str, dict] | None = None
+) -> list[inc.FeedStore]:
     """FeedStores from a fetch summary and its raw pages.
 
     A legacy ``fetch_pass`` ``ok`` store with no saved pages is reported as ``no_pages`` (carried
@@ -168,7 +171,9 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
     row has ``meta``) is incremental: its pages hold only new/changed products, an empty page set is
     legitimate, and ``known_ids`` (the ids of every handle in the meta) is informational: it never
     drops a row (only a complete sitemap does), the builder just counts what it would have.
+    ``evidence``: per store, what ``drop_evidence.py`` collected for the drop rule.
     """
+    evidence = evidence or {}
     feeds: list[inc.FeedStore] = []
     for s in summary["stores"]:
         meta = s.get("meta")
@@ -195,12 +200,19 @@ def load_feeds(summary: dict, raw_dir: Path) -> list[inc.FeedStore]:
                     sitemap_complete=complete,
                     known_authoritative=s.get("page_mode") == "complete",
                     sitemap_children=s.get("sitemap_children"),
+                    listing_reused=bool(s.get("listing_reused")),
+                    evidence=evidence.get(s["slug"]),
                 )
             )
             continue
         if s["status"] != inc.OK:
             feeds.append(
-                inc.FeedStore(s["slug"], s["status"], sitemap_children=s.get("sitemap_children"))
+                inc.FeedStore(
+                    s["slug"],
+                    s["status"],
+                    sitemap_children=s.get("sitemap_children"),
+                    evidence=evidence.get(s["slug"]),
+                )
             )
             continue
         has_pages = any(raw_dir.glob(f"{s['slug']}__p*.json.gz"))
@@ -253,6 +265,18 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--state-out", required=True, type=Path)
     ap.add_argument("--report-json", required=True, type=Path)
     ap.add_argument("--report-md", required=True, type=Path)
+    ap.add_argument(
+        "--evidence",
+        type=Path,
+        default=None,
+        help="drop-evidence.json of this run (drop_evidence.py); without it a triggered store "
+        "keeps every row",
+    )
+    ap.add_argument(
+        "--executes-drops",
+        action="store_true",
+        help="this build will be published: corroborated drops move the stored listed count",
+    )
     ap.add_argument("--embedder", choices=("fake", "real"), default="fake")
     ap.add_argument(
         "--require-publishable",
@@ -264,7 +288,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         prev = st.read_state(args.state_in) if args.state_in else st.IndexState()
-    except st.StateError as exc:
+        saved = drop_rule.read_evidence(args.evidence) if args.evidence else {}
+    except (st.StateError, OSError, ValueError) as exc:
         print(f"refusing to build: {exc}", file=sys.stderr)
         return 2
     if args.require_publishable:
@@ -274,10 +299,12 @@ def main(argv: list[str] | None = None) -> int:
             print(f"refusing to build a publishable output: {'; '.join(reasons)}", file=sys.stderr)
             return 2
     summary = json.loads(args.fetch_summary.read_text(encoding="utf-8"))
-    feeds = load_feeds(summary, args.raw_dir)
+    feeds = load_feeds(summary, args.raw_dir, drop_rule.with_counts(saved, prev.store_meta))
     brands = load_brands([f.slug for f in feeds if f.status in (inc.OK, inc.PARTIAL)])
     embedder = RealEmbedder() if args.embedder == "real" else FakeEmbedder()
-    res = inc.build_incremental(feeds, prev, make_prepare(brands), embedder)
+    res = inc.build_incremental(
+        feeds, prev, make_prepare(brands), embedder, executes_drops=args.executes_drops
+    )
     if args.require_publishable and (blockers := st.publish_blockers(res.state)):
         print(f"refusing: the new state is not publishable: {'; '.join(blockers)}", file=sys.stderr)
         return 2

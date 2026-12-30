@@ -26,8 +26,10 @@ REASONS = {
     "sitemap_not_complete": "the sitemap read was not flagged complete",
     "sitemap_child_failed": "a child sitemap was not fetched, not HTTP 200 or did not parse",
     "sitemap_empty": "the sitemap lists no products",
-    "listed_below_floor": "the sitemap lists fewer than 80% of the previous known products",
-    "no_handle_overlap": "no stored handle appears in the sitemap (key mismatch?)",
+    "no_sitemap": "no sitemap was read",
+    "store_stopped": "the store stopped answering before its sitemap could be used",
+    "shrink_guard": "fewer than half of the rows would remain (sold out or filtered), so none changed",
+    "not_corroborated": "many rows would drop and no sample has yet shown that they are dead",
 }
 
 
@@ -59,21 +61,22 @@ def render_alert_issue(alerts: list[dict[str, Any]], run_url: str = "") -> tuple
         return None
     lines = [
         f"{len(alerts)} store(s) kept their rows because the sitemap drop was refused "
-        "(rule pre-registered 2026-12-16: drop only when every child sitemap is HTTP 200 and parsed "
-        "AND listed >= 0.8 x previous known).",
+        "(docs/ops/first-gated-rollout.md, section 5.4: drop only from a complete sitemap; when many "
+        "rows would go, only after a sample of them was dead).",
         "",
     ]
     if run_url:
         lines += [f"Run: {run_url}", ""]
     lines += [
-        "| store | reason | listed | previous known | source | ratio | children |",
-        "|---|---|---|---|---|---|---|",
+        "| store | reason | listed | previous known | source | ratio | candidates | evidence | children |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for a in sorted(alerts, key=lambda x: x["slug"]):
         ratio = "n/a" if a.get("ratio") is None else f"{a['ratio']:.3f}"
         lines.append(
             f"| {a['slug']} | {a['reason']} | {a['listed']} | {a['previous_known']} | "
-            f"{a.get('previous_known_source', 'state')} | {ratio} | {_children(a.get('children') or [])} |"
+            f"{a.get('previous_known_source', 'state')} | {ratio} | {a.get('candidates', 0)} | "
+            f"{a.get('corroboration') or 'n/a'} | {_children(a.get('children') or [])} |"
         )
     lines += ["", "Reasons:"]
     lines += [f"- `{k}`: {v}" for k, v in REASONS.items() if any(a["reason"] == k for a in alerts)]
