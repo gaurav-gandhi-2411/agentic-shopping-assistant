@@ -109,3 +109,15 @@ def test_load_feeds_hands_the_child_evidence_to_the_builder(tmp_path: Path) -> N
     feeds = {f.slug: f for f in ib.load_feeds(summary, tmp_path)}
     assert feeds["a"].sitemap_children == KIDS and feeds["b"].sitemap_children == KIDS
     assert feeds["c"].sitemap_children is None  # an old summary: no evidence, so no drop
+
+
+def test_restarted_evidence_is_an_alert_of_its_own(tmp_path: Path) -> None:
+    title, body = sa.render_alert_issue([], restarted=["libas", "tjori"])
+    assert title == sa.TITLE and "0 store(s)" not in body
+    assert "could not be read" in body and "libas, tjori" in body
+    both = sa.render_alert_issue([ALERT], restarted=["libas"])[1]
+    assert "| mohanlalsons" in both and "could not be read" in both
+    rep, out = tmp_path / "report.json", tmp_path / "issue.json"
+    rep.write_text(json.dumps({"sitemap_alerts": [], "evidence_restarted": ["libas"]}), encoding="utf-8")
+    assert sa.main(["--report", str(rep), "--out", str(out)]) == 0
+    assert "libas" in json.loads(out.read_text(encoding="utf-8"))["body"]

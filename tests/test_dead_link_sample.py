@@ -389,3 +389,41 @@ def test_the_workflow_tells_every_sample_what_the_run_already_heard() -> None:
     assert "--earlier dead_links.json" in carried and "dead_links_evidence.json" in carried
     assert len(steps) == 3
     assert all("set -o pipefail" in s for s in steps)  # a refused record must not look green
+
+
+@pytest.mark.parametrize(
+    ("body", "stock"),
+    [
+        ('{"availability": "https://schema.org/OutOfStock"}', "sold_out"),
+        ('{"availability":"http:\\/\\/schema.org\\/OutOfStock"}', "sold_out"),
+        ('<link itemprop="availability" href="https://schema.org/SoldOut">', "sold_out"),
+        ('"schema.org/OutOfStock", "schema.org/InStock"', "in_stock"),  # one size is left
+        ('"schema.org/InStock"', "in_stock"),
+        ('"schema.org/LimitedAvailability"', "in_stock"),
+        ("<p>Sold out in other shops</p>", "unknown"),
+        ("", "unknown"),
+    ],
+)
+def test_stock_of_a_page(body: str, stock: str) -> None:
+    assert dead.page_stock(body) == stock
+
+
+def test_the_sample_counts_sold_out_pages_apart_and_never_as_dead() -> None:
+    answers = {
+        "a": rf.HttpResponse(200, {}, '"schema.org/OutOfStock"'),
+        "b": rf.HttpResponse(200, {}, '"schema.org/InStock"'),
+        "c": rf.HttpResponse(404, {}, '"schema.org/OutOfStock"'),
+        "d": rf.HttpResponse(200, {}, "no word about stock"),
+    }
+
+    def get(url: str, headers: dict, timeout: float) -> rf.HttpResponse:
+        return answers.get(url.rsplit("/", 1)[1], rf.HttpResponse(404, {}, ""))
+
+    sample = [{"store": "libas", "article_id": x, "url": f"https://www.libas.in/products/{x}"} for x in answers]
+    th = rf.DomainThrottle(clock=lambda: 0.0, sleep=lambda s: None)
+    got = dl.check(sample, get, th)
+    assert got["sold_out"] == 1 and got["stock_unknown"] == 1
+    assert got["sold_out_per_store"] == {"libas": 1}
+    assert got["status_counts"] == {"200": 3, "404": 1}
+    assert [r["article_id"] for r in got["dead"]] == ["c"]
+    assert [r["stock"] for r in got["rows"]] == ["sold_out", "in_stock", "", "unknown"]

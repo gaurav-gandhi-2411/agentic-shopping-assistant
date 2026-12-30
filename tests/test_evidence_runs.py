@@ -189,3 +189,34 @@ def test_an_ordinary_run_does_not_reuse_the_listings_of_the_evidence() -> None:
     lines = STEPS[_index("delta_fetch.py")]["run"].splitlines()
     (at,) = [i for i, x in enumerate(lines) if "prev_evidence/raw" in x]
     assert 'if [ "$EVIDENCE_ONLY" = "true" ]' in lines[at - 2]
+
+
+def test_a_damaged_evidence_artifact_does_not_stop_the_run(tmp_path: Path) -> None:
+    """The real shell step, with a stand-in for ``gh``: the marker it leaves makes the next step start again."""
+    import shutil
+    import subprocess
+    import zipfile
+
+    bash, unzip = shutil.which("bash"), shutil.which("unzip")
+    if not bash or not unzip:
+        pytest.skip("needs bash and unzip")
+    run = STEPS[_index("evidence_source.py")]["run"].replace("python scripts/ops/evidence_source.py", "echo 7")
+    whole = tmp_path / "ok.zip"
+    with zipfile.ZipFile(whole, "w") as z:
+        z.writestr("drop-evidence.json", "{}")
+        z.writestr("raw/x__sitemap.json.gz", "x")
+    empty = tmp_path / "none.zip"
+    with zipfile.ZipFile(empty, "w") as z:
+        z.writestr("other.txt", "")
+    broken = tmp_path / "broken.zip"
+    broken.write_bytes(whole.read_bytes()[:40])
+    for name, want in (("ok", "{}"), ("none", ""), ("broken", "")):
+        cwd = tmp_path / f"run_{name}"
+        cwd.mkdir()
+        script = f"gh() {{ cat ../{name}.zip; }}\nset -e\n{run}"
+        done = subprocess.run([bash, "-c", script], cwd=cwd, capture_output=True, text=True, check=False)
+        assert done.returncode == 0, done.stderr
+        assert (cwd / "prev_evidence" / "drop-evidence.json").read_text(encoding="utf-8") == want
+        assert ("::warning::" in done.stdout) == (name != "ok")
+    script = f"gh() {{ return 1; }}\nset -e\n{run}"  # not downloaded is not unreadable: nothing is thrown away
+    assert subprocess.run([bash, "-c", script], cwd=tmp_path, capture_output=True, check=False).returncode != 0
