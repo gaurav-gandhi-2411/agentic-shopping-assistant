@@ -2207,7 +2207,7 @@ def build_graph(
                     "[router/intent] conversational-but-gibberish → search | query=%r",
                     raw_q[:60],
                 )
-                plan: dict = {"action": "search", "query": raw_q, "filters": {}}
+                plan = {"action": "search", "query": raw_q, "filters": {}}
                 return {
                     "current_plan": json.dumps(plan),
                     "tool_calls": state.get("tool_calls", []) + [{"router_decision": plan}],
@@ -2216,7 +2216,7 @@ def build_graph(
                 "[router/intent] conversational → respond | query=%r",
                 raw_q[:60],
             )
-            plan = {"action": "respond"}
+            plan: dict = {"action": "respond"}
             return {
                 "current_plan": json.dumps(plan),
                 "tool_calls": state.get("tool_calls", []) + [{"router_decision": plan}],
@@ -2275,8 +2275,7 @@ def build_graph(
             "filters": _plan_filters,
         }
         if _budget_only and (_asked_before := _last_product_request(state.get("messages", []))):
-            plan["query"] = f"under {intent.budget_max_inr} {_asked_before}"
-            plan["repeats_request"] = True
+            plan["repeated_request"] = f"under {intent.budget_max_inr} {_asked_before}"
         # Multi-garment "X and Y" query (see IntentV1.garment_type_secondary
         # docstring, intent_parser.py) — search_node issues a second
         # retrieval call for this type and merges the pools. None for every
@@ -2506,7 +2505,7 @@ def build_graph(
     def search_node(state: AgentState) -> dict:
         plan = json.loads(state.get("current_plan") or "{}")
         # An amount alone ("under 2k") says nothing to search for: the router put the last request in the plan.
-        raw_query = plan["query"] if plan.get("repeats_request") else state["user_query"]
+        raw_query = plan.get("repeated_request") or state["user_query"]
         # Always retrieve against the original user message so garment-type terms
         # like "dress" can never be dropped by LLM query reformulation.
         # plan.get("query") is preserved only for structured-param extraction below.
@@ -2725,7 +2724,7 @@ def build_graph(
         # The Women / Men refine control re-runs the previous query with a gender added: a fresh
         # search of the same request, so what the shopper already saw must stay eligible.
         # The same holds for the last request repeated within a new budget.
-        if plan.get("repeats_request") or (
+        if plan.get("repeated_request") or (
             refinement and _pp.is_gender_refine_rerun(raw_query, state.get("messages", []))
         ):
             refinement = False
