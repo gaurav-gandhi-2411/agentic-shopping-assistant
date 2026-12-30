@@ -14,7 +14,7 @@ SUIT_TYPES = frozenset({"suit", "ethnic_suit", "western_suit"})
 # "that suits me", "will suit", "suits a tall man" are the verb.
 _NOUN_RE = re.compile(
     r"(?<!\bwill\s)(?<!\bwould\s)(?<!\bto\s)(?<!\bcan\s)(?<!\bthat\s)(?<!\bwhich\s)(?<!\bnot\s)(?<!\bthis\s)(?<!\bit\s)"
-    r"(?<![\w-])(?:pant\s?)?suits?\b(?!\s(?:me|my|a|an|the|your|his|her|him|them|every|any|all)\b)",
+    r"(?<![\w-])(?:pant\s?)?suits?\b(?!\s(?:me|my|a|an|the|your|his|her|him|them|every|any|all|kar(?:ega|egi|enge|ta|ti|te|e))\b)",
     re.IGNORECASE,
 )
 # "White suits dark skin", "which colour suits ...", "does black suit fair skin": the verb again.
