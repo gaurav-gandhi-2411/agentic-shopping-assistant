@@ -243,25 +243,39 @@ def test_a_child_404_keeps_its_own_status_and_alerts_once(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize(
-    ("part", "failure", "status", "items"),
+    ("part", "failure", "budget", "status", "items", "alerts"),
     [
         # nothing to read: the pages are still fetched, the sitemap adds and drops nothing
-        ("/sitemap.xml", "404", df.PARTIAL, 20),
-        ("sitemap_products_2.xml", "404", df.PARTIAL, 20),
-        # the store is failing: the sitemap comes first, so no page is requested
-        ("sitemap_products_2.xml", "500", rf.HTTP_ERROR, 0),
-        ("sitemap_products_2.xml", "429", rf.RATE_LIMITED, 0),
-        ("/sitemap.xml", "500", rf.HTTP_ERROR, 0),
+        ("/sitemap.xml", "404", 60, df.PARTIAL, 20, 1),
+        ("sitemap_products_2.xml", "404", 60, df.PARTIAL, 20, 1),
+        # a store without a finished crawl is skipped in this run (rollout doc 5.6, point 2; 429: 5.4)
+        ("sitemap_products_2.xml", "500", 60, rf.HTTP_ERROR, 0, 1),
+        ("sitemap_products_2.xml", "429", 60, rf.RATE_LIMITED, 0, 1),
+        ("/sitemap.xml", "500", 60, rf.HTTP_ERROR, 0, 1),
+        # robots.txt, the whole sitemap (3), two pages: our budget, no failing sitemap
+        ("no such url", "500", 6, df.PARTIAL, 20, 0),
+        # robots.txt, the index, child 1: our budget ends inside the sitemap, so it is unusable
+        ("no such url", "500", 3, df.PARTIAL, 0, 1),
     ],
-    ids=["index 404", "child 404", "child 500", "child 429", "index 500"],
+    ids=[
+        "index 404",
+        "child 404",
+        "child 500",
+        "child 429",
+        "index 500",
+        "budget",
+        "budget inside the sitemap",
+    ],
 )
 def test_a_page_capped_crawl_reports_a_failing_sitemap(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     part: str,
     failure: str,
+    budget: int,
     status: str,
     items: int,
+    alerts: int,
 ) -> None:
     monkeypatch.setattr(rf, "FEED_PAGE_SIZE", 10)
     monkeypatch.setattr(df, "PAGE_CAP_ITEMS", 20)
@@ -276,11 +290,11 @@ def test_a_page_capped_crawl_reports_a_failing_sitemap(
         return next((r for p, r in pages.items() if url.endswith(p)), None) or stops(url)
 
     net = Net(handler)
-    row = df.fetch_store(fetcher(net), REC, None, 60, tmp_path)
+    row = df.fetch_store(fetcher(net), REC, None, budget, tmp_path)
     rep, report = _build(row, tmp_path)
     assert (row["status"], row["items"]) == (status, items) and rep["sitemap_dropped"] == 0
     assert items or net.count("/products.json") == 0
-    assert len(report["sitemap_alerts"]) == 1
+    assert len(report["sitemap_alerts"]) == alerts
 
 
 @pytest.mark.parametrize("name", ["sitemap_blogs_1.xml", "sitemap_pages_1.xml"])
