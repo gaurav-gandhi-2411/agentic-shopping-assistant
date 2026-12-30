@@ -49,15 +49,15 @@ class Talk:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.frame = pd.DataFrame(rows)
         ids = self.frame["article_id"].tolist()
-        # The real retrievers narrow the search with a mask; the stand-ins do the same.
-        order = {a: 1.0 / (n + 1) for n, a in enumerate(ids)}
 
-        def find(*args: Any, **kw: Any) -> list[tuple[str, float]]:
-            allowed = kw.get("allowed_ids")
-            return [(a, s) for a, s in order.items() if allowed is None or a in allowed]
+        def find(query: str, top_k: int = 50, allowed_ids: Any = None) -> list[tuple[str, float]]:
+            """Catalogue order, narrowed before the cut like the real keyword search."""
+            kept = ids if allowed_ids is None else [a for a in ids if a in set(allowed_ids)]
+            return [(a, 1.0 / (n + 1)) for n, a in enumerate(kept[:top_k])]
 
         dense, sparse = mock.MagicMock(), mock.MagicMock()
-        dense.search.side_effect = sparse.search.side_effect = find
+        dense.search.return_value = []  # the keyword search alone decides what is found
+        sparse.search.side_effect = find
         dense.article_ids = ids
         self.llm = _LLM()
         retriever = HybridRetriever(dense, sparse, self.frame, _CONFIG)
@@ -97,7 +97,7 @@ def test_a_later_look_budget_replaces_an_earlier_search_budget() -> None:
     talk = Talk(_shop())
     talk.say("kurta for women under 10000")
     talk.say("haldi outfit for women under 1500")
-    for message in ("what should my husband wear with this", "swap the jewellery"):
+    for message in ("what should my husband wear with this", "swap the jewellery", "swap the jewellery in this look"):
         result = talk.say(message)
         assert _unlabelled_over(result, 1500) == [], message
     assert talk.session["filters"]["price_max"] == 1500
@@ -197,12 +197,12 @@ def test_nearest_above_widens_until_there_is_enough() -> None:
     def search(band: dict[str, float]) -> list[dict[str, Any]]:
         asked.append(band)
         high = band.get("price_max", float("inf"))
-        return [{"price_inr": p} for p in reversed(prices) if band["price_min"] <= p <= high]
+        return [{"article_id": str(p), "price_inr": p} for p in reversed(prices) if band["price_min"] <= p <= high]
 
     assert [i["price_inr"] for i in nearest_above(search, 100, 1)] == [140.0] and len(asked) == 1
     assert [i["price_inr"] for i in nearest_above(search, 100, 2)] == [140.0, 250.0]
     assert [i["price_inr"] for i in nearest_above(search, 100, 9)] == [140.0, 250.0, 9000.0]
-    assert nearest_above(lambda band: [{"price_inr": None}], 100, 1) == []
+    assert nearest_above(lambda band: [{"article_id": "a", "price_inr": None}], 100, 1) == []
 
 
 # --- products the shopper chose ------------------------------------------------------------------------------
@@ -217,13 +217,13 @@ def test_a_product_the_shopper_styles_stays_labelled() -> None:
     assert seed["_over_budget"] and _unlabelled_over(result, 1500) == []
 
 
-def test_the_pieces_kept_in_a_swap_stay_labelled() -> None:
+def test_a_swap_that_the_budget_does_not_allow_says_so() -> None:
+    """The kept pieces count towards the budget of a swap, so none of them can be over it."""
     talk = Talk(_shop())
-    before = {c["article_id"] for c in _cards(talk.say("haldi outfit for women"))}
+    talk.say("haldi outfit for women")
     talk.session["filters"] = {"price_max": 1000}
-    result = talk.say("swap the jewellery")
-    assert _unlabelled_over(result, 1000) == []
-    assert before & {c["article_id"] for c in _cards(result)}
+    result = talk.say("swap the jewellery in this look")
+    assert _cards(result) == [] and "couldn't find another jewellery" in result["final_answer"]
 
 
 def test_the_first_card_of_a_search_is_not_taken_as_chosen_when_it_is_over_budget() -> None:

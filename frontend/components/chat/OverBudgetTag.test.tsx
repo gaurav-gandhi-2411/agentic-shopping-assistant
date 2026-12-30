@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ItemSummary } from "@/lib/api/types"
 import { ItemCard } from "./ItemCard"
@@ -7,7 +7,14 @@ import { OutfitBoard } from "./OutfitBoard"
 
 vi.mock("@/hooks/useBrandConfig", () => ({ useBrandConfig: () => ({ data: undefined }) }))
 vi.mock("@/components/ProductImage", () => ({ ProductImage: () => <span data-testid="img" /> }))
-vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({ data: undefined }) }))
+const { similar } = vi.hoisted(() => ({ similar: vi.fn() }))
+vi.mock("@/lib/api/client", () => ({ api: { catalogue: { similar } } }))
+vi.mock("@tanstack/react-query", () => ({
+  useQuery: ({ queryFn }: { queryFn: () => unknown }) => {
+    queryFn()
+    return { data: undefined }
+  },
+}))
 
 afterEach(cleanup)
 
@@ -43,6 +50,14 @@ const board = (seed: Partial<ItemSummary>) =>
       brand="unified"
     />,
   )
+
+describe("more like this", () => {
+  it("asks for similar items within the budget of the card", () => {
+    render(<ItemCard item={item({ budget_inr: 2000 })} />)
+    fireEvent.click(screen.getByText("More like this"))
+    expect(similar).toHaveBeenCalledWith("x", 2000)
+  })
+})
 
 describe("the over budget label", () => {
   it("is on a product card that is over the budget", () => {

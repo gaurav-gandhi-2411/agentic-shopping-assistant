@@ -44,7 +44,7 @@ const NEAREST = [
   card("n3", "Example lehenga set C", 1799, "Tjori", true),
 ]
 const REPLY =
-  "Nothing in our partner stores fits ₹1,000 for this. These are the nearest options, and they are over budget: prices start at ₹1,299."
+  "I found nothing within ₹1,000 for this. These are the nearest options, and they are over budget: the cheapest costs ₹1,299."
 const BEFORE_REPLY =
   "I couldn't find a good match for that in this catalogue right now. Try describing the item, occasion, or budget a little differently and I'll take another look."
 
@@ -93,7 +93,7 @@ test("nothing fits: the reply says so and every nearest option is labelled", asy
   await answer(page, NEAREST, REPLY)
   await expect(page.getByText("Example lehenga set C")).toBeVisible()
   await expect(page.getByText("Over budget", { exact: true })).toHaveCount(3)
-  await expect(page.getByText(/Nothing in our partner stores fits ₹1,000/)).toBeVisible()
+  await expect(page.getByText(/I found nothing within ₹1,000/)).toBeVisible()
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   )

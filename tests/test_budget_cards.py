@@ -170,7 +170,7 @@ def test_the_guard_covers_every_list_of_cards() -> None:
 def test_the_guard_keeps_a_labelled_option_and_labels_a_chosen_product() -> None:
     near = _card("b", 5000.0, _over_budget=True)
     chosen = _card("b", 5000.0, _role="seed", _chosen=True)
-    assert _guard({"retrieved_items": [near]})["retrieved_items"] == [near]
+    assert _guard({"retrieved_items": [near]})["retrieved_items"] == [{**near, "_budget_inr": 1000}]
     kept = _guard({"retrieved_items": [chosen]})["retrieved_items"]
     assert kept[0]["_over_budget"] is True
 
