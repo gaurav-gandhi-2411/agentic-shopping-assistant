@@ -13,7 +13,7 @@ import pytest
 
 from api.budget_guard import apply_budget_guard, catalogue_prices
 from api.routes.chat import _build_invoke_state, _fresh_session, _persist_result
-from src.agents.budget_parser import parse_budget, replacement
+from src.agents.budget_parser import _ABOUT_TERMS, parse_budget, replacement
 from src.agents.graph import _gibberish_check_applies, _session_budget, build_graph
 from src.agents.nearest import nearest_above, over_budget_reply
 from src.retrieval.hybrid_search import HybridRetriever
@@ -351,11 +351,79 @@ def test_which_amounts_are_a_budget(message: str, amount: int | None) -> None:
 @pytest.mark.parametrize(
     ("message", "amount"),
     [
+        ("drop earrings under 800", 800),
+        ("ear drop style under 500", 500),
+        ("clear stone earrings under 900", 900),
+        ("clear bag under 1200", 1200),
+        ("remove the dupatta and show lehengas under 5000", 5000),
+        ("is there a saree under 2000 with free delivery?", 2000),
+        ("do you have kurtas under 1500 with easy returns", 1500),
+        ("kurta under 2000 and what is your return policy", 2000),
+        ("is this available under 2000", 2000),
+        ("are these available under 1000", 1000),
+        ("what should i order under 1500", 1500),
+        ("kurta without gst under 1000", 1000),
+        ("no delivery charges, under 2000", 2000),
+        ("under 2000 all charges included", 2000),
+        ("dont cancel my budget of 2000", 2000),
+        ("don't forget the 2000 budget", 2000),
+        ("cancel the earlier search and show kurtas under 999", 999),
+        ("anything but black under 2000", 2000),
+        ("i can pay upto 3000 online", 3000),
+        ("do you have return favours under 300?", 300),
+        ("what is a good ring exchange outfit under 10000", 10000),
+        ("is there anything for an exchange ceremony under 3000", 3000),
+        ("how about a lehenga under 5000 with cod", 5000),
+        ("kya 2000 ke andar saree cod pe milegi", 2000),
+        ("do you deliver sarees under 2000 to pune", 2000),
+        ("any item under 500", 500),
+        ("party style under 1500", 1500),
+        ("which model under 3000", 3000),
+        ("this was nice, something like it under 1200", 1200),
+        ("drop the budget to 1500", 1500),
+    ],
+)
+def test_a_request_keeps_its_budget_whatever_else_it_mentions(message: str, amount: int) -> None:
+    assert parse_budget(message) == amount
+
+
+@pytest.mark.parametrize("word", sorted(_ABOUT_TERMS | {"cancel", "ignore", "forget", "undo", "scrap", "remove", "drop", "clear"}))
+def test_no_single_word_takes_the_budget_from_a_request(word: str) -> None:
+    # "1500 discount" and "1500 items" are other amounts, by older rules.
+    after = [] if word in {"coupon", "discount", "items", "products"} else [f"kurta under 1500 {word}"]
+    for message in (f"{word} kurta under 1500", f"is there a {word} saree for under 1500", *after):
+        assert parse_budget(message) == 1500, message
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "free delivery below 500?",
+        "returns allowed under 500?",
+        "cod available under 3000?",
+        "can i return items under 500?",
+        "500 ka refund kab aayega",
+        "is the discount 500 max?",
+        "what are the delivery charges under 999",
+        "clear the 2000 limit",
+        "please remove my budget of 2000",
+        "is it still under 500?",
+        "that one costs around 3000",
+        "are these below 1000?",
+    ],
+)
+def test_questions_about_terms_and_shown_products_are_no_budget(message: str) -> None:
+    assert parse_budget(message) is None
+
+
+@pytest.mark.parametrize(
+    ("message", "amount"),
+    [
         ("make it 1000", 1000), ("1500", 1500), ("ok 1,500 then", 1500), ("sorry, 2500", 2500), ("reduce it to 1000", 1000),
         ("lower it to 1000", 1000), ("i can stretch to 4000", 4000), ("let me do 3000", 3000), ("2000 bhai", 2000), ("100000", 100000),
         ("more than 2000", None), ("at least 2000", None), ("above 2000", None), ("size 100", None), ("make it 42", None),
         ("2027", None), ("1000 2000", None), ("make it 1000 pieces", None), ("make it blue", None), ("560034", None),
-        ("110001", None), ("9999999", None), ("क्या 500 वापस होगा", None), ("", None),
+        ("110001", None), ("9999999", None), ("98765", None), ("14999", 14999), ("12500", 12500), ("क्या 500 वापस होगा", None), ("", None),
     ],
 )  # fmt: skip
 def test_a_plain_number_replaces_a_budget_that_is_in_force(message: str, amount: int | None) -> None:
@@ -426,6 +494,23 @@ def test_a_colour_with_a_budget_searches() -> None:
     talk.say("kurta for women")
     cards = _cards(talk.say("red ones under 1000"))
     assert cards and {c["product_type"] for c in cards} == {"kurta"} and all(c["price_inr"] <= 1000 for c in cards)
+
+
+def test_a_colour_with_a_budget_searches_for_that_colour() -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women")
+    talk.queries.clear()
+    talk.say("red ones under 1000")
+    assert talk.queries and all("red" in q for q in talk.queries)
+
+
+def test_a_comparison_with_an_amount_stays_a_comparison() -> None:
+    talk = Talk(_shop())
+    shown = [c["article_id"] for c in _cards(talk.say("kurta for women"))][:2]
+    talk.queries.clear()
+    result = talk.say("compare the first two, i want to stay under 1000")
+    assert talk.queries == [] and [c["article_id"] for c in _cards(result)] == shown
+    assert _unlabelled_over(result, 1000) == []
 
 
 def test_a_plain_number_without_a_budget_is_no_budget() -> None:
