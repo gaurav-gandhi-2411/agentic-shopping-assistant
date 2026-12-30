@@ -17,7 +17,7 @@ import pytest
 
 from src.agents.graph import build_graph
 from src.agents.intent_parser import merge_with_context, parse_intent
-from src.agents.wearer import KIDS_ANSWER
+from src.agents.wearer import _PLAIN_WORDS, KIDS_ANSWER
 from src.catalogue.suits import is_suit_row
 from src.memory.conversation import ConversationMemory
 from src.retrieval.hybrid_search import HybridRetriever
@@ -96,6 +96,23 @@ def test_case(case: dict[str, Any]) -> None:
         "my 7 year old daughter lehenga is ready, mine is not, show sarees",
         "kids wear done, lehenga now",
         "saree and kids kurta",
+        # only plain words, but a second garment, or the asker's own
+        "kids clothes, i want a lehenga",
+        "only kids clothes? show lehengas",
+        "got kids clothes, show me lehengas",
+        "kids wear hai, mujhe lehenga dikhao",
+        "my 5 year old daughter dress hai, mujhe lehenga chahiye",
+        "kids ke dress do, mujhe lehenga",
+        "lehenga in the colour of my kids dress",
+        "show me kids wear with lehenga",
+        "lehenga with kids wear set",
+        "i have 2 kids need dresses",
+        "i have small kids suggest kurtas",
+        "i wear kids size",
+        "i can wear kids size show dresses",
+        "outfit for me and kids",
+        "kids wear for me",
+        "wear for diwali and kids",
     ],
 )
 def test_a_request_for_adults_and_kids_is_not_a_kids_request(query: str) -> None:
@@ -119,6 +136,15 @@ def test_a_request_for_adults_and_kids_is_not_a_kids_request(query: str) -> None
         "do you have kids clothes",
         "mujhe bachon ke liye kurta chahiye",
         "party wear dress for toddlers please",
+        "do you sell kids clothes",
+        "what do you have for kids",
+        "bachon ke kapde hai kya",
+        "trendy kids wear",
+        "cheap kids clothes",
+        "kids night suit",
+        "kids ethnic wear for raksha bandhan",
+        "complete look for my kid",
+        "kids size kurta",
         "kids lehenga also in pink",
         "kids kurta plus size",
     ],
@@ -199,6 +225,9 @@ def test_a_garment_only_one_gender_wears_beats_a_relative(query: str, gender: st
         "kaunsa colour suit karega",
         "ye colour mujhe suit karega kya",
         "black suit karta hai kya",
+        "kaunsa colour suit kregi",
+        "ye colour suit nahi karta",
+        "kaunsa colour suit kar sakta hai",
         "white suits dark skin",
         "does black suit fair skin",
         "will red suit my complexion",
@@ -305,6 +334,16 @@ def test_a_suit_search_returns_only_suits() -> None:
         found = retriever.search("suit", filters={"product_type_name": kind})
         assert {i["article_id"] for i in found} == expected
         assert set(sparse.search.call_args.kwargs["allowed_ids"]) == expected
+
+
+def test_words_that_can_mean_an_adult_are_not_plain() -> None:
+    risky = {"is", "are", "these", "this", "like", "not", "no", "why", "saree", "sarees", "also", "too", "bhi", "mine", "myself"}
+    assert not risky & _PLAIN_WORDS
+
+
+@pytest.mark.parametrize("query", ["mujhe suit chahiye", "suit kar do show", "punjabi suit dikhao"])
+def test_hinglish_suit_requests(query: str) -> None:
+    assert parse_intent(query).garment_type in {"suit", "ethnic_suit"}
 
 
 CONFIG: dict[str, Any] = {

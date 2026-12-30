@@ -103,7 +103,7 @@ _EVENT_FOR_ADULTS = r"(?:'s|’s|s'|’)?\s(?:first\s)?(?:birthday|party|school|
 # A child's age stands after "for" or before "ke liye", and never before a garment: "my 3 year old lehenga" is a lehenga.
 _FOR_KIDS_RE = re.compile(
     rf"\bfor\s(?:(?:my|the|our|a|an|two|small|young)\s){{0,3}}{_KID}\b(?!{_EVENT_FOR_ADULTS})"
-    rf"|\b{_KID}(?:'s|’s|')?\s(?:(?!day\b)\w+\s)?(?:{_KIDS_WEAR})\b"
+    rf"|\b{_KID}(?:'s|’s|')?\s(?:(?!(?:day|need|want|show|suggest|give|with)\b)\w+\s)?(?:{_KIDS_WEAR})\b"
     rf"|\b{_KID}\s(?:ke\sliye|ko)\b"
     rf"|\bfor\s(?:(?:my|the|our|a|an)\s)?{_AGE}(?:\s(?:{_CHILD_OF})\b|(?=\s?(?:$|[,.;?!])))"
     rf"|\b{_AGE}\s(?:(?:{_CHILD_OF})\s)?(?:ke\sliye|ko)\b"
@@ -113,7 +113,12 @@ _FOR_KIDS_RE = re.compile(
 # The kids' answer shows no products, so it is given only when every word belongs to a plain request for a child.
 # One other word ("is", "these", "wrong", "saree", "teachers", "bhi") may mean a complaint, a refusal or an adult, and the
 # message is then searched as before. Lists of such words were tried first and always missed some.
-_PLAIN_WORDS = frozenset(
+_CLOTHES = frozenset(
+    "wear clothes clothing outfit outfits dress dresses kapda kapde kapdey kurta kurtas kurti pyjama pyjamas pajama pajamas"
+    " lehenga lehengas choli sherwani sherwanis suit suits set sets shirt shirts tshirt tshirts jeans top tops frock frocks"
+    " gown gowns skirt skirts jacket jackets dhoti dupatta shoes footwear".split()
+)
+_PLAIN_WORDS = _CLOTHES | frozenset(
     # asking
     "a an the my our i me we want wants need needs show find get give suggest buy looking please pls plz can you do have got"
     " some something any anything nice good new best latest for in of with to under below upto around about within budget rs inr"
@@ -122,21 +127,19 @@ _PLAIN_WORDS = frozenset(
     # the child
     " year years yr yrs saal old son sons daughter daughters beta bete beti boy boys girl girls nephew niece bhatija bhatiji"
     " bhanja bhanji little small young two age aged s size sized sizes"
-    # clothes; no saree, which only adults wear
-    " wear clothes clothing outfit outfits dress dresses kapda kapde kapdey kurta kurtas kurti pyjama pyjamas pajama pajamas"
-    " lehenga lehengas choli sherwani sherwanis suit suits set sets shirt shirts tshirt tshirts t jeans top tops frock frocks"
-    " gown gowns skirt skirts jacket jackets dhoti dupatta shoes footwear ethnic traditional western indian casual formal"
+    # kinds of clothes; no saree, which only adults wear
+    " t night look complete trendy stylish beautiful affordable cheap ethnic traditional western indian casual formal"
     " festive festival party fashion section collection"
     # occasion and look
     " wedding shaadi marriage birthday first sangeet mehendi mehndi haldi reception engagement function school diwali holi eid"
     " navratri garba rakhi puja pooja christmas summer winter day occasion red blue green yellow pink white black orange purple"
     " maroon gold golden silver grey gray brown beige navy cream peach cotton silk colour color colours colors light dark"
     " printed embroidered simple cute comfortable comfy soft bright pastel colourful colorful funky heavy light lightweight"
-    " expensive design designs style styles it be hai sindhi punjabi bengali gujarati marathi rajasthani tamil south north".split()
+    " what which sell there here send kya chhote chhoti winters raksha bandhan ganesh chaturthi expensive design designs style styles it be hai sindhi punjabi bengali gujarati marathi rajasthani tamil south north".split()
 )
 _ALSO_FINE_RE = re.compile(rf"\balso\sin\b|\bplus\ssizes?\b|\bnot\stoo\s\w+|\b{_KID}\b", re.IGNORECASE)
 _SECOND_REQUEST_RE = re.compile(
-    rf"\b(?:for|and|aur|&)\s(?:me|us|i)\b|\bme\s(?:and|aur|&)\s|\b(?:and|aur|&)\s(?:\w+\s){{0,3}}{_KID}\b", re.IGNORECASE
+    rf"\bi\s(?:have|can\swear|wear)\b|\b(?:for|and|aur|&)\s(?:me|us|i)\b|\bme\s(?:and|aur|&)\s|\b(?:and|aur|&)\s(?:\w+\s){{0,3}}{_KID}\b", re.IGNORECASE
 )
 
 
@@ -149,7 +152,11 @@ def for_kids_only(text: str) -> bool:
     if not _FOR_KIDS_RE.search(text) or _SECOND_REQUEST_RE.search(text):
         return False
     rest = re.findall(r"[^\W\d_]+", _ALSO_FINE_RE.sub(" ", text).lower())
-    return all(w in _PLAIN_WORDS or w == "and" for w in rest)
+    if not all(w in _PLAIN_WORDS or w == "and" for w in rest):
+        return False
+    # "Kids clothes, i want a lehenga": two garments apart from each other are two subjects. "Kurta and pyjama" is one.
+    words = [w for w in re.findall(r"[^\W\d_]+|[,.;?!]", text.lower()) if w not in ("and", "aur")]
+    return sum(w in _CLOTHES and (i == 0 or words[i - 1] not in _CLOTHES) for i, w in enumerate(words)) <= 1
 
 
 KIDS_ANSWER = (
