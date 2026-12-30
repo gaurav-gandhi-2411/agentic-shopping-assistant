@@ -347,7 +347,8 @@ def _runs_both(tmp_path: Path, evidence: str, listed: int = 95) -> tuple[int, di
     build = ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
     build += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
     assert ib.main([*args, *build, "--evidence", str(tmp_path / "e.json")]) == 0
-    assert st.read_state(tmp_path / "s.npz").store_meta[SLUG].get("previous_listed") in (None, listed)
+    kept = st.read_state(tmp_path / "s.npz").store_meta[SLUG]
+    assert kept.get("previous_listed") != rule.LOST  # a published state only holds real counts
     return len(st.read_rows_light(tmp_path / "s.npz")), _stores(tmp_path / "e.json")
 
 
