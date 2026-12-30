@@ -358,10 +358,18 @@ def test_a_plain_number_replaces_the_budget_in_the_conversation() -> None:
 
 def test_an_amount_alone_searches_for_the_last_request() -> None:
     talk = Talk(_shop())
-    talk.say("kurta for women under 5000")
+    talk.say("handloom kurta for women under 5000")
     talk.queries.clear()
     assert _cards(talk.say("under 1000"))
-    assert talk.queries and all("kurta" in q for q in talk.queries)
+    assert talk.queries and all("handloom" in q for q in talk.queries)
+
+
+def test_repeating_the_request_may_show_products_seen_before() -> None:
+    """They match the request and fit the new budget: leaving them out would hide the best answers."""
+    rows = [_row(1, "libas", "women", "Kurta one", 400.0, "Blue"), _row(2, "fashor", "women", "Kurta two", 900.0, "Red")]
+    talk = Talk(rows)
+    assert len(_cards(talk.say("kurta for women"))) == 2
+    assert [(c["price_inr"], c.get("_over_budget")) for c in _cards(talk.say("under 500"))] == [(400.0, None)]
 
 
 def test_an_amount_in_a_question_is_no_budget() -> None:
@@ -412,3 +420,13 @@ def test_the_reply_makes_no_claim_about_the_whole_catalogue() -> None:
 @pytest.mark.parametrize("message", ["show 2026 only", "size 100 max", "pincode 110001 only", "under 98765432100"])
 def test_years_sizes_and_codes_are_no_budget(message: str) -> None:
     assert parse_budget(message) is None
+
+
+def test_a_missing_colour_is_replaced_within_the_budget_before_anything_over_it_is_shown() -> None:
+    rows = [_row(1, "libas", "women", "Kurta one", 400.0, "Blue"), _row(2, "fashor", "women", "Kurta two", 900.0, "Red")]
+    assert [c["price_inr"] for c in _cards(Talk(rows).say("red kurta for women under 500"))] == [400.0]
+
+
+def test_a_look_that_does_not_fit_says_look() -> None:
+    result = Talk(_shop()).say("haldi outfit for women under 200")
+    assert "look within ₹200" in result["final_answer"]
