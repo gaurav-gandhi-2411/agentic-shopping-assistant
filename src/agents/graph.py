@@ -3389,13 +3389,11 @@ def build_graph(
             items_out, _ = _pp.select_results(_gated(merged, cheapest_first=False), top_k, price_max=_pp_cap)
             for _asked in () if items_out else (merged, _kept):
                 _base = {k: v for k, v in _asked.items() if k != "price_max"}
-                items_out = _nearest_over_budget(
-                    nearest_above(
-                        lambda band, base=_base: _gated({**base, **band}, cheapest_first=True), _pp_cap, top_k
-                    ),
-                    _pp_cap,
-                    top_k,
-                )
+
+                def _in_band(band: dict, base: dict = _base) -> list[dict]:
+                    return _gated({**base, **band}, cheapest_first=True)
+
+                items_out = _nearest_over_budget(nearest_above(_in_band, _pp_cap, top_k), _pp_cap, top_k)
                 if items_out:
                     _nearest = True
                     break
