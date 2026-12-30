@@ -316,7 +316,7 @@ changed by that decision):
   product: it is updated, not a candidate. This replaces "whose product was not fetched in the run" in
   section 5.2.
 - With an unusable sitemap, a held product that the feed shows as sold out is still removed, as today, and
-  prices are still updated. Only additions stop.
+  prices are still updated. Only additions stop. (Exception since 2026-12-30: section 5.6, point 2.)
 - A redirect that ends on any same-site page that is not a product page counts as dead, not only the three kinds
   named above. A redirect to another product's page counts as live.
 - Links of a triggered store's evidence sample: a link that was never sent (cap reached, or the store had already
@@ -407,5 +407,36 @@ the 36 of 40 and the request caps.
   both rates, and its links are reported.
 - The weighted rate is a point estimate. The bound of section 3 (Wilson 95%) is defined for a plain count. Section 3
   samples about 5 links per store, so it is a capped sample too, and how its upper bound is computed from
-  weighted links is **open: the architect decides it before that gate runs.** Until then the gate cannot pass.
+  weighted links was open when this section was written; section 5.6, point 1 decides it.
 - Decision 3 does not go around decision 2: a listing that was reused never drops rows of a triggered store.
+
+### 5.6 Answers recorded on 2026-12-30 (architect and GG)
+
+Recorded **before the verdict rehearsal**, after the autonomous run of 2026-12-29 raised the questions. The two
+thresholds of section 3 (2% and 5%) are unchanged; point 1 says how they are computed from weighted links and adds a
+minimum effective sample.
+
+1. **The gate with weighted links** (section 3, and any other gate on a capped sample). With `d_i` = 1 for a dead link
+   and 0 otherwise, and `w_i` the weight of link i:
+   - dead rate `p = sum(w_i * d_i) / sum(w_i)`;
+   - effective sample size `n_eff = (sum(w_i))^2 / sum(w_i^2)`;
+   - the Wilson 95% upper bound is computed with `p` and `n_eff`.
+   - **Pass:** `p` < 2% and the upper bound < 5%.
+   - **INCONCLUSIVE, sample again:** `n_eff` < 100, or more than 10% of the links unverifiable.
+2. **A sitemap that answers 500 at a store without a finished crawl:** the store is skipped in that run. Its rows are
+   carried, an alert is raised, and the next run tries again. No page is read, so its prices and stock are not updated in
+   that run. This is an exception to the reading in section 5.4 that prices are still updated with an unusable sitemap.
+3. **Evidence that cannot be read never stops a refresh.** The collection starts again for the store concerned, or for
+   every store when the whole file is unreadable, and an alert is raised.
+4. **Sold-out pages in a sample count as not dead.** Every sample reports them as a count of their own.
+5. **A sitemap that outgrows its store's request cap: open.** The proposal, waiting for GG: cap per store = the larger of
+   the current cap and (robots.txt + sitemap requests + 30), at most 150 per run, with the same gap between requests. **No
+   cap changes until GG says yes.**
+
+**How unstated cases are read until the architect decides otherwise:**
+
+- In point 1 only links with a dead or live answer enter the sums. The weight of a link is its store's share of the
+  sampled population divided by the number of such links from that store, so a store whose links are all unverifiable
+  is left out, as in section 5.5.
+- Point 2 names 500. The fetch stops in the same way on every other server error and on 401 and 403. For those the
+  stop is kept as well: a store that refuses a request is not asked for more pages.
