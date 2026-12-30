@@ -99,28 +99,32 @@ def test_page_cap_error_switches_to_the_sitemap_and_finishes_across_runs(tmp_pat
 
 
 def test_a_cap_error_below_the_cap_is_a_plain_http_error_not_a_fallback() -> None:
+    inner = capped_site()
+
     def handler(url: str) -> rf.HttpResponse:
-        if url.endswith("/robots.txt"):
-            return ROBOTS
+        if "/products.json" not in url:
+            return inner(url)
         page = int(url.rsplit("page=", 1)[1])
         if page > 3:
             return rf.HttpResponse(400, {}, "boom")
         return rf.HttpResponse(200, {}, json.dumps({"products": [product(page * 100 + i) for i in range(PAGE)]}))
 
     row = df.fetch_store(fetcher(Net(handler)), REC, None, 60, None)
-    assert row["status"] == rf.HTTP_ERROR and row["mode"] == "crawl" and row["meta"] is None
+    assert row["status"] == rf.HTTP_ERROR and row["mode"] == "sitemap+crawl" and row["meta"] is None
     assert "HTTP 400 on page 4: boom" in row["detail"]
 
 
-def test_sitemap_failure_after_the_cap_keeps_the_pages_already_crawled() -> None:
+def test_the_cap_with_an_unusable_sitemap_keeps_the_pages_and_reads_nothing_twice() -> None:
     inner = capped_site()
 
     def handler(url: str) -> rf.HttpResponse:
-        return rf.HttpResponse(500, {}, "sitemap down") if url.endswith("/sitemap.xml") else inner(url)
+        return rf.HttpResponse(404, {}, "none") if url.endswith("/sitemap.xml") else inner(url)
 
-    row = df.fetch_store(fetcher(Net(handler)), REC, None, 60, None)
+    net = Net(handler)
+    row = df.fetch_store(fetcher(net), REC, None, 60, None)
     assert row["status"] == df.PARTIAL and row["items"] == CAP and "sitemap.xml" in row["detail"]
-    assert row["meta"]["crawl"] == "sitemap" and row["meta"]["next_page"] == CAP // PAGE + 1
+    assert row["meta"]["crawl"] == "sitemap" and net.count("/sitemap.xml") == 1
+    assert row["meta"]["handles"] == {}  # the builder adds none of them: still new next time
 
 
 def test_error_detail_reaches_the_markdown_table() -> None:
@@ -194,3 +198,14 @@ def test_state_v3_roundtrips_unicode_rows_and_v2_files_stay_readable(tmp_path: P
 
 def test_slug_fixture_is_the_libas_store() -> None:
     assert STORE_REGISTRY["libas"].domain == DOM
+
+
+def test_held_products_are_refreshed_before_new_ones_at_a_page_capped_store() -> None:
+    """Each costs one request there, and the budget rarely reaches all of them."""
+    old, same = "2026-10-01T00:00:00+00:00", "2026-11-01T00:00:00+00:00"
+    handles = {f"h{n}": [str(n), old, old if n <= 3 else same] for n in range(1, CAP + 1)}
+    meta = {"crawl": "sitemap", "next_page": 1, "handles": handles}
+    net = Net(capped_site())
+    df.fetch_store(fetcher(net), REC, meta, 12, None)
+    asked = [u.rsplit("/products/", 1)[1] for u in net.urls if "/products/h" in u]
+    assert asked[:3] == ["h1.js", "h2.js", "h3.js"] and len(asked) > 3
