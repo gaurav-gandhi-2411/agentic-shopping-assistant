@@ -21,7 +21,7 @@ from typing import Any, Protocol
 import numpy as np
 import pandas as pd
 
-from src.refresh import drop_rule
+from src.refresh import descriptions, drop_rule
 from src.refresh.delta import canonical_handle
 from src.refresh.gender_hygiene import (
     AMBIGUOUS,
@@ -356,6 +356,10 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "previous_known_source": "state",  # seeded_served on the first rollout run
         "sitemap_ratio": None,  # listed / previous_known
         "sitemap_note": "not_evaluated",  # applied / the refusal reason / not_evaluated (carried)
+        # new or changed products without a description of the store (descriptions.py)
+        "description_held": 0,  # rows that keep the description they had
+        "description_built": 0,  # rows with a text from title, type and tags
+        "description_left_out": 0,  # only a title, and it names no product type: not added
         "gender_corrected": 0,
         "gender_ambiguous": 0,
         "gender_ambiguous_hyphenated": 0,
@@ -392,6 +396,7 @@ def build_incremental(
     corrections: list[dict[str, Any]] = []
     warnings: list[str] = []
     alerts: list[dict[str, Any]] = []
+    left_out: list[dict[str, str]] = []
     now = now or datetime.now(timezone.utc)
     evidence = {f.slug: f.evidence for f in feeds if f.evidence is not None}
 
@@ -476,6 +481,7 @@ def build_incremental(
                 i: it for i, it in candidates.items() if i not in feed_only and i not in plan.drop
             }
         hashes = {i: content_hash(it) for i, it in candidates.items()}
+        store_left_out: dict[str, dict[str, str]] = {}
 
         def _same_link(aid: str) -> bool:
             old, new = row_handle(prev_rows[aid].row), candidates[aid]["handle"]
@@ -487,14 +493,24 @@ def build_incremental(
             for i, h in hashes.items()
             if i in prev_rows and prev_rows[i].content_hash == h and _same_link(i)
         }
-        todo = [
-            p
-            for p in products
-            if str(p.get("id", "")) in candidates and str(p.get("id", "")) not in unchanged
-        ]
+        todo: list[dict] = []
+        sources: dict[str, str] = {}  # where a description that is not the store's comes from
+        for p in products:
+            aid = str(p.get("id", ""))
+            if aid not in candidates or aid in unchanged:
+                continue
+            old_row = prev_rows[aid].row if aid in prev_rows else None
+            described, sources[aid] = descriptions.with_description(p, old_row)
+            if described is not None:
+                todo.append(described)
+            elif aid not in store_left_out:
+                store_left_out[aid] = {"store": slug, "article_id": aid, "title": candidates[aid]["title"]}
         del products  # one store's raw JSON at a time: the rest of the build keeps only item views
         prepared = {str(r["article_id"]): _clean_row(r) for r in prepare(slug, todo)}
         del todo
+        for aid, row in prepared.items():
+            if sources[aid]:
+                row[descriptions.SOURCE] = sources[aid]
         retained: set[str] = set()
         sitemap_dropped: set[str] = set()
         if feed.incremental:
@@ -602,6 +618,11 @@ def build_incremental(
                 if d.reason == HYPHENATED_REASON:
                     rep["gender_ambiguous_hyphenated"] += 1
 
+        used = [sources[aid] for aid in prepared]
+        rep["description_held"] = used.count(descriptions.HELD)
+        rep["description_built"] = used.count(descriptions.BUILT)
+        rep["description_left_out"] = len(store_left_out)
+        left_out += store_left_out.values()
         new_ids = sorted(set(prepared) - set(prev_rows))
         changed_ids = sorted(set(prepared) & set(prev_rows))
         rep.update(
@@ -673,6 +694,9 @@ def build_incremental(
         "sitemap_dropped",
         "candidates_carried",
         "feed_only_skipped",
+        "description_held",
+        "description_built",
+        "description_left_out",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",
@@ -687,6 +711,7 @@ def build_incremental(
         "warnings": warnings,
         "sitemap_alerts": alerts,
         "gender_corrections": corrections,
+        "left_out_no_description": left_out,
     }
     built_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     # The fetch cursor only advances for stores whose rows were actually taken (not carried over).
@@ -723,6 +748,9 @@ def to_markdown(report: dict[str, Any]) -> str:
         "retained",
         "known_ids_would_drop",
         "feed_absent_would_drop",
+        "description_held",
+        "description_built",
+        "description_left_out",
         "gender_corrected",
         "gender_ambiguous",
         "gender_ambiguous_hyphenated",

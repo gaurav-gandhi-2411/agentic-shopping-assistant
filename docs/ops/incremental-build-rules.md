@@ -21,6 +21,15 @@ Nothing here is wired into prod; the builder only writes a state file and a repo
   stored one, reuse both stored vectors (a price or availability-only edit embeds nothing). If it
   differs, re-embed BOTH MiniLM and CLIP text for that row.
 - Id not in the previous state -> "new": prepare, embed MiniLM text and CLIP text.
+- **No description** (since 2026-12-30; `src/refresh/descriptions.py`). Empty means: nothing is left when the HTML
+  is removed. The row gets `description_source`; a row with the store's own text does not have that field.
+  - A held product keeps the description it had (`held`), whatever else changed.
+  - A new product gets a text from its title, product type and tags (`built`). Labels for sales and logistics
+    are dropped from the type as well as from the tags, because some stores put "Diwali Sale 2024" in the
+    type. Every label with a digit is dropped too: they are prices, lots, seasons and article codes.
+  - When neither type nor tags are left, the title alone is used if the hygiene classifier finds a product type in
+    it. Otherwise the product is left out and listed in the report (`left_out_no_description`).
+  - A built text is built again when a hashed field changes. A change of tags alone is not noticed (see above).
 - Previous id absent from the fetched feed, or present but no longer kept (sold out, unpriced, or
   removed by the build filters) -> "dropped".
 - "kept" = survives the build filters (`build_unified_index._clean_brand_catalogue` replay, same

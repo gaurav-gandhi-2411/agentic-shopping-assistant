@@ -138,10 +138,10 @@ def test_price_only_change_reuses_both_vectors():
 
 def test_changed_search_text_reembeds_both_models():
     res1, _ = run([feed("a", [prod(1), prod(2)])])
-    res2, emb2 = run([feed("a", [prod(1, title="Red Kurta"), prod(2, price="1")])], prev=res1.state)
+    res2, emb2 = run([feed("a", [prod(1, title="Red Kurta", desc="Soft"), prod(2, price="1")])], prev=res1.state)
     r = store_rep(res2, "a")
     assert (r["changed"], r["texts_embedded"], r["vectors_reused"]) == (2, 1, 1)
-    assert emb2.text_calls == [["Red Kurta. Kurta. "]] and emb2.clip_calls == emb2.text_calls
+    assert emb2.text_calls == [["Red Kurta. Kurta. Soft"]] and emb2.clip_calls == emb2.text_calls
     new, old = res2.state.rows[0], res1.state.rows[0]
     assert not np.array_equal(new.text_vec, old.text_vec)
     assert not np.array_equal(new.clip_vec, old.clip_vec)
@@ -158,13 +158,13 @@ def test_sold_out_items_are_dropped_but_missing_ones_are_carried():
 
 
 def test_embedding_is_by_sorted_article_id_with_one_call_per_model_per_store():
-    feeds = [feed("b", [prod(5), prod(4)]), feed("a", [prod(3), prod(1), prod(2)])]
-    _, emb = run(feeds)
+    b, a = ([prod(i, desc="Soft") for i in ids] for ids in ((5, 4), (3, 1, 2)))
+    _, emb = run([feed("b", b), feed("a", a)])
     assert [len(c) for c in emb.text_calls] == [3, 2]  # store a then b, one call each
     assert emb.text_calls[0] == [
-        "Blue Kurta. Kurta. ",
-        "Blue Kurta. Kurta. ",
-        "Blue Kurta. Kurta. ",
+        "Blue Kurta. Kurta. Soft",
+        "Blue Kurta. Kurta. Soft",
+        "Blue Kurta. Kurta. Soft",
     ]
     assert emb.clip_calls == emb.text_calls
 
