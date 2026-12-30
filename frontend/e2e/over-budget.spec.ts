@@ -44,7 +44,7 @@ const NEAREST = [
   card("n3", "Example lehenga set C", 1799, "Tjori", true),
 ]
 const REPLY =
-  "I found nothing within ₹1,000 for this. These are the nearest options, and they are over budget: the cheapest costs ₹1,299."
+  "I found nothing within ₹1,000 for this. These are the nearest options I found, and they are over budget: from ₹1,299."
 const BEFORE_REPLY =
   "I couldn't find a good match for that in this catalogue right now. Try describing the item, occasion, or budget a little differently and I'll take another look."
 

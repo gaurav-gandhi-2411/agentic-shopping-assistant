@@ -13,9 +13,9 @@ import pytest
 
 from api.budget_guard import apply_budget_guard, catalogue_prices
 from api.routes.chat import _build_invoke_state, _fresh_session, _persist_result
-from src.agents.budget_parser import parse_budget
-from src.agents.graph import _gibberish_check_applies, build_graph
-from src.agents.nearest import nearest_above
+from src.agents.budget_parser import amount_only, parse_budget
+from src.agents.graph import _gibberish_check_applies, _session_budget, build_graph
+from src.agents.nearest import nearest_above, over_budget_reply
 from src.retrieval.hybrid_search import HybridRetriever
 from tests.test_plain_search_postprocess_graph import _CONFIG, _LLM, _row
 
@@ -49,9 +49,11 @@ class Talk:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.frame = pd.DataFrame(rows)
         ids = self.frame["article_id"].tolist()
+        self.queries: list[str] = []
 
         def find(query: str, top_k: int = 50, allowed_ids: Any = None) -> list[tuple[str, float]]:
             """Catalogue order, narrowed before the cut like the real keyword search."""
+            self.queries.append(query)
             kept = ids if allowed_ids is None else [a for a in ids if a in set(allowed_ids)]
             return [(a, 1.0 / (n + 1)) for n, a in enumerate(kept[:top_k])]
 
@@ -312,3 +314,101 @@ def test_a_minimum_or_a_bare_number_is_no_budget(message: str) -> None:
 )  # fmt: skip
 def test_the_maximum_is_read(message: str, budget: int) -> None:
     assert parse_budget(message) == budget
+
+
+# --- an amount and nothing else ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("message", "amount"),
+    [
+        ("under 2k", 2000), ("make it under 2000 please", 2000), ("my budget is 3000", 3000), ("8000 budget", 8000),
+        ("actually, not more than ₹1,500", 1500), ("anything under 2000?", 2000), ("too expensive, under 2k", 2000),
+        ("mera budget 3000 hai", 3000), ("2000 ke andar dikhao", 2000), ("5 thousand max", 5000),
+        ("do you take returns under 500?", None), ("cancel the 2000 budget", None), ("the first one costs 3000 right?", None),
+        ("ignore the under 1000 thing", None), ("is shipping free under 999", None), ("sarees under 2000", None),
+        ("more than 2000", None), ("make it 1000", None), ("make it nicer", None), ("", None),
+    ],
+)  # fmt: skip
+def test_amount_only(message: str, amount: int | None) -> None:
+    assert amount_only(message) == amount
+
+
+@pytest.mark.parametrize(
+    ("message", "amount"),
+    [
+        ("make it 1000", 1000), ("1500", 1500), ("ok 1,500 then", 1500), ("sorry, 2500", 2500),
+        ("more than 2000", None), ("at least 2000", None), ("above 2000", None), ("size 100", None), ("make it 42", None),
+        ("2027", None), ("make it 1000 or 2000", None), ("make it 1000 pieces", None), ("make it blue", None),
+    ],
+)  # fmt: skip
+def test_a_plain_number_replaces_a_budget_that_is_in_force(message: str, amount: int | None) -> None:
+    assert amount_only(message, in_force=True) == amount
+
+
+def test_a_plain_number_replaces_the_budget_in_the_conversation() -> None:
+    talk = Talk(_shop())
+    assert _cards(talk.say("kurta for women under 5000"))
+    cards = _cards(talk.say("make it 1000"))
+    assert cards and all(c["price_inr"] <= 1000 for c in cards)
+    assert talk.session["filters"]["price_max"] == 1000
+    result = talk.say("lehenga for women")
+    assert _cards(result) and _unlabelled_over(result, 1000) == []
+
+
+def test_an_amount_alone_searches_for_the_last_request() -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women under 5000")
+    talk.queries.clear()
+    assert _cards(talk.say("under 1000"))
+    assert talk.queries and all("kurta" in q for q in talk.queries)
+
+
+def test_an_amount_in_a_question_is_no_budget() -> None:
+    talk = Talk(_shop())
+    talk.say("lehenga for women")
+    assert _cards(talk.say("do you take returns under 500?")) == []
+    cards = _cards(talk.say("kurta for women"))
+    assert cards and not any(c.get("_over_budget") for c in cards)
+
+
+def test_the_budget_in_force() -> None:
+    says = [{"role": "user", "content": x} for x in ("kurta under 3000", "do you take returns under 500?")]
+    assert _session_budget({"messages": says}) == 3000  # only the messages know it
+    assert _session_budget({"messages": says, "filters": {"price_max": 2000}}) == 2000
+    assert _session_budget({"messages": says, "filters": {"price_max": 2000}}, 1500) == 1500
+    assert _session_budget({"messages": says[1:]}) is None
+    assert _session_budget({"messages": [*says, {"role": "user", "content": "make it under 1k"}]}) == 1000
+
+
+def test_the_shoppers_own_garment_stays_when_only_the_budget_changes() -> None:
+    talk = Talk(_shop())
+    seed = next(c for c in talk.say("haldi outfit for women")["retrieved_items"] if c["_role"] == "seed")
+    talk.session.update(anchor_is_owned=True, anchor_article_id=seed["article_id"])
+    looks = talk.say("under 2000")["outfit_variants"]
+    assert {v["seed_item"]["article_id"] for v in looks} == {seed["article_id"]}
+
+
+def test_the_nearest_options_keep_the_colour_when_there_are_some() -> None:
+    rows = [_row(1, "libas", "women", "Kurta one", 700.0, "Blue"), _row(2, "fashor", "women", "Kurta two", 900.0, "Red")]
+    assert [c["price_inr"] for c in _cards(Talk(rows).say("red kurta for women under 500"))] == [900.0]
+
+
+def test_the_nearest_search_steps_up_far_enough_for_a_very_small_budget() -> None:
+    """With 100 as the budget, the cheap products are 25 times as much: still a narrow band, not everything."""
+    asked = []
+    nearest_above(lambda band: asked.append(band.get("price_max")) or [], 100, 5)
+    assert asked[-1] is None and max(a for a in asked if a) >= 4000
+    assert all(b <= 2 * a for a, b in zip(asked, asked[1:-1], strict=False))
+
+
+def test_the_reply_makes_no_claim_about_the_whole_catalogue() -> None:
+    items = [{"price_inr": 1799.0}, {"price_inr": 1299.0}]
+    text = over_budget_reply(items, 1000)
+    assert "₹1,000" in text and "₹1,299" in text and "over budget" in text and "cheapest" not in text
+    assert "look within ₹1,000" in over_budget_reply(items, 1000, look=True)
+
+
+@pytest.mark.parametrize("message", ["show 2026 only", "size 100 max", "pincode 110001 only", "under 98765432100"])
+def test_years_sizes_and_codes_are_no_budget(message: str) -> None:
+    assert parse_budget(message) is None

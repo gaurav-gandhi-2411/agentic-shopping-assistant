@@ -383,13 +383,14 @@ def test_make_it_more_festive_with_no_established_gender_does_not_force_filter(
 
 
 @pytest.mark.requires_index
+@pytest.mark.parametrize("saved", [True, False])  # False: only the message history knows the budget
 def test_make_it_more_festive_after_budgeted_outfit_look_keeps_price_ceiling(
-    _unified_index: tuple[HybridRetriever, pd.DataFrame],
+    _unified_index: tuple[HybridRetriever, pd.DataFrame], saved: bool
 ) -> None:
     """"I'm pear-shaped, sangeet look under 8000" composes a budgeted women's
     look; "make it more festive" (falls through to plain search — see the
     gender test above) must carry the ₹8000 ceiling into the search filter,
-    not silently drop it because outfit_node never wrote state["filters"].
+    not silently drop it. The look saves the ceiling; the history is the fallback.
     """
     retriever, catalogue_df = _unified_index
     llm = _MockLLM([json.dumps({"action": "search", "query": "festive top"})])
@@ -399,11 +400,9 @@ def test_make_it_more_festive_after_budgeted_outfit_look_keeps_price_ceiling(
     turn1_state = _blank_state("I'm pear-shaped, sangeet look under 8000", memory)
     turn1_result = agent.invoke(turn1_state)
     assert turn1_result.get("look_id"), "precondition: turn 1 must compose a look"
-    assert not (turn1_result.get("filters") or {}).get("price_max"), (
-        "precondition failed: outfit_node must NOT write state['filters'] "
-        f"(this test proves the history-based fallback, not the filter-dict "
-        f"carry-forward), got filters={turn1_result.get('filters')}"
-    )
+    assert (turn1_result.get("filters") or {}).get("price_max") == 8000
+    if not saved:
+        turn1_result = {**turn1_result, "filters": {}}
 
     turn2_state = _next_turn_state(turn1_result, "make it more festive", memory)
     turn2_result = agent.invoke(turn2_state)
