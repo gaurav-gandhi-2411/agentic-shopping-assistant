@@ -423,7 +423,8 @@ def test_years_sizes_and_codes_are_no_budget(message: str) -> None:
 
 
 def test_a_missing_colour_is_replaced_within_the_budget_before_anything_over_it_is_shown() -> None:
-    rows = [_row(1, "libas", "women", "Kurta one", 400.0, "Blue"), _row(2, "fashor", "women", "Kurta two", 900.0, "Red")]
+    rows = [_row(i, "fashor", "women", f"Kurta {i}", 900.0, "Red") for i in range(2, 200)]  # more than a search returns
+    rows.append(_row(1, "libas", "women", "Kurta one", 400.0, "Blue"))
     assert [c["price_inr"] for c in _cards(Talk(rows).say("red kurta for women under 500"))] == [400.0]
 
 
