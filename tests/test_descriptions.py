@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import Any
 
 import pytest
-from test_incremental_build import FakeEmbedder, feed, prepare, prod, store_rep
 
-from src.refresh import descriptions as ds
-from src.refresh import incremental as inc
-from src.refresh import state as st
+TESTS = Path(__file__).resolve().parent
+sys.path[:0] = [str(TESTS), str(TESTS.parent / "scripts" / "ops")]
+from test_incremental_build import (  # noqa: E402
+    FakeEmbedder,
+    feed,
+    prepare,
+    prod,
+    store_rep,
+)
+
+from src.refresh import descriptions as ds  # noqa: E402
+from src.refresh import incremental as inc  # noqa: E402
+from src.refresh import state as st  # noqa: E402
 
 
 def _prepare(slug: str, products: list[dict]) -> list[dict]:
