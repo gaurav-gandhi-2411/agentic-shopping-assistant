@@ -416,6 +416,13 @@ def test_an_amount_in_a_question_is_no_budget() -> None:
     assert cards and not any(c.get("_over_budget") for c in cards)
 
 
+def test_a_plain_number_without_a_budget_is_no_budget() -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women")
+    talk.say("1500")
+    assert not (talk.session["filters"] or {}).get("price_max")
+
+
 def test_the_budget_in_force() -> None:
     says = [{"role": "user", "content": x} for x in ("kurta under 3000", "do you take returns under 500?")]
     assert _session_budget({"messages": says}) == 3000  # only the messages know it
