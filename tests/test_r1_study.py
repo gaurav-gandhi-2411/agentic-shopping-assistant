@@ -204,9 +204,19 @@ def test_a_run_that_was_killed_during_an_answer_goes_on_without_asking_again(tmp
     rows = w.rows()
     assert len(rows) == len({r["id"] for r in rows}) == len(set(w.sent)) == 3
     assert "interrupted" in rows[0]["error"] and rows[0]["cards"] == [] and rows[0]["query"] == w.sent[0]
-    assert all(w.checks()[r["id"]]["clean"] for r in rows)
+    assert [w.checks()[r["id"]]["clean"] for r in rows] == [False, True, True]  # our failure, not the product's
+    assert "interrupted" in w.checks()[rows[0]["id"]]["why"]
     w.run(2)
     assert len(w.rows()) == len(set(w.sent)) == 5
+
+
+def test_a_run_killed_just_before_sending_asks_the_query_later(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    q = rd.dev_queries()[0]
+    note = {"id": q["id"], "at": NOW.isoformat(), "query": q["query"]}
+    (w.work / "sending.json").write_text(json.dumps(note), "utf-8")
+    assert w.run(1).startswith("finished")
+    assert w.sent == [q["query"]] and [r["error"] for r in w.rows()] == [None]
 
 
 def test_a_query_that_was_not_sent_is_not_taken_for_an_interrupted_one(tmp_path: Path) -> None:
@@ -402,6 +412,9 @@ def test_the_live_logs_are_asked_for_everything_that_matters(monkeypatch: pytest
         assert part in what
     assert "--account=me@example.com" in calls[0] and f"--limit={rd.LOG_LIMIT}" in calls[0]
     assert "timestamp<=" not in what
+    again = _shell(monkeypatch, [_call()])
+    rd.read_logs(NOW, "me@example.com", NOW + timedelta(hours=1))
+    assert f'timestamp<="{(NOW + timedelta(hours=1)).isoformat()}"' in again[0][3]
 
 
 def test_logs_that_are_cut_off_or_unreadable_stop(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -451,7 +464,23 @@ def test_the_command_checks_old_answers_without_sending(tmp_path: Path, monkeypa
     monkeypatch.setattr(rd, "run", None)
     assert rd.main(["--work-dir", str(w.work), "--account", "a", "--check"]) == 0
     assert len(w.checks()) == 2
-    assert asked == [(datetime.fromisoformat(w.rows()[0]["at"]) - rd.CLEAN_WINDOW, "a")]  # up to now
+    first, last = (datetime.fromisoformat(w.rows()[i]["at"]) for i in (0, 1))
+    assert asked == [(first - rd.CLEAN_WINDOW, "a", last + rd.CHECK_AFTER)]  # long enough to see the next canary
+
+
+def test_the_command_says_why_old_answers_cannot_be_checked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    w = World(tmp_path)
+    w.run(1)
+    (w.work / "checks.json").unlink()
+
+    def cut(*a: Any) -> list[dict[str, Any]]:
+        raise rd.Stop("live logs are not complete")
+
+    monkeypatch.setattr(rd, "read_logs", cut)
+    assert rd.main(["--work-dir", str(w.work), "--account", "a", "--check"]) == 1
+    assert "not complete" in capsys.readouterr().out
 
 
 def _folder(tmp: Path, rows: list[dict[str, Any]], unclean: tuple[str, ...] = ()) -> Path:
