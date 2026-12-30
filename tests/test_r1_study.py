@@ -143,7 +143,7 @@ def test_just_after_midnight_the_last_15_minutes_of_yesterday_count(tmp_path: Pa
 
 def test_a_number_that_contains_429_is_not_a_429(tmp_path: Path) -> None:
     w = World(tmp_path)
-    for msg in ("fetched 4290 rows in 1429 ms", "trace 9f-429-aa"):
+    for msg in ("fetched 4290 rows in 1429 ms", "trace 9f-429-aa", "1,429 rows", "429,100 rows", "took 0.429 s"):
         w.logs.append({"jsonPayload": {"msg": msg}, "timestamp": NOW.isoformat()})
     assert w.run(1).startswith("finished")
 
@@ -155,6 +155,68 @@ def test_empty_logs_are_not_clean_logs(tmp_path: Path) -> None:
     w = World(tmp_path)
     w.models = {n: "none" for n in range(1, 9)}  # answers arrive, but the logs do not show them
     assert "no model call" in w.run(8) and len(w.sent) == 2
+
+
+@pytest.mark.parametrize("msg", ["status 429", "code=429, retry", "HTTP 429.", '{"status":429}', "a,429"])
+def test_a_429_in_the_logs_ends_the_day(tmp_path: Path, msg: str) -> None:
+    w = World(tmp_path)
+    w.logs.append({"jsonPayload": {"msg": msg}, "timestamp": NOW.isoformat()})
+    assert "429" in w.run(1) and w.sent == []
+
+
+def test_an_answer_without_a_log_line_counts_only_once_a_later_model_call_is_in_the_logs(tmp_path: Path) -> None:
+    """Some replies are fixed texts that no model wrote. Missing log lines look the same until a later line is there."""
+    w = World(tmp_path)
+    w.models = {1: "none", 3: "none"}
+    assert w.run(3).startswith("finished")
+    first, second, third = (r["id"] for r in w.rows())
+    assert set(w.checks()) == {first, second}
+    assert w.checks()[first]["clean"] and w.checks()[first]["calls"] == 0 and w.checks()[first]["revision"] == "rev-1"
+    with pytest.raises(SystemExit, match=third):
+        jd.common.usable(w.work)
+    w.logs.append(_call(at=w.time))  # any later live call
+    rd.check_rows(w.work, w.logs)
+    assert w.checks()[third]["clean"] and len(jd.common.usable(w.work)[0]) == 3
+
+
+def test_an_answer_between_two_revisions_has_no_known_revision(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.models = {1: "none"}
+    w.logs[0]["resource"]["labels"]["revision_name"] = "rev-0"
+    w.run(2)
+    assert [c["revision"] for c in w.checks().values()] == ["unknown", "rev-1"]
+
+
+def test_a_run_that_was_killed_during_an_answer_goes_on_without_asking_again(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    good = w.ask
+
+    def killed(token: str, query: str) -> dict[str, Any]:
+        good(token, query)
+        raise KeyboardInterrupt
+
+    w.ask = killed  # type: ignore[method-assign]
+    with pytest.raises(KeyboardInterrupt):
+        w.run(1)
+    w.ask = good  # type: ignore[method-assign]
+    w.sleep(120)
+    assert w.run(2).startswith("finished")
+    rows = w.rows()
+    assert len(rows) == len({r["id"] for r in rows}) == len(set(w.sent)) == 3
+    assert "interrupted" in rows[0]["error"] and rows[0]["cards"] == [] and rows[0]["query"] == w.sent[0]
+    assert all(w.checks()[r["id"]]["clean"] for r in rows)
+    w.run(2)
+    assert len(w.rows()) == len(set(w.sent)) == 5
+
+
+def test_a_query_that_was_not_sent_is_not_taken_for_an_interrupted_one(tmp_path: Path) -> None:
+    w = World(tmp_path)
+    w.answers = {1: {"capped": True}}
+    w.run()
+    w.time += timedelta(days=1)
+    w.logs.append(_call(at=w.time))
+    w.run(1)
+    assert [r["error"] for r in w.rows()] == [None] and w.sent[0] == w.sent[1]
 
 
 def test_an_answer_of_another_model_is_marked_and_ends_the_day(tmp_path: Path) -> None:
@@ -330,7 +392,7 @@ def _shell(monkeypatch: pytest.MonkeyPatch, *answers: Any) -> list[list[str]]:
 
 
 def test_the_live_logs_are_asked_for_everything_that_matters(monkeypatch: pytest.MonkeyPatch) -> None:
-    calls = _shell(monkeypatch, [_call()], [_call()])
+    calls = _shell(monkeypatch, [_call()])
     assert len(rd.read_logs(NOW, "me@example.com")) == 1
     what = calls[0][3]
     for part in (
@@ -340,8 +402,6 @@ def test_the_live_logs_are_asked_for_everything_that_matters(monkeypatch: pytest
         assert part in what
     assert "--account=me@example.com" in calls[0] and f"--limit={rd.LOG_LIMIT}" in calls[0]
     assert "timestamp<=" not in what
-    rd.read_logs(NOW, "me@example.com", NOW + timedelta(hours=1))
-    assert f'timestamp<="{(NOW + timedelta(hours=1)).isoformat()}"' in calls[1][3]
 
 
 def test_logs_that_are_cut_off_or_unreadable_stop(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -366,7 +426,7 @@ def test_canary_runs_measures_the_query_step(monkeypatch: pytest.MonkeyPatch) ->
 def test_every_script_refuses_a_folder_inside_a_repository(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    inside = STUDY / "x"
+    inside, mf = STUDY / "x", _load("make_freshness")
     other = tmp_path / "repo"
     (other / ".git").mkdir(parents=True)
     for folder in (inside, other / "deep"):
@@ -375,6 +435,7 @@ def test_every_script_refuses_a_folder_inside_a_repository(
             lambda f=folder: jd.main(["--work-dir", str(f), "--model", jd.JUDGES[0]]),
             lambda f=folder: tx.main(["--work-dir", str(f)]),
             lambda f=folder: mp.main([str(f)]),
+            lambda f=folder: mf.main(["--fetch-dir", str(tmp_path), "--out", str(f / "f.json")]),
         ):
             with pytest.raises(SystemExit, match="outside"):
                 call()
@@ -390,8 +451,7 @@ def test_the_command_checks_old_answers_without_sending(tmp_path: Path, monkeypa
     monkeypatch.setattr(rd, "run", None)
     assert rd.main(["--work-dir", str(w.work), "--account", "a", "--check"]) == 0
     assert len(w.checks()) == 2
-    first, last = (datetime.fromisoformat(w.rows()[i]["at"]) for i in (0, 1))
-    assert asked[0][0] <= first and asked[0][2] > last + timedelta(seconds=5)
+    assert asked == [(datetime.fromisoformat(w.rows()[0]["at"]) - rd.CLEAN_WINDOW, "a")]  # up to now
 
 
 def _folder(tmp: Path, rows: list[dict[str, Any]], unclean: tuple[str, ...] = ()) -> Path:
