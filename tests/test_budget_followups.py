@@ -14,7 +14,7 @@ import pytest
 from api.budget_guard import apply_budget_guard, catalogue_prices
 from api.routes.chat import _build_invoke_state, _fresh_session, _persist_result
 from src.agents.budget_parser import parse_budget
-from src.agents.graph import build_graph
+from src.agents.graph import _gibberish_check_applies, build_graph
 from src.agents.nearest import nearest_above
 from src.retrieval.hybrid_search import HybridRetriever
 from tests.test_plain_search_postprocess_graph import _CONFIG, _LLM, _row
@@ -176,6 +176,28 @@ def test_kids_products_and_unwanted_colours_are_no_nearest_option() -> None:
     assert [c["price_inr"] for c in _cards(result)] == [900.0]
 
 
+def test_dress_material_is_no_nearest_option() -> None:
+    material = _typed(1, "dress", "women", "Unstitched Dress Material Cotton", 700.0, "ethnic wear")
+    result = Talk([material, _typed(2, "dress", "women", "Cotton Dress", 900.0, "ethnic wear")]).say("something in cotton for women under 500")
+    assert [c["price_inr"] for c in _cards(result)] == [900.0]
+
+
+def test_a_look_carries_its_budget_into_the_last_check() -> None:
+    talk = Talk(_shop())
+    talk.say("haldi outfit for women under 1500")
+    result = talk.say("what should my husband wear with this")
+    assert _cards(result) and all(c["_budget_inr"] == 1500 for c in _cards(result))
+
+
+@pytest.mark.parametrize("message", ["sangeet ke liye kuch dikhao 5000 ke andar", "mujhe lehenga chahiye 8k tak"])
+def test_a_hinglish_request_with_an_amount_is_understood(message: str) -> None:
+    assert _gibberish_check_applies(True, message) is False
+
+
+def test_nonsense_with_an_amount_is_still_checked() -> None:
+    assert _gibberish_check_applies(True, "asdkfjhqwoiuerlkj under 5000") is True
+
+
 def test_a_partner_look_that_nothing_fits_shows_labelled_options() -> None:
     rows = [r for r in _shop() if r["gender"] == "women" or r["price_inr"] >= 4000]
     talk = Talk(rows)
@@ -183,6 +205,7 @@ def test_a_partner_look_that_nothing_fits_shows_labelled_options() -> None:
     result = talk.say("what should my husband wear with this")
     cards = _cards(result)
     assert cards and all(c["_over_budget"] and c["gender"] == "men" for c in cards)
+    assert result["budget_cap_inr"] == 1500  # what the last check goes by when the message names no amount
     assert "₹1,500" in result["final_answer"]
 
 

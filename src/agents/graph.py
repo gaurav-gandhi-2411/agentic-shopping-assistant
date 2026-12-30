@@ -3378,9 +3378,6 @@ def build_graph(
                 pool = [
                     it for it in search_catalogue(query, filters, retriever, _WIDE_POOL)["items"]
                     if not _is_material(it)
-                    and not is_kids_item(
-                        it.get("prod_name") or it.get("display_name") or "", it.get("detail_desc")
-                    )
                     and (it.get("colour") or "").lower() not in (excluded_colours or [])
                 ]
                 if cheapest_first:

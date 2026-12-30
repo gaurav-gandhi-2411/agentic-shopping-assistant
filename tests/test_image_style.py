@@ -853,7 +853,7 @@ def test_a_photo_look_that_nothing_fits_shows_the_nearest_pieces_labelled(client
         patch("api.routes.image_style.compose_outfit_variants", side_effect=compose),
     ):  # fmt: skip
         resp = client.post(
-            "/style/from-image", data={"message": "sangeet look under 100"},
+            "/style/from-image", data={"message": "sangeet look under 100", "conversation_id": "budget-photo"},
             files={"file": ("photo.jpg", _make_valid_jpeg_bytes(), "image/jpeg")},
         )  # fmt: skip
     data = resp.json()
@@ -862,3 +862,7 @@ def test_a_photo_look_that_nothing_fits_shows_the_nearest_pieces_labelled(client
     assert piece["over_budget"] is True and price is not None
     assert "₹100" in data["outfit_rationale"] and "over budget" in data["outfit_rationale"]
     assert data["outfit_variants"][0]["rationale"] == data["outfit_rationale"]
+    from api.routes.chat import _DEMO_SESSIONS
+
+    saved = _DEMO_SESSIONS.get("budget-photo") or deps.get_session_store().get("budget-photo", "dev") or {}
+    assert saved["filters"]["price_max"] == 100  # the messages that follow keep it
