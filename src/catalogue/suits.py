@@ -19,9 +19,9 @@ _NOUN_RE = re.compile(
 )
 # "White suits dark skin", "which colour suits ...", "does black suit fair skin": the verb again.
 _VERB_RE = re.compile(
-    r"\bsuits?\s(?:(?!for\b|in\b|with\b)\w+\s){0,2}(?:skin|complexion|tone|body|figure|face|height)\b"
-    r"|\b(?:colou?rs?|shades?)\s(?:\w+\s)?suits?\b(?!\s(?:for|under|in|with)\b)"
-    r"|\b(?:does|do|will|would|can)\s(?:(?!have\b|sell\b|get\b|you\b|i\b|we\b)\w+\s){1,3}suits?\b",
+    r"\bsuits?\s(?:(?!(?:for|in|with|to|that|which|on|and|\w+ing)\b)\w+\s){0,2}(?:skin|complexion|tone|body|figure|face|height)\b"
+    r"|\b(?:which|what)\s(?:(?:colou?r|shade)\ssuits|(?:colou?rs|shades)\ssuit)\b"
+    r"(?!\s(?:for|under|in|with|on|should|shall|do|does|did|is|are|can|could|will|would|to|go|goes|you|i|we)\b)",
     re.IGNORECASE,
 )
 # Not a suit to wear out, or a set another garment type already covers.

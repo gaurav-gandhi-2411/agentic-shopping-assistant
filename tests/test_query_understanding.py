@@ -70,6 +70,17 @@ def test_case(case: dict[str, Any]) -> None:
         "i want to replace my 3 year old lehenga",
         "my 2 year old kurtas are faded, show new ones",
         "my lehenga is 3 year old, show me new ones",
+        # kids' wear is refused, complained about, or only part of the request
+        "no kids wear please, show sarees",
+        "lehenga under 5000, kids section not needed",
+        "i don't want kids clothes",
+        "kids wear nahi chahiye, saree dikhao",
+        "why do you show kids wear, i want saree",
+        "stop showing kids clothes",
+        "this looks like kids wear, show something mature",
+        "i look like a kid in kurtas, help",
+        "ethnic wear for kids and elders",
+        "kids wear for grown ups too",
     ],
 )
 def test_a_request_for_adults_and_kids_is_not_a_kids_request(query: str) -> None:
@@ -87,6 +98,9 @@ def test_a_request_for_adults_and_kids_is_not_a_kids_request(query: str) -> None
         "bachon ke liye kurta",
         "5 saal ke bete ke liye kurta",
         "3 year old ke liye lehenga",
+        "5 year old boy kurta",
+        "kids lehenga also in pink",
+        "kids kurta plus size",
     ],
 )
 def test_a_request_for_a_child_alone(query: str) -> None:
@@ -102,6 +116,13 @@ def test_a_request_for_a_child_alone(query: str) -> None:
         ("kurta for husband anniversary", "men"),
         ("outfit for my wife anniversary", "women"),
         ("dress for my girlfriend engagement", "women"),
+        ("i need an outfit for dad engagement", "men"),
+        # ... unless the person asking is the one who dresses for it
+        ("suggest something to wear to my brother wedding", None),
+        ("what should i wear for my sister engagement", None),
+        ("my brother wedding is next week, i need an outfit", None),
+        ("my sister wedding is coming, what should i wear", None),
+        ("outfit for brother reception, i am his sister", "women"),
         # the groom's own event is what he dresses for
         ("groom's haldi outfit", "men"),
         ("bride's sangeet look", "women"),
@@ -208,7 +229,28 @@ def test_a_business_suit_for_women_is_any_suit() -> None:
     assert parse_intent("business suit for women").garment_type == "suit"
 
 
-@pytest.mark.parametrize("query", ["do you have black suits", "can i get a suit for a wedding", "show me the suits you have"])
+@pytest.mark.parametrize(
+    "query",
+    [
+        "do you have black suits",
+        "can i get a suit for a wedding",
+        "show me the suits you have",
+        "what colour suit should i buy",
+        "which colour suit goes with brown shoes",
+        "what colour suits do you have",
+        "peach color suit",
+        "laal colour ka suit",
+        "show dark colour suits",
+        "colour wala suit dikhao",
+        "would like a grey suit",
+        "would love to see suits",
+        "i will need a suit",
+        "do men suits come in grey",
+        "can u show suits",
+        "do show me suits",
+        "suits flattering my figure",
+    ],
+)
 def test_a_question_about_suits_is_a_suit_request(query: str) -> None:
     assert parse_intent(query).garment_type == "suit"
 

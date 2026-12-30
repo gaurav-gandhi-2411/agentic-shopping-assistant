@@ -35,6 +35,13 @@ _OWN = r"(?:'s|’s|s'|\s(?:ki|ke|ka))"
 _BETWEEN = r"(?:(?:best|big|own|upcoming|younger|elder|badi|bade|chhoti|chhote|cousin)\s)?"
 _IS_WHOSE_PERSON_RE = re.compile(rf"{_OWN}\s{_BETWEEN}(?:{_MEN}|{_WOMEN}|{_ANYONE})\b", re.IGNORECASE)
 _IS_WHOSE_EVENT_RE = re.compile(rf"{_OWN}\s{_BETWEEN}(?:{_EVENT})\b", re.IGNORECASE)
+# "My brother wedding": without "'s" it can be either. He is the wearer in "outfit for dad engagement", but not in
+# "something to wear to my brother wedding" or "what should i wear for my sister engagement".
+_BARE_EVENT_RE = re.compile(rf"\s{_BETWEEN}(?:{_EVENT})\b", re.IGNORECASE)
+_I_WEAR_IT_RE = re.compile(
+    r"\b(?:i\s?am|i['’]m|im|i\swear|(?:should|can|could|shall|do|will)\si|to\swear|wear\s(?:to|for)|pehe?nu?n?)\b",
+    re.IGNORECASE,
+)
 _SIDE_RE = re.compile(r"\sside\b(?!\sprofile)", re.IGNORECASE)
 _HAS_OPINION_RE = re.compile(
     r"\s(?:says?|said|thinks?|loves?|likes?|hates?|told|wants\sme|is\sgetting\smarried)\b", re.IGNORECASE
@@ -64,8 +71,11 @@ def wearer_gender(text: str) -> str | None:
             continue
         if _IS_WHOSE_PERSON_RE.match(after) or _SIDE_RE.match(after) or _OF_THE_RE.search(before):
             continue
-        if word not in _COUPLE and _IS_WHOSE_EVENT_RE.match(after):
-            continue
+        if word not in _COUPLE:
+            if _IS_WHOSE_EVENT_RE.match(after):
+                continue
+            if _BARE_EVENT_RE.match(after) and (not is_marked or _I_WEAR_IT_RE.search(text)):
+                continue
         if _HAS_OPINION_RE.match(after) or _SELF_ALONG_RE.search(before):
             continue
         if re.search(r"\bwith\s(?:my|the|mere|meri)?\s?$|\b(?:and|aur|&)\s(?:his|her|their)\s$", before):
@@ -96,14 +106,25 @@ _FOR_KIDS_RE = re.compile(
     rf"|\b{_KID}(?:'s|’s|')?\s(?:(?!day\b)\w+\s)?(?:{_KIDS_WEAR})\b"
     rf"|\b{_KID}\s(?:ke\sliye|ko)\b"
     rf"|\bfor\s(?:(?:my|the|our|a|an)\s)?{_AGE}(?:\s(?:{_CHILD_OF})\b|(?=\s?(?:$|[,.;?!])))"
-    rf"|\b{_AGE}\s(?:(?:{_CHILD_OF})\s)?(?:ke\sliye|ko)\b",
+    rf"|\b{_AGE}\s(?:(?:{_CHILD_OF})\s)?(?:ke\sliye|ko)\b"
+    rf"|\b{_AGE}\s(?:{_CHILD_OF})(?:'s|’s)?\s(?:{_KIDS_WEAR})\b",
     re.IGNORECASE,
 )
 _GROWN_CHILD = re.compile(r"sons?|daughters?|beta|bete|beti|nephew|niece|bhatij[ai]|bhanj[ai]", re.IGNORECASE)
 _ADULT_TOO_RE = re.compile(
     r"\b(?:for|and|aur|,)\s(?:me|myself|us)\b|\b(?:myself|family|adults?|women|men|ladies|teachers?|parents?)\b"
-    r"|\bme\s(?:and|aur|&)\b|\b(?:also|bhi|plus|as\swell)\b"
+    r"|\bme\s(?:and|aur|&)\b|\b(?:also(?!\sin\b)|bhi|plus(?!\ssizes?\b)|as\swell|too(?!\s\w))\b"
+    r"|\b(?:elders?|elderly|seniors?|grown[\s-]?ups?|mature|everyone|couples?|instead|besides|apart|except)\b"
     rf"|\b(?:and|aur|&)\s(?:(?:something|some|one|clothes|outfits?|a|my|for)\s){{0,3}}{_KID}\b",
+    re.IGNORECASE,
+)
+
+
+# "No kids wear please", "kids section not needed", "this looks like kids wear": kids' wear is what they do not want.
+_NOT_KIDS_RE = re.compile(
+    rf"\b(?:no|not|non|without|avoid|stop|why|don['’]?t|do\snot|never|hide|remove|exclude)[\s-](?:\w+\s){{0,3}}{_KID}\b"
+    rf"|\b{_KID}(?:'s|’s|')?\s(?:\w+\s){{0,2}}(?:not|nahi+n?|nhi|mat)\b"
+    rf"|\b(?:looks?|looking|feels?|seems?)\s(?:\w+\s)?like\s(?:a\s)?{_KID}\b",
     re.IGNORECASE,
 )
 
@@ -115,7 +136,7 @@ def for_kids_only(text: str) -> bool:
     clothes for a child, which is what this message got before.
     """
     text = " ".join(text.split())
-    if not _FOR_KIDS_RE.search(text) or _ADULT_TOO_RE.search(text):
+    if not _FOR_KIDS_RE.search(text) or _ADULT_TOO_RE.search(text) or _NOT_KIDS_RE.search(text):
         return False
     return all(_GROWN_CHILD.fullmatch(m.group(0)) for m in _PERSON_RE.finditer(text))
 
