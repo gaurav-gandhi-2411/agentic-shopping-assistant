@@ -72,6 +72,8 @@ class ItemSummary(BaseModel):
     # True when the card costs more than the stated budget: an option shown because nothing fits, or a
     # product the shopper chose. The page must show the label (evals/budget/ACCEPTANCE.md).
     over_budget: bool = False
+    # The budget this card was chosen under. The page passes it on when it asks for similar items.
+    budget_inr: float | None = None
     # Cross-store fields (populated in unified mode; None for legacy per-brand responses)
     store: str | None = None          # store slug, e.g. "myntra", "snitch"
     store_display: str | None = None  # human-readable name, e.g. "Myntra", "Snitch"
@@ -109,6 +111,7 @@ class ItemSummary(BaseModel):
             slot_role=item.get("_role") or None,
             is_owned=is_owned,
             over_budget=bool(item.get("_over_budget", False)),
+            budget_inr=item.get("_budget_inr"),
             store=store,
             store_display=get_store_display_name(store),
             # Owned items are never for sale — never emit a buy link for them.

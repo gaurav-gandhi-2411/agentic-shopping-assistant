@@ -50,10 +50,12 @@ def apply_budget_guard(result: dict[str, Any], message: str, price_of: PriceOf) 
         if card is None or card.get("_owned"):
             return card
         price = price_of(str(card.get("article_id")))
+        # Each card carries the budget, so that "More like this" on the page keeps it.
         if price is not None and price <= cap:
+            card = {**card, "_budget_inr": cap}
             return {**card, "price_inr": price, "_over_budget": False} if card.get("_over_budget") else card
         if price is not None and (card.get("_over_budget") or card.get("_chosen") or comparing):
-            return card if card.get("_over_budget") else {**card, "_over_budget": True}
+            return {**card, "price_inr": price, "_budget_inr": cap, "_over_budget": True}
         removed.append(str(card.get("article_id")))
         return None
 

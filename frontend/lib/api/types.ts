@@ -182,6 +182,8 @@ export interface ItemSummary {
    * nothing fits, or a product the shopper chose. The card must say so.
    */
   over_budget?: boolean
+  /** The budget the card was chosen under, passed on when the page asks for similar items. */
+  budget_inr?: number | null
   /**
    * Item gender, populated for gender-consistency checks in the styling agent.
    * Optional/absent on older payloads — treat as unknown when missing.

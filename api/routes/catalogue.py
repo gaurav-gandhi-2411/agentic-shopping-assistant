@@ -5,7 +5,7 @@ import logging
 from typing import Any
 
 import pandas as pd
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 import api.deps as deps
 from api.auth import get_current_user_id_or_demo
@@ -22,6 +22,7 @@ from src.retrieval.hybrid_search import HybridRetriever, store_diversity_rerank
 # We fetch this many times the requested k to give the MMR algorithm a
 # meaningful pool to draw from. Capped so single-item catalogues still work.
 _SIMILAR_DIVERSITY_WINDOW: int = 4
+_SIMILAR_BUDGET_WINDOW: int = 1000  # with a budget: neighbours looked at before the price filter
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/catalogue", tags=["catalogue"])
@@ -141,6 +142,7 @@ def get_item(
 def get_similar(
     article_id: str,
     k: int = 5,
+    price_max: float | None = Query(default=None, gt=0),
     _user_id: str = Depends(get_current_user_id_or_demo),
 ) -> list[ItemSummary]:
     """Return top-k visually-similar items for the given article, diversified across stores.
@@ -160,6 +162,7 @@ def get_similar(
     - Guards inherited from store_diversity_rerank: single-store window or
       knob==0.0 → pure-relevance order (no-op, exact legacy behaviour).
     - Scores are inner-product cosine-similarity values (higher = more similar).
+    - ``price_max``: the shopper's budget. No item above it, or without a price, is returned.
     """
     config = deps.get_config()
     # One snapshot for the whole request: df and retriever must come from the same index build
@@ -175,7 +178,8 @@ def get_similar(
     # Fetch a wider window to give the diversity re-rank a meaningful pool.
     # The +1 is inside search_by_id (drops the seed itself), so fetch_k here
     # is the number of candidates AFTER self-exclusion.
-    fetch_k = min(k * _SIMILAR_DIVERSITY_WINDOW, retriever.dense.index.ntotal - 1)
+    window = k * _SIMILAR_DIVERSITY_WINDOW
+    fetch_k = min(window if price_max is None else _SIMILAR_BUDGET_WINDOW, retriever.dense.index.ntotal - 1)
     fetch_k = max(fetch_k, k)  # never fetch fewer than requested
     neighbours: list[tuple[str, float]] = retriever.dense.search_by_id(article_id, top_k=fetch_k)
 
@@ -186,8 +190,12 @@ def get_similar(
         if aid not in indexed.index:
             continue
         row = indexed.loc[aid]
+        if price_max is not None and not (row.get("price_inr") or float("inf")) <= price_max:
+            continue
         store = str(row["store"]) if "store" in row.index and row["store"] is not None else None
         candidates.append({"article_id": aid, "score": score, "store": store, "_row": row})
+
+    candidates = candidates[: max(window, fetch_k if price_max is None else 0)]
 
     # Apply store-diversity MMR re-rank using the same knob as text retrieval.
     # knob=0.0 is a guaranteed no-op (pure-relevance order, legacy behaviour).

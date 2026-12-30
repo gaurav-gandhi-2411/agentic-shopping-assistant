@@ -18,6 +18,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from src.agents.nearest import nearest_above
 from src.agents.outfit.body_type import body_type_score_delta
 from src.agents.outfit.body_type import query_tokens as body_type_query_tokens
 from src.agents.outfit.coherence import (
@@ -577,8 +578,14 @@ def compose_outfit(
                 if not valid:
                     # Distinguish "all relevant anchors are over budget" (honest budget
                     # message below) from "none exist": re-run without the price pushdown.
-                    _pre_budget_valid = _valid_anchors(
-                        retriever.search(anchor_query, top_k=NEAREST_POOL, filters=anchor_filters)
+                    _pre_budget_valid = nearest_above(
+                        lambda band: _valid_anchors(
+                            retriever.search(
+                                anchor_query, top_k=NEAREST_POOL, filters={**(anchor_filters or {}), **band}
+                            )
+                        ),
+                        budget_inr,
+                        NEAREST_WANTED,
                     )
         if not valid:
             if budget_inr is not None and _pre_budget_valid:
@@ -591,9 +598,7 @@ def compose_outfit(
                 )
                 return {
                     **_empty_result(look_id, occasion_slug, gender, _no_budget_anchor_msg),
-                    "nearest_over_budget": sorted(
-                        (c for c in _pre_budget_valid if c.get("price_inr")), key=lambda c: c["price_inr"]
-                    ),
+                    "nearest_over_budget": _pre_budget_valid,
                 }
             _no_anchor_msg = (
                 f"No {gender} items found in this catalogue for a "
@@ -2671,7 +2676,8 @@ def _row_to_item(article_id: str, row: pd.Series, facets: dict, role: str) -> di
     }
 
 
-NEAREST_POOL = 80  # anchors looked at for the nearest options when none fits the budget
+NEAREST_POOL = 80  # anchors looked at per price band for the nearest options when none fits the budget
+NEAREST_WANTED = 5
 
 
 def _empty_result(look_id: str, occasion_slug: str, gender: str, reason: str) -> dict:

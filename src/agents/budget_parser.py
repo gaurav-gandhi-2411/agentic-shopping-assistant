@@ -56,16 +56,15 @@ _FILL = r"(?:\s|:|=|-|~|\b(?:is|of|the|a|an|only|just|about|around|approx|approx
 # What stands directly before a plain number.
 _BEFORE_RE = re.compile(
     r"\b(?:under|below|less\s+than|lesser\s+than|cheaper\s+than|lower\s+than|up\s*to|till|max(?:imum)?|within|between|at\s+most"
-    r"|around|about|approx(?:imately)?|roughly|limit|cap|spend(?:ing)?|pay|afford|price[ds]?|cost(?:s|ing)?|range|inside)\b\.?"
+    r"|(?:zyada|jyada|zada)\s+se\s+(?:zyada|jyada|zada)|around|about|approx(?:imately)?|roughly|limit|cap|spend(?:ing)?|pay|afford|price[ds]?|cost(?:s|ing)?|range|inside)\b\.?"
     + _FILL,
     re.IGNORECASE,
 )
 # "my budget for the lehenga is 15000": a few words may stand between, but no other number or sentence.
-_BUDGET_BEFORE_RE = re.compile(r"\bbudget\b(?![\s-]*friendly)(?:[^\d.;?!]|(?<!\d)\d{1,2}(?=\s)){0,40}$", re.IGNORECASE)
-_FOR_BEFORE_RE = re.compile(r"\b(?:for|in|at|have)\s*$", re.IGNORECASE)
+_BUDGET_BEFORE_RE = re.compile(r"\b(?:budget|budjet|bajat|bajet)\b(?![\s-]*friendly)(?:[^\d.;?!]|(?<!\d)\d{1,2}(?=\s)){0,40}$", re.IGNORECASE)
 _END_AFTER_RE = re.compile(r"\s*(?:$|[,.;?!]|please\b|for\b)", re.IGNORECASE)
 _AFTER_RE = re.compile(
-    r"\s*[,(]?\s*(?:(?:ka|ki|ke|is\s+my|is\s+the|is)\s+)?(?:max(?:imum)?|budget|total|limit|or\s+less|or\s+under|or\s+below|and\s+under|and\s+below"
+    r"\s*[,(]?\s*(?:(?:ka|ki|ke|is\s+my|is\s+the|is)\s+)?(?:max(?:imum)?|budget|budjet|bajat|bajet|range|total|limit|or\s+less|or\s+under|or\s+below|and\s+under|and\s+below"
     r"|only|tops|to\s+spend|hai|tak|andar|under|neeche|niche|se\s+(?:kam|neeche|niche|sasta|sasti|saste))\b(?!\W{0,5}(?:₹|rs\b\.?\s*)?\d)"
     r"|\s*(?:mein|me|wala|wali|waala|waali|wale|ki|ka|ke)\b",
     re.IGNORECASE,
@@ -74,7 +73,7 @@ _AFTER_RE = re.compile(
 _NOT = r"(?:not|no|nothing|never|without|don'?t|dont|can'?t|cannot|shouldn'?t|won'?t|nahi|nahin)"
 _FLOOR = (
     r"(?:above|over|more\s+than|greater\s+than|higher\s+than|beyond|exceed(?:s|ing)?|upwards\s+of|at\s*least|min(?:imum)?"
-    r"|starting(?:\s+(?:from|at))?|from)"
+    r"|starting(?:\s+(?:from|at|price))?|from|kam\s+se\s+kam)"
 )
 _FLOOR_BEFORE_RE = re.compile(rf"\b{_FLOOR}\b\.?{_FILL}", re.IGNORECASE)
 _RANGE_FROM_RE = re.compile(r"\b(?:starting\s+)?from\s*$", re.IGNORECASE)  # "from 2k to 5k" has an upper end
@@ -82,10 +81,17 @@ _CEILING_BEFORE_RE = re.compile(
     rf"\b{_NOT}\b(?:\s+[a-z]+){{0,3}}?\s+(?:above|over|more\s+than|greater\s+than|higher\s+than|beyond|exceed(?:ing)?){_FILL}",
     re.IGNORECASE,
 )
-_NOT_UNDER_RE = re.compile(rf"\b(?:not|no|never|nothing)\s+(?:less|lesser|lower|cheaper|under|below)(?:\s+than)?{_FILL}", re.I)
+_NOT_UNDER_RE = re.compile(
+    rf"\b(?:(?:not|no|never|nothing)|(?:do\s+not|don'?t|never)\s+(?:show|send|give|want|include)(?:\s+(?:me|us|anything|any))*)"
+    rf"\s+(?:less|lesser|lower|cheaper|under|below)(?:\s+than)?{_FILL}",
+    re.IGNORECASE,
+)
+_NOT_LESS_AFTER_RE = re.compile(
+    r"\s*(?:se|ke)\s+(?:kam|neeche|niche)\s+(?:ka\s+|ki\s+|ke\s+)?(?:nahi|nahin|na|not|mat)\b", re.IGNORECASE
+)
 _FLOOR_AFTER_RE = re.compile(
     r"\s*(?:\+|plus\b(?!\s*size)|(?:or|and)\s+(?:more|above|up|over)\b|onwards?\b|minimum\b|se\s+(?:zyada|jyada|zada|upar|uper)\b"
-    r"|ke\s+(?:upar|uper)\b)(?!\s*(?:nahi|nahin|na|not|mat)\b)",
+    r"|ke\s+(?:upar|uper|aage)\b)(?!\s*(?:nahi|nahin|na|not|mat)\b)",
     re.IGNORECASE,
 )
 _NOT_MORE_AFTER_RE = re.compile(
@@ -157,7 +163,7 @@ def _qualifies(text: str, start: int, end: int, value: float, *, marked: bool, a
         return False
     ceiling = bool(_CEILING_BEFORE_RE.search(before) or _NOT_MORE_AFTER_RE.match(after))
     floor = _FLOOR_BEFORE_RE.search(before) and not (is_range and _RANGE_FROM_RE.search(before))
-    if _NOT_UNDER_RE.search(before) or (floor and not ceiling):
+    if _NOT_UNDER_RE.search(before) or _NOT_LESS_AFTER_RE.match(after) or (floor and not ceiling):
         return False
     lead = ceiling or bool(_BEFORE_RE.search(before) or _BUDGET_BEFORE_RE.search(before))
     if not lead and _FLOOR_AFTER_RE.match(after):
@@ -167,9 +173,8 @@ def _qualifies(text: str, start: int, end: int, value: float, *, marked: bool, a
         return named or not _is_event_or_karat(before, after, value)
     if value < MIN_PLAIN or _is_year(value) or _ID_BEFORE_RE.search(before):
         return False
-    if named or alone:
-        return True
-    return value >= 500 and bool(_FOR_BEFORE_RE.search(before) and _END_AFTER_RE.match(after))
+    # "kurta 1000-1500" is a price range, "1000-1500 butis" and "the 1995-2005 reunion" are not.
+    return named or (alone and bool(_END_AFTER_RE.match(after)))
 
 
 def _is_event_or_karat(before: str, after: str, value: float) -> bool:

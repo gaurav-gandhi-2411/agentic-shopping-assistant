@@ -35,8 +35,14 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from src.agents.nearest import nearest_above
 from src.agents.outfit.coherence import couple_harmony_palette
-from src.agents.outfit.composer import NEAREST_POOL, _anchor_matches_occasion, compose_outfit
+from src.agents.outfit.composer import (
+    NEAREST_POOL,
+    NEAREST_WANTED,
+    _anchor_matches_occasion,
+    compose_outfit,
+)
 from src.agents.outfit.occasions import ETHNIC_HEAVY, ETHNIC_ONLY, get_occasion
 from src.agents.outfit.slots import gender_allowed
 from src.catalogue.cleaning import has_gender_text_conflict
@@ -316,7 +322,9 @@ def compose_partner_look(
     if budget_inr is not None:
         valid = [c for c in valid if (c.get("price_inr") or 0.0) <= budget_inr]
         if not valid:  # which ones are there at any price?
-            _pre_budget_valid = _valid_seeds(NEAREST_POOL, {})
+            _pre_budget_valid = nearest_above(
+                lambda band: _valid_seeds(NEAREST_POOL, band), budget_inr, NEAREST_WANTED
+            )
     if not valid:
         if budget_inr is not None and _pre_budget_valid:
             # Occasion/gender-valid candidates existed but ALL were over
@@ -332,10 +340,9 @@ def compose_partner_look(
                 f"No {partner_gender}'s items found in this catalogue for a "
                 f"{occasion_slug.replace('_', ' ')} companion look."
             )
-        nearest = [c for c in _pre_budget_valid if c.get("price_inr")] if budget_inr is not None else []
         return {
             **_empty_partner_result(occasion_slug, partner_gender, reason),
-            "nearest_over_budget": sorted(nearest, key=lambda c: c["price_inr"]),
+            "nearest_over_budget": _pre_budget_valid if budget_inr is not None else [],
         }
 
     # Prefer a candidate whose colour is IN the harmony palette; fall back to
