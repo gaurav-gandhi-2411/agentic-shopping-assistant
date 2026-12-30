@@ -2269,13 +2269,11 @@ def build_graph(
 
         plan = {
             "action": "search",
-            "query": (
-                f"under {_amount_only} {_last_product_request(state.get('messages', []))}"
-                if _budget_only
-                else merged_intent.raw_query
-            ),
+            "query": merged_intent.raw_query,
             "filters": _plan_filters,
         }
+        if _budget_only and (_asked_before := _last_product_request(state.get("messages", []))):
+            plan |= {"query": f"under {_amount_only} {_asked_before}", "repeats_request": True}
         # Multi-garment "X and Y" query (see IntentV1.garment_type_secondary
         # docstring, intent_parser.py) — search_node issues a second
         # retrieval call for this type and merges the pools. None for every
@@ -2504,7 +2502,8 @@ def build_graph(
 
     def search_node(state: AgentState) -> dict:
         plan = json.loads(state.get("current_plan") or "{}")
-        raw_query = state["user_query"]
+        # An amount alone ("under 2k") says nothing to search for: the router put the last request in the plan.
+        raw_query = plan["query"] if plan.get("repeats_request") else state["user_query"]
         # Always retrieve against the original user message so garment-type terms
         # like "dress" can never be dropped by LLM query reformulation.
         # plan.get("query") is preserved only for structured-param extraction below.
@@ -2722,7 +2721,10 @@ def build_graph(
         refinement = _is_refinement_search(query, prior_items, merged)
         # The Women / Men refine control re-runs the previous query with a gender added: a fresh
         # search of the same request, so what the shopper already saw must stay eligible.
-        if refinement and _pp.is_gender_refine_rerun(raw_query, state.get("messages", [])):
+        # The same holds for the last request repeated within a new budget.
+        if plan.get("repeats_request") or (
+            refinement and _pp.is_gender_refine_rerun(raw_query, state.get("messages", []))
+        ):
             refinement = False
 
         # For refinement turns (e.g. "in blue"): augment the raw query with the
