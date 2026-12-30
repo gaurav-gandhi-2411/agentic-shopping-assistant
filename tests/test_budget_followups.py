@@ -585,6 +585,12 @@ def test_a_look_that_does_not_fit_says_look() -> None:
         ("suggest a saree that is priced under 3000", 3000),
         ("looking for one that costs under 1500", 1500),
         ("earrings, the one that was under 500", 500),
+        ("the lehenga that costs around 5000", 6500),
+        ("i want one that was around 3000", 3900),
+        ("something that costs about 1500", 1950),
+        ("that one costs around 2000", None),
+        ("this costs about 1500", None),
+        ("the second one was around 3000", None),
         # "drop" and "clear" as product words
         ("pearl drop under 500", 500),
         ("ear drop under 500", 500),
