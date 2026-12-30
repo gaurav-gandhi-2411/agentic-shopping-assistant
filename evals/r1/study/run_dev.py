@@ -45,7 +45,7 @@ SESSION_QUERIES = 5  # a new demo session after so many
 ANSWER_TIMEOUT_S = 90.0
 LOG_LIMIT = 5000
 LOG_SLACK = timedelta(seconds=60)  # an answer's log lines end by then; the next query is sent later (SPACING_S)
-_429 = re.compile(r"(?<![\w-])429(?![\w-])")
+_429 = re.compile(r"(?<![\w-])(?<!\d[.,])429(?![\w-]|[.,]\d)")
 
 
 class Stop(Exception):
@@ -63,15 +63,13 @@ def dev_queries() -> list[dict[str, Any]]:
     return [rows[i] for i in order]
 
 
-def read_logs(since: datetime, account: str, until: datetime | None = None) -> list[dict[str, Any]]:
+def read_logs(since: datetime, account: str) -> list[dict[str, Any]]:
     """Model calls, 429s and model warnings of the live service since ``since``."""
     what = (
         f'resource.type="cloud_run_revision" AND resource.labels.service_name="{SERVICE}" '
         f'AND timestamp>="{since.isoformat()}" AND (jsonPayload.msg:"llm_call" OR '
         'jsonPayload.msg:"429" OR jsonPayload.msg:"fallback" OR httpRequest.status=429)'
     )
-    if until:
-        what += f' AND timestamp<="{until.isoformat()}"'
     gcloud = shutil.which("gcloud")
     if gcloud is None:
         raise Stop("gcloud is not available")
@@ -160,9 +158,15 @@ def tokens_or_stop(rows: list[dict[str, Any]]) -> int:
 
 def check_rows(work: Path, logs: list[dict[str, Any]], day: str = "") -> dict[str, dict[str, Any]]:
     """Mark which answers another model gave, or that met a 429, from the log lines written while each was made.
-    Other visitors' calls in those seconds count too. Saves and returns the checks of the rows of ``day`` (all
-    unchecked rows without one)."""
+    Other visitors' calls in those seconds count too. Returns the checks of the rows of ``day`` (all unchecked rows
+    without one) and saves them. An answer without any line is either a fixed text that no model wrote, or its lines
+    are missing: it stays unchecked until the logs show a later model call."""
     checks, new = common.read_checks(work), {}
+    calls = sorted(
+        (datetime.fromisoformat(x["timestamp"]), x.get("resource", {}).get("labels", {}).get("revision_name"))
+        for x in logs
+        if model_call(x) is not None
+    )
     for r in common.read_lines(work / "transcripts.jsonl"):
         if (r["at"][:10] != day) if day else (r["id"] in checks):
             continue
@@ -171,13 +175,20 @@ def check_rows(work: Path, logs: list[dict[str, Any]], day: str = "") -> dict[st
         seen = [x for x in logs if began <= datetime.fromisoformat(x["timestamp"]) <= ended]
         why = next((w for x in seen if (w := trouble(x))), "")
         labels = [x.get("resource", {}).get("labels", {}) for x in seen]
+        revision = next((b["revision_name"] for b in labels if b.get("revision_name")), None)
+        later = [rev for at, rev in calls if at > ended]
+        if not seen and later:  # the revision before and after it, when they are the same
+            earlier = [rev for at, rev in calls if at < began]
+            revision = later[0] if earlier and earlier[-1] == later[0] else None
         new[r["id"]] = {
             "clean": not why,
             "why": why,
             "calls": sum(model_call(x) is not None for x in seen),
-            "revision": next((b["revision_name"] for b in labels if b.get("revision_name")), "unknown"),
+            "revision": revision or "unknown",
+            "proven": bool(seen or later),
         }
-    (work / "checks.json").write_text(json.dumps({**checks, **new}, indent=1), encoding="utf-8")
+    checks.update({i: c for i, c in new.items() if c["proven"]})
+    (work / "checks.json").write_text(json.dumps(checks, indent=1), encoding="utf-8")
     return new
 
 
@@ -228,6 +239,21 @@ def ask(base: str, token: str, query: str) -> dict[str, Any]:
     return out
 
 
+def keep_interrupted(work: Path, ledger: Path) -> None:
+    """A run was killed while it waited for an answer: the query was sent, so it is kept as one without an answer."""
+    note = work / "sending.json"
+    if not note.exists():
+        return
+    q = json.loads(note.read_text("utf-8"))
+    book = common.read_lines(ledger)
+    sent = any(e.get("id") == q["id"] and e["at"] == q["at"] for e in book)
+    known = {r["id"] for r in common.read_lines(work / "transcripts.jsonl")} | {e.get("refused") for e in book}
+    if sent and q["id"] not in known:
+        lost = {"answer": "", "items": None, "final_state": None, "error": "interrupted: the run was killed", "cards": []}
+        common.append(work / "transcripts.jsonl", {**q, **lost, "latency_ms": round(ANSWER_TIMEOUT_S * 1000)})
+    note.unlink()
+
+
 def sent_or_stop(ledger: Path, done: list[dict[str, Any]], day: str) -> int:
     """How many queries were sent on ``day``. Raises Stop when that day has ended, or when ``done`` lacks an answer."""
     book = common.read_lines(ledger)
@@ -260,6 +286,7 @@ def run(
     out, start = work / "transcripts.jsonl", now()
     day = start.date().isoformat()
     since = min(start.replace(hour=0, minute=0, second=0, microsecond=0), start - CLEAN_WINDOW)
+    keep_interrupted(work, ledger)
     done = common.read_lines(out)
     seen = {r["id"] for r in done}
     token, sent, used = "", 0, 0
@@ -272,13 +299,15 @@ def run(
             if i % SESSION_QUERIES == 0:
                 token = session()
             at = now().isoformat()
+            asked = {"id": q["id"], "at": at, "query": q["query"]}
+            (work / "sending.json").write_text(json.dumps(asked, ensure_ascii=False), encoding="utf-8")
             common.append(ledger, {"id": q["id"], "at": at})
             sent += 1
             res = asker(token, q["query"])
             if res.pop("capped", False):
                 common.append(ledger, {"refused": q["id"]})
                 raise Stop("the demo limit was reached")  # says nothing about the query: asked again another day
-            common.append(out, {"id": q["id"], "at": at, "query": q["query"], **res})
+            common.append(out, {**asked, **res})
             print(i + 1, q["id"], len(res["cards"]), "cards", res["latency_ms"], "ms", res["error"] or "", flush=True)
             sleep(SPACING_S)  # also after the last one: its log lines have to arrive
             rows = logs(since)
@@ -306,15 +335,13 @@ def main(argv: list[str] | None = None) -> int:
     work = common.work_dir(a.work_dir)
     if a.check:
         checks = common.read_checks(work)
-        times = [
-            datetime.fromisoformat(r["at"]) + timedelta(milliseconds=ms)
-            for r in common.read_lines(work / "transcripts.jsonl")
-            if r["id"] not in checks
-            for ms in (0, r["latency_ms"])
-        ]
+        rows = common.read_lines(work / "transcripts.jsonl")
+        times = [datetime.fromisoformat(r["at"]) for r in rows if r["id"] not in checks]
         if times:
-            for i, c in check_rows(work, read_logs(min(times), a.account, max(times) + LOG_SLACK)).items():
-                print(i, "ok" if c["clean"] else f"left out: {c['why']}", c["calls"], "calls", c["revision"])
+            for i, c in check_rows(work, read_logs(min(times) - CLEAN_WINDOW, a.account)).items():
+                says = "ok" if c["clean"] else f"left out: {c['why']}"
+                says = says if c["proven"] else "still unchecked: no later model call in the live logs yet"
+                print(i, says, c["calls"], "calls", c["revision"])
         return 0
     base = canary.DEFAULT_BASE_URL
     end = run(

@@ -16,7 +16,8 @@ the change are judged again.
 - The run starts only when the newest canary of that UTC day that sent its queries has passed.
 - The rules of `../README.md` are checked in the live logs before the first query (clean 15 minutes) and before
   every further one. The run stops for the day on: any model other than gpt-oss-20b, any 429, 100,000 tokens used
-  by all live traffic since the run began, a limit reached at the demo, or logs that cannot be read.
+  by all live traffic in that UTC day, a limit reached at the demo, or logs that cannot be read. At most 20 queries
+  per UTC day.
 - A query that got no complete answer is kept with its error and is not sent again. It counts as class `error`.
 
 ## Checked by code, not by a judge
@@ -93,5 +94,9 @@ A class holds when at least 2 judges say so. At least 2 valid verdicts are neede
     page's "Over budget" mark. All answers are judged again. Who a product is for stays on the card, although the page does
     not print it: it stands in for the photo.
   - A judge that is switched off is asked again; its silence is no longer stored as a missing verdict.
+  - **Answers without a line in the live logs.** Some replies are fixed texts that no model wrote (three of the 39, all to
+    messages with a budget). They count, but only once the logs show a later model call: until then the lines could be missing,
+    and the answer stays unchecked, which judging refuses.
+  - A query whose answer was lost because the run was killed is kept as class `error` and not sent again.
 - **The product changes during the study.** The remaining queries are sent after the budget fix is live. Every class is
   therefore also counted per live revision, and shares from different revisions are not added up.

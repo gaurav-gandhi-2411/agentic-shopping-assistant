@@ -16,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 REPO = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(REPO), str(REPO / "scripts"), str(REPO / "scripts" / "ops")]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(REPO), str(REPO / "scripts"), str(REPO / "scripts" / "ops")]
+import common  # noqa: E402
 from incremental_build import load_pages_latest  # noqa: E402
 
 from src.refresh.delta import canonical_handle  # noqa: E402
@@ -43,6 +44,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fetch-dir", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     a = ap.parse_args(argv)
+    common.work_dir(a.out.parent)
     got = freshness(a.fetch_dir)
     a.out.write_text(json.dumps(got, ensure_ascii=False), encoding="utf-8")
     print(len(got), "stores")
