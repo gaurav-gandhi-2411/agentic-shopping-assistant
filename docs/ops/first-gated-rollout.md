@@ -316,7 +316,7 @@ changed by that decision):
   product: it is updated, not a candidate. This replaces "whose product was not fetched in the run" in
   section 5.2.
 - With an unusable sitemap, a held product that the feed shows as sold out is still removed, as today, and
-  prices are still updated. Only additions stop.
+  prices are still updated. Only additions stop. (Exception since 2026-12-30: section 5.6, point 2.)
 - A redirect that ends on any same-site page that is not a product page counts as dead, not only the three kinds
   named above. A redirect to another product's page counts as live.
 - Links of a triggered store's evidence sample: a link that was never sent (cap reached, or the store had already
@@ -374,3 +374,69 @@ How decision 5 and sections 5.1 and 5.2 fit together, until the architect decide
 run that drops rows of a triggered store reads that store's sitemap itself, as section 5.1 says, and does not reuse
 a stored listing. A held product that the feed shows as sold out is removed as an update, not as a drop. In
 every other continuing run that reuses a listing, "this run's complete sitemap" in section 5.2 means the reused listing.
+
+### 5.5 Decisions recorded on 2026-12-30 (architect)
+
+Recorded after the first master rehearsal and **before the verdict run**. The code of section 5.4 was being
+written when they were recorded and was not on master. **The verdict thresholds are unchanged**, and so are the triggers,
+the 36 of 40 and the request caps.
+
+1. **At most a few links per store, and two dead rates.** A run's sample of carried rows takes at most 5 links
+   per store, and its sample of the would-be index 1 link per store. A capped sample over-represents small
+   stores, so every sample's dead rate is reported two ways: **raw**, and **weighted by each store's share of
+   the sampled population**. **A gate that uses a capped sample uses the weighted rate.**
+2. **The run that drops reads the sitemap itself.** A run that drops rows of a triggered store reads that
+   store's sitemap in the same run. This confirms the stricter reading at the end of section 5.4.
+3. **A second evidence run on the same UTC day** may reuse the listing read in the morning, for sampling only.
+4. **Products the feed cannot reach** (libas lists more than the 25,000 products its feed returns): they are
+   fetched one by one at the lowest priority, after the sitemap, the samples and the feed, inside the hard cap.
+   Such a product enters the index only once it has been fetched.
+5. **Products without a description** (this refines decision 3 of 2026-12-29): sale and logistics tags are left out
+   of the text built from title, product type and tags. A product that has only a title is kept when the fashion
+   classifier can assign it a type from the title, and left out when it cannot.
+6. **Sitemap freshness** (confirms decision 5 of 2026-12-29): a store's sitemap is read at least once per UTC day,
+   before anything else except robots.txt.
+7. **One retry for unverifiable links** (confirms the reading in section 5.4): an evidence link that was sent and is
+   unverifiable gets one retry in a later run inside the evidence window. It counts against the 36 only if it is
+   still unverifiable after that retry.
+
+**How unstated cases are read until the architect decides otherwise:**
+
+- "Sampled population" is the set of rows the sample could have drawn: all rows of the would-be index, or the
+  rows carried without a refetch. A store whose sampled links are all unverifiable has no rate; it is left out of
+  both rates, and its links are reported.
+- The weighted rate is a point estimate. The bound of section 3 (Wilson 95%) is defined for a plain count. Section 3
+  samples about 5 links per store, so it is a capped sample too, and how its upper bound is computed from
+  weighted links was open when this section was written; section 5.6, point 1 decides it.
+- Decision 3 does not go around decision 2: a listing that was reused never drops rows of a triggered store.
+
+### 5.6 Answers recorded on 2026-12-30 (architect and GG)
+
+Recorded **before the verdict rehearsal**, after the autonomous run of 2026-12-29 raised the questions. The two
+thresholds of section 3 (2% and 5%) are unchanged; point 1 says how they are computed from weighted links and adds a
+minimum effective sample.
+
+1. **The gate with weighted links** (section 3, and any other gate on a capped sample). With `d_i` = 1 for a dead link
+   and 0 otherwise, and `w_i` the weight of link i:
+   - dead rate `p = sum(w_i * d_i) / sum(w_i)`;
+   - effective sample size `n_eff = (sum(w_i))^2 / sum(w_i^2)`;
+   - the Wilson 95% upper bound is computed with `p` and `n_eff`.
+   - **Pass:** `p` < 2% and the upper bound < 5%.
+   - **INCONCLUSIVE, sample again:** `n_eff` < 100, or more than 10% of the links unverifiable.
+2. **A sitemap that answers 500 at a store without a finished crawl:** the store is skipped in that run. Its rows are
+   carried, an alert is raised, and the next run tries again. No page is read, so its prices and stock are not updated in
+   that run. This is an exception to the reading in section 5.4 that prices are still updated with an unusable sitemap.
+3. **Evidence that cannot be read never stops a refresh.** The collection starts again for the store concerned, or for
+   every store when the whole file is unreadable, and an alert is raised.
+4. **Sold-out pages in a sample count as not dead.** Every sample reports them as a count of their own.
+5. **A sitemap that outgrows its store's request cap: open.** The proposal, waiting for GG: cap per store = the larger of
+   the current cap and (robots.txt + sitemap requests + 30), at most 150 per run, with the same gap between requests. **No
+   cap changes until GG says yes.**
+
+**How unstated cases are read until the architect decides otherwise:**
+
+- In point 1 only links with a dead or live answer enter the sums. The weight of a link is its store's share of the
+  sampled population divided by the number of such links from that store, so a store whose links are all unverifiable
+  is left out, as in section 5.5.
+- Point 2 names 500. The fetch stops in the same way on every other server error and on 401 and 403. For those the
+  stop is kept as well: a store that refuses a request is not asked for more pages.
