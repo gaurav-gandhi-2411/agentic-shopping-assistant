@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-_BANDS = (1.5, 2.0, 3.0, 5.0, 10.0)
+_BANDS = (1.5, 2.0, 3.0, 5.0, 10.0, 20.0, 40.0)
 
 
 def nearest_above(search: Callable[[dict[str, float]], list[dict]], cap: float, want: int) -> list[dict]:
@@ -25,9 +25,11 @@ def nearest_above(search: Callable[[dict[str, float]], list[dict]], cap: float, 
     return sorted(found.values(), key=lambda it: it["price_inr"])
 
 
-def over_budget_reply(items: list[dict], cap: float) -> str:
-    """The reply when nothing fits. It only speaks of what was searched and of the cards it comes with."""
+def over_budget_reply(items: list[dict], cap: float, *, look: bool = False) -> str:
+    """The reply when nothing fits. It only speaks of what was found and of the cards it comes with: a product the
+    search missed, or one piece of a look, may still cost less."""
+    first = f"I couldn't put together a look within ₹{cap:,.0f}." if look else f"I found nothing within ₹{cap:,.0f} for this."
     return (
-        f"I found nothing within ₹{cap:,.0f} for this. These are the nearest options, and they are over budget: "
-        f"the cheapest costs ₹{min(it['price_inr'] for it in items):,.0f}."
+        f"{first} These are the nearest options I found, and they are over budget: "
+        f"from ₹{min(it['price_inr'] for it in items):,.0f}."
     )

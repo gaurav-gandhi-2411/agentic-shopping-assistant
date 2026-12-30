@@ -3,6 +3,10 @@
 Pre-registered 2026-12-30 (GG and architect decision), committed before any code of the fix. A later change to this
 file needs a dated note, and everything measured before the change is measured again.
 
+**Note, 2026-12-30, after the first version of the code (needs GG's agreement).** Condition 3 names one kind of product
+the shopper chose: for a look. "Compare the first two" is the same case: the shopper points at cards that are already on
+the page. They stay and carry the label when they are over the budget. Everything was measured again after this note.
+
 **The bug.** `_extract_budget` in `src/agents/intent_parser.py` takes the digits after "under" and stops, so "under 3k"
 is read as Rs 3. Phrases such as "budget 8k", "Rs 8,000", "15000 budget" and "5000 max" have no pattern and are not
 read at all.

@@ -208,3 +208,36 @@ def parse_budget(message: str) -> int | None:
             return round(value)
         pos = one.end()
     return None
+
+
+# "make it 2000", "ok 1500 then": the only words that may stand around a plain number that replaces a budget.
+_REPLACING = frozenset("make it to ok okay now just please no actually lets say try sorry instead and then so hmm bas rs inr".split())
+# Words of a message that names an amount and nothing else. Any other word ("returns", "cancel", "costs") means that the
+# amount belongs to something else.
+_AROUND_AN_AMOUNT = (
+    _REPLACING
+    | frozenset(_MULTIPLIERS)
+    | frozenset(_WORDS)
+    | frozenset(
+        "l under below within inside less lesser lower cheaper cheap than up upto till max maximum most at about around approx"
+        " roughly between range limit cap budget budjet bajat bajet price total only is the of for in my i me we can could"
+        " want need have spend pay afford keep stay with not more over above exceed exceeding beyond anything something some any"
+        " show see find give options ones these those them this that too very expensive costly high much what how but or"
+        " rupees rupee bucks tak ke ka ki se kam zyada jyada nahi nahin andar neeche niche mein hai mera meri mujhe"
+        " dikhao dikhaiye chahiye kuch sirf wala wale wali".split()
+    )
+)
+
+
+def amount_only(message: str, *, in_force: bool = False) -> int | None:
+    """The budget in a message that says an amount and nothing else ("under 2k", "my budget is 3000"), else None.
+    With a budget ``in_force`` a plain number replaces it ("make it 1000")."""
+    words = set(re.findall(r"[a-z]+", message.lower().replace("'", "")))
+    if words - _AROUND_AN_AMOUNT:
+        return None
+    if stated := parse_budget(message):
+        return stated
+    numbers = re.findall(_DIGITS, message)
+    if not in_force or words - _REPLACING or len(numbers) != 1:
+        return None
+    return parse_budget(f"under {numbers[0]}")

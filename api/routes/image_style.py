@@ -452,7 +452,7 @@ async def post_style_from_image(
     if nearest and budget_max_inr:  # a fixed text, so that the model cannot present them as a match
         over = [c for c in variants[0]["complements"] if c.get("_over_budget")]
         if over:
-            variants[0]["outfit_rationale"] = over_budget_reply(over, budget_max_inr)
+            variants[0]["outfit_rationale"] = over_budget_reply(over, budget_max_inr, look=True)
 
     # ── Build response payload ────────────────────────────────────────────────
     outfit_variants = [_build_variant_response(v, brand) for v in variants]

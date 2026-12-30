@@ -3,11 +3,13 @@ import logging
 import os
 import re
 import statistics
+from dataclasses import replace
 
 import pandas as pd
 from langgraph.graph import END, START, StateGraph
 
 from src.agents import search_postprocess as _pp
+from src.agents.budget_parser import amount_only
 from src.agents.grounded_render import add_id_rules, ground_reply, grounded_rendering_enabled
 from src.agents.grounding import grounded_fallback_reply, validate_response
 from src.agents.intent_parser import _OCCASION_MAP as _INTENT_OCCASION_MAP
@@ -353,14 +355,17 @@ def _reconstruct_budget_from_history(messages: list[dict]) -> int | None:
     item prices (budget_total_inr/price_inr) — those reflect what was FOUND,
     not what the user asked for, and would silently invent a cap on a turn
     where the user never stated one. Scans user messages most-recent-first
-    so a later, updated budget always wins over an earlier one.
+    so a later, updated budget always wins over an earlier one. An amount in a
+    message that asks for no product ("do you take returns under 500?") is no budget.
     """
     from src.agents.intent_parser import parse_intent
 
     for m in reversed(messages):
         if m.get("role") != "user":
             continue
-        budget = parse_intent(m.get("content", "")).budget_max_inr
+        intent = parse_intent(m.get("content", ""))
+        asked = intent.is_product_query or intent.garment_type or intent.occasion
+        budget = intent.budget_max_inr if asked else amount_only(m.get("content", ""))
         if budget is not None:
             return budget
     return None
@@ -404,7 +409,7 @@ def _over_budget_turn(state: AgentState, looks: list[dict], cap: float, *, strea
     ]
     if not items:
         return None
-    answer = over_budget_reply(items, cap)
+    answer = over_budget_reply(items, cap, look=True)
     return {
         "retrieved_items": items,
         "new_items_this_turn": True,
@@ -1770,6 +1775,9 @@ def build_graph(
 
         raw_q = state["user_query"]
         intent = parse_intent(raw_q)
+        _amount_only = amount_only(raw_q, in_force=_session_budget(state) is not None)
+        if _amount_only:
+            intent = replace(intent, budget_max_inr=_amount_only)
 
         # Budget carry-forward for the OUTFIT-composition fast-path branches below
         # (style-anchor, partner-look, swap-slot, look-refinement, occasion-outfit).
@@ -2030,13 +2038,7 @@ def build_graph(
 
         # An amount and nothing else ("under 2000", "my budget is 3000") after cards were shown: the last request
         # again, within that budget. It used to be answered without any card.
-        _budget_only = bool(
-            intent.budget_max_inr
-            and _prior_items_exist
-            and not (intent.garment_type or intent.occasion or intent.colour or intent.gender)
-            and not intent.is_product_query
-            and not _COMPARE_INTENT.search(raw_q)
-        )
+        _budget_only = bool(_amount_only and _prior_items_exist)
         _look_seed = next((it for it in state.get("retrieved_items", []) if it.get("_role") == "seed"), None)
         if _budget_only and _look_seed:
             _look_gender = (_look_seed.get("gender") or "").lower()
@@ -2268,7 +2270,7 @@ def build_graph(
         plan = {
             "action": "search",
             "query": (
-                f"{_last_product_request(state.get('messages', []))} {raw_q}".strip()
+                f"under {_amount_only} {_last_product_request(state.get('messages', []))}"
                 if _budget_only
                 else merged_intent.raw_query
             ),
