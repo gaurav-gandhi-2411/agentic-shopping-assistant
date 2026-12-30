@@ -381,6 +381,8 @@ def test_which_amounts_are_a_budget(message: str, amount: int | None) -> None:
         ("which model under 3000", 3000),
         ("this was nice, something like it under 1200", 1200),
         ("drop the budget to 1500", 1500),
+        ("i can pay 3000 for a kurta", 3000),
+        ("कुर्ता under 500 return", 500),
     ],
 )
 def test_a_request_keeps_its_budget_whatever_else_it_mentions(message: str, amount: int) -> None:

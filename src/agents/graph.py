@@ -2034,9 +2034,7 @@ def build_graph(
 
         # An amount and nothing else ("under 2000", "my budget is 3000") after cards were shown: the last request
         # again, within that budget. It used to be answered without any card.
-        _budget_followup = bool(
-            intent.budget_max_inr and _prior_items_exist and not _COMPARE_INTENT.search(raw_q)
-        )
+        _budget_followup = bool(intent.budget_max_inr and _prior_items_exist)
         _budget_only = (
             _budget_followup
             and not (intent.garment_type or intent.occasion or intent.colour or intent.gender)
