@@ -611,3 +611,28 @@ def test_a_class_the_judges_do_not_agree_on_is_not_ranked() -> None:
     got = tx.tabulate(items, {"wrong_item": (0.40, 0.8), "incomplete": (0.39, 0.8)})
     usable = {c["class"]: c["usable"] for c in got}
     assert usable["wrong_item"] and not usable["incomplete"]
+
+
+def test_amounts_are_grouped_as_on_the_page() -> None:
+    got = [jd.inr(n) for n in (900, 3000, 15000, 150000, 1234567.4)]
+    assert got == ["900", "3,000", "15,000", "1,50,000", "12,34,567"]
+
+
+def test_freshness_comes_from_the_files_of_a_refresh(tmp_path: Path) -> None:
+    import gzip
+
+    mf = _load("make_freshness")
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    stores = [{"slug": "libas", "sitemap_complete": True}, {"slug": "tjori", "sitemap_complete": False}]
+    (tmp_path / "fetch.json").write_text(json.dumps({"stores": stores}), "utf-8")
+    products = [
+        {"id": 1, "title": "a", "variants": [{"available": True, "price": "9"}]},
+        {"id": 2, "title": "b", "variants": [{"available": False, "price": "9"}]},
+        {"id": 3, "title": "c", "variants": [{"price": "9"}]},
+    ]
+    (raw / "libas__sitemap.json.gz").write_bytes(gzip.compress(b'{"handles": {"a": "t", "b": "t"}}'))
+    (raw / "libas__p0001.json.gz").write_bytes(gzip.compress(json.dumps({"products": products}).encode()))
+    out = tmp_path / "f.json"
+    assert mf.main(["--fetch-dir", str(tmp_path), "--out", str(out)]) == 0
+    assert json.loads(out.read_text("utf-8")) == {"libas": {"listed": ["a", "b"], "sold_out": ["2"]}}

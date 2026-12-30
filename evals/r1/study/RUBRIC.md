@@ -10,7 +10,7 @@ the change are judged again.
 ## Running the queries (`run_dev.py`)
 
 - Only `dev_120.jsonl`, and only when its sha256 equals the pin. The script never opens the held-out file.
-- Order: the ids sorted, then shuffled with seed 42. Each day takes the next 40, so any finished day is a
+- Order: the ids sorted, then shuffled with seed 42. Each day takes the next ones, so any finished day is a
   random sample of the 120.
 - One message per new conversation, as a demo visitor sends it. No follow-up message.
 - The run starts only when the newest canary of that UTC day that sent its queries has passed.
@@ -80,3 +80,18 @@ A class holds when at least 2 judges say so. At least 2 valid verdicts are neede
 - **Same day.** An answer that another model than gpt-oss-20b gave (the fallback that ends a day's run) is kept in the
   transcripts, not judged, and reported as left out. It is not sent again.
 - Not covered: the page offers up to three versions of a look. Only the first, which is shown on arrival, is judged.
+- **2026-12-30, after 39 queries (all of 2026-12-29).** An independent check of the scripts found gaps. Classes, prompt
+  text, thresholds and the run order are unchanged. What changed:
+  - **Run rules, stricter.** At most 20 queries per UTC day (GG). The 100,000 tokens count for the UTC day and for all live
+    traffic. A stop holds for the rest of that day, in every folder, through one ledger file in the user's home folder (ids,
+    times and reasons, no messages). HTTP 429 from the product is a limit, not an answer: it ends the day and the query is asked
+    another day. Logs without any model call count as unreadable.
+  - **Which model answered** is now read from the live logs for every answer (`checks.json`), not marked by hand.
+    Judging and counting refuse an answer without that check.
+  - **What the judges see.** The page's product name instead of an internal one with the type added in brackets (this
+    touched every card), "More options" under its own heading, the notes about empty places in a look, and the
+    page's "Over budget" mark. All answers are judged again. Who a product is for stays on the card, although the page does
+    not print it: it stands in for the photo.
+  - A judge that is switched off is asked again; its silence is no longer stored as a missing verdict.
+- **The product changes during the study.** The remaining queries are sent after the budget fix is live. Every class is
+  therefore also counted per live revision, and shares from different revisions are not added up.

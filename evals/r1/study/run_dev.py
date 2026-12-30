@@ -1,9 +1,12 @@
 """Send development queries of the R1 study to the live product. Rules: RUBRIC.md and ../README.md.
 
-    python evals/r1/study/run_dev.py --work-dir DIR --account you@example.com [--limit 40]
+    python evals/r1/study/run_dev.py --work-dir DIR --account you@example.com [--limit 20] [--check]
 
-Writes ``transcripts.jsonl`` in DIR, one line per query, and continues where it stopped. DIR must be outside
-the repository. Sends nothing when a rule cannot be checked. The held-out file is never opened.
+Writes ``transcripts.jsonl`` in DIR, one line per query, and ``checks.json``: which model answered, from the live
+logs. Continues where it stopped. DIR must be outside every repository. What was sent and why a day ended is also
+kept in one ledger per user (``LEDGER``), so another DIR does not start the day again. ``--check`` sends nothing and only
+checks the answers in DIR that have no check yet. Sends nothing when a rule cannot be checked. The held-out file
+is never opened.
 """
 
 from __future__ import annotations
@@ -12,6 +15,7 @@ import argparse
 import hashlib
 import json
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -24,20 +28,24 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-sys.path.insert(0, str(REPO / "scripts" / "ops"))
+sys.path[:0] = [str(HERE), str(REPO / "scripts" / "ops")]
 import canary  # noqa: E402  - the live chat client that the daily canary uses
+import common  # noqa: E402
 
 DEV = HERE.parent / "dev_120.jsonl"
 DEV_SHA256 = "0c26586695a554c7c186bce0ac6391aae9a8352b41597846223e03b6660c723b"
 PROJECT, SERVICE = "stylemaitri-prod-260813", "asa-stylist-api"
 MODEL = "openai/gpt-oss-20b"
-MAX_PER_DAY = 40
+LEDGER = Path.home() / ".asa-r1-study-ledger.jsonl"  # ids, times and stops; no message texts
+MAX_PER_DAY = 20
 MAX_TOKENS = 100_000
 CLEAN_WINDOW = timedelta(minutes=15)
 SPACING_S = 110.0  # 35 demo requests per hour and visitor, 8,000 tokens per minute
 SESSION_QUERIES = 5  # a new demo session after so many
 ANSWER_TIMEOUT_S = 90.0
 LOG_LIMIT = 5000
+LOG_SLACK = timedelta(seconds=60)  # an answer's log lines end by then; the next query is sent later (SPACING_S)
+_429 = re.compile(r"(?<![\w-])429(?![\w-])")
 
 
 class Stop(Exception):
@@ -55,13 +63,15 @@ def dev_queries() -> list[dict[str, Any]]:
     return [rows[i] for i in order]
 
 
-def read_logs(since: datetime, account: str) -> list[dict[str, Any]]:
+def read_logs(since: datetime, account: str, until: datetime | None = None) -> list[dict[str, Any]]:
     """Model calls, 429s and model warnings of the live service since ``since``."""
     what = (
         f'resource.type="cloud_run_revision" AND resource.labels.service_name="{SERVICE}" '
         f'AND timestamp>="{since.isoformat()}" AND (jsonPayload.msg:"llm_call" OR '
         'jsonPayload.msg:"429" OR jsonPayload.msg:"fallback" OR httpRequest.status=429)'
     )
+    if until:
+        what += f' AND timestamp<="{until.isoformat()}"'
     gcloud = shutil.which("gcloud")
     if gcloud is None:
         raise Stop("gcloud is not available")
@@ -110,22 +120,70 @@ def canary_runs() -> list[dict[str, Any]]:
         raise Stop(f"canary runs cannot be read ({type(exc).__name__})") from None
 
 
+def model_call(row: dict[str, Any]) -> dict[str, Any] | None:
+    """The model call that a log line reports, if it reports one."""
+    try:
+        call = json.loads(str(row.get("jsonPayload", {}).get("msg", "")))
+    except ValueError:
+        return None
+    return call if isinstance(call, dict) and call.get("event") == "llm_call" else None
+
+
+def trouble(row: dict[str, Any]) -> str:
+    """Why this log line ends the day, or ""."""
+    call = model_call(row)
+    if call:
+        return "" if call.get("model") == MODEL else f"a live request used {call.get('model')}"
+    msg = str(row.get("jsonPayload", {}).get("msg", ""))
+    if row.get("httpRequest", {}).get("status") == 429 or _429.search(msg) or "fallback" in msg:
+        return f"429 or fallback in the live logs at {row.get('timestamp')}"
+    return ""
+
+
 def tokens_or_stop(rows: list[dict[str, Any]]) -> int:
-    """Tokens of the gpt-oss-20b calls in ``rows``. Raises Stop on another model, a fallback or a 429."""
-    total = 0
+    """Tokens of all live model calls in ``rows``. Raises Stop on another model, a fallback, a 429, no call at
+    all (today's canary makes some, so such logs are not complete) and at the daily limit."""
     for r in rows:
-        msg = str(r.get("jsonPayload", {}).get("msg", ""))
-        try:
-            call = json.loads(msg)
-        except ValueError:
-            call = {}
-        if isinstance(call, dict) and call.get("event") == "llm_call":
-            if call.get("model") != MODEL:
-                raise Stop(f"a live request used {call.get('model')}")
-            total += int(call["input_tokens"]) + int(call["output_tokens"])
-        elif r.get("httpRequest", {}).get("status") == 429 or "429" in msg or "fallback" in msg:
-            raise Stop(f"429 or fallback in the live logs at {r.get('timestamp')}")
+        if why := trouble(r):
+            raise Stop(why)
+    calls = [c for r in rows if (c := model_call(r))]
+    if not calls:
+        raise Stop("no model call in the live logs, not even the canary's")
+    try:
+        total = sum(int(c["input_tokens"]) + int(c["output_tokens"]) for c in calls)
+    except (KeyError, TypeError, ValueError):
+        raise Stop("a model call without a token count in the live logs") from None
+    if total >= MAX_TOKENS:
+        raise Stop(f"{total} tokens used today")
     return total
+
+
+def check_rows(work: Path, logs: list[dict[str, Any]], day: str = "") -> dict[str, dict[str, Any]]:
+    """Mark which answers another model gave, or that met a 429, from the log lines written while each was made.
+    Other visitors' calls in those seconds count too. Saves and returns the checks of the rows of ``day`` (all
+    unchecked rows without one)."""
+    checks, new = common.read_checks(work), {}
+    for r in common.read_lines(work / "transcripts.jsonl"):
+        if (r["at"][:10] != day) if day else (r["id"] in checks):
+            continue
+        began = datetime.fromisoformat(r["at"])
+        ended = began + timedelta(milliseconds=r["latency_ms"]) + LOG_SLACK
+        seen = [x for x in logs if began <= datetime.fromisoformat(x["timestamp"]) <= ended]
+        why = next((w for x in seen if (w := trouble(x))), "")
+        labels = [x.get("resource", {}).get("labels", {}) for x in seen]
+        new[r["id"]] = {
+            "clean": not why,
+            "why": why,
+            "calls": sum(model_call(x) is not None for x in seen),
+            "revision": next((b["revision_name"] for b in labels if b.get("revision_name")), "unknown"),
+        }
+    (work / "checks.json").write_text(json.dumps({**checks, **new}, indent=1), encoding="utf-8")
+    return new
+
+
+def is_429(exc: canary.CanaryError) -> bool:
+    """Whether the live product refused with HTTP 429 (the handshake says so only in its text)."""
+    return exc.http_status == 429 or bool(_429.search(str(exc)))
 
 
 def ask(base: str, token: str, query: str) -> dict[str, Any]:
@@ -160,6 +218,7 @@ def ask(base: str, token: str, query: str) -> dict[str, Any]:
                 break
     except Exception as exc:  # noqa: BLE001 - whatever went wrong, the shopper got no answer
         out["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+        out["capped"] = isinstance(exc, canary.CanaryError) and is_429(exc)
     finally:
         out["latency_ms"] = round((time.perf_counter() - started) * 1000)
         if sock is not None:
@@ -169,8 +228,26 @@ def ask(base: str, token: str, query: str) -> dict[str, Any]:
     return out
 
 
+def sent_or_stop(ledger: Path, done: list[dict[str, Any]], day: str) -> int:
+    """How many queries were sent on ``day``. Raises Stop when that day has ended, or when ``done`` lacks an answer."""
+    book = common.read_lines(ledger)
+    known = {e["id"] for e in book if "id" in e}
+    for r in done:  # answers from before the ledger existed
+        if r["id"] not in known:
+            common.append(ledger, {"id": r["id"], "at": r["at"]})
+    book = common.read_lines(ledger)
+    if why := next((e["stop"] for e in book if e.get("day") == day), None):
+        raise Stop(f"this day has ended already: {why}")
+    refused = {e["refused"] for e in book if "refused" in e}
+    lost = {e["id"] for e in book if "id" in e} - refused - {r["id"] for r in done}
+    if lost:
+        raise Stop(f"already sent, but not in this folder: {', '.join(sorted(lost))}")
+    return sum("id" in e and e["at"][:10] == day for e in book)
+
+
 def run(
-    out: Path,
+    work: Path,
+    ledger: Path,
     limit: int,
     logs: Callable[[datetime], list[dict[str, Any]]],
     asker: Callable[[str, str], dict[str, Any]],
@@ -180,36 +257,42 @@ def run(
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
     """Send up to ``limit`` queries. Returns why it ended."""
-    done = [json.loads(x) for x in out.read_text("utf-8").splitlines()] if out.exists() else []
+    out, start = work / "transcripts.jsonl", now()
+    day = start.date().isoformat()
+    since = min(start.replace(hour=0, minute=0, second=0, microsecond=0), start - CLEAN_WINDOW)
+    done = common.read_lines(out)
     seen = {r["id"] for r in done}
-    today = sum(r["at"][:10] == now().date().isoformat() for r in done)
-    todo = [q for q in dev_queries() if q["id"] not in seen][: max(min(limit, MAX_PER_DAY - today), 0)]
-    start = now()
-    token = ""
+    token, sent, used = "", 0, 0
     try:
+        left = MAX_PER_DAY - sent_or_stop(ledger, done, day)
+        todo = [q for q in dev_queries() if q["id"] not in seen][: max(min(limit, left), 0)]
         canary_or_stop(canaries(), start)
-        tokens_or_stop(logs(start - CLEAN_WINDOW))
+        used = tokens_or_stop(logs(since))
         for i, q in enumerate(todo):
-            if i:
-                sleep(SPACING_S)
-                if now().date() != start.date():
-                    raise Stop("a new UTC day began: its canary comes first")
-                used = tokens_or_stop(logs(start))
-                if used >= MAX_TOKENS:
-                    raise Stop(f"{used} tokens used")
             if i % SESSION_QUERIES == 0:
                 token = session()
             at = now().isoformat()
+            common.append(ledger, {"id": q["id"], "at": at})
+            sent += 1
             res = asker(token, q["query"])
             if res.pop("capped", False):
-                raise Stop("the demo limit was reached")  # says nothing about the query: not recorded
-            with out.open("a", encoding="utf-8") as f:
-                f.write(json.dumps({"id": q["id"], "at": at, "query": q["query"], **res}, ensure_ascii=False) + "\n")
+                common.append(ledger, {"refused": q["id"]})
+                raise Stop("the demo limit was reached")  # says nothing about the query: asked again another day
+            common.append(out, {"id": q["id"], "at": at, "query": q["query"], **res})
             print(i + 1, q["id"], len(res["cards"]), "cards", res["latency_ms"], "ms", res["error"] or "", flush=True)
-        used = tokens_or_stop(logs(start))
+            sleep(SPACING_S)  # also after the last one: its log lines have to arrive
+            rows = logs(since)
+            checks = check_rows(work, rows, day)
+            used = tokens_or_stop(rows)
+            if len(checks) >= 2 and not any(c["calls"] for c in checks.values()):
+                raise Stop("no model call in the live logs for any answer of today")
+            if now().date() != start.date():
+                raise Stop("a new UTC day began: its canary comes first")
     except (Stop, canary.CanaryError) as exc:
+        if sent or (isinstance(exc, canary.CanaryError) and is_429(exc)):
+            common.append(ledger, {"day": day, "stop": str(exc)})
         return f"stopped: {exc}"
-    return f"finished {len(todo)} queries, {used} tokens"
+    return f"finished {sent} queries, {used} tokens today by all live traffic"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -218,14 +301,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work-dir", required=True, type=Path)
     ap.add_argument("--account", required=True, help="Google account that may read the live logs")
     ap.add_argument("--limit", type=int, default=MAX_PER_DAY)
+    ap.add_argument("--check", action="store_true", help="only check the unchecked answers in the folder")
     a = ap.parse_args(argv)
-    work = a.work_dir.resolve()
-    if work.is_relative_to(REPO):
-        ap.error("--work-dir must be outside the repository: transcripts are not committed")
-    work.mkdir(parents=True, exist_ok=True)
+    work = common.work_dir(a.work_dir)
+    if a.check:
+        checks = common.read_checks(work)
+        times = [
+            datetime.fromisoformat(r["at"]) + timedelta(milliseconds=ms)
+            for r in common.read_lines(work / "transcripts.jsonl")
+            if r["id"] not in checks
+            for ms in (0, r["latency_ms"])
+        ]
+        if times:
+            for i, c in check_rows(work, read_logs(min(times), a.account, max(times) + LOG_SLACK)).items():
+                print(i, "ok" if c["clean"] else f"left out: {c['why']}", c["calls"], "calls", c["revision"])
+        return 0
     base = canary.DEFAULT_BASE_URL
     end = run(
-        work / "transcripts.jsonl",
+        work,
+        LEDGER,
         a.limit,
         lambda since: read_logs(since, a.account),
         lambda token, query: ask(base, token, query),

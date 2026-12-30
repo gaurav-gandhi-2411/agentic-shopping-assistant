@@ -18,6 +18,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+import common  # noqa: E402
 from judge import CLASSES, JUDGES, shown  # noqa: E402
 from run_dev import canary, dev_queries  # noqa: E402
 
@@ -64,6 +65,7 @@ def classify(
     query: dict[str, Any],
     verdicts: list[dict[str, Any]],
     freshness: dict[str, dict[str, Any]],
+    revision: str = "unknown",
 ) -> dict[str, Any]:
     """The classes of one transcript."""
     answer, cards = shown(row)
@@ -85,12 +87,13 @@ def classify(
         "query": row["query"],
         "answer": answer,
         "cards": [
-            {k: c.get(k) for k in ("display_name", "product_type", "price_inr", "store")}
+            {k: c.get(k) for k in ("prod_name", "product_type", "price_inr", "store", "over_budget")}
             for c in cards
         ],
         "gender": said["gender"],
         "budget": bool(said["has_budget"]),
         "category": query["stratum"],
+        "revision": revision,
         "judged": judged or failed,
         "classes": [c for c in (*CODE_CLASSES, *CLASSES) if found[c]],
         "stale_cards": sum(s is True for s in stale),
@@ -124,6 +127,7 @@ def tabulate(
                 "usable": c in CODE_CLASSES or (kappa is not None and kappa >= MIN_KAPPA),
                 "gender": by("gender"),
                 "budget": by("budget"),
+                "revision": by("revision"),
                 "examples": [x["id"] for x in hit[:5]],
             }
         )
@@ -137,20 +141,22 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--freshness", type=Path, default=None)
     a = ap.parse_args(argv)
 
-    def lines(name: str) -> list[dict[str, Any]]:
-        return [json.loads(x) for x in (a.work_dir / name).read_text("utf-8").splitlines()]
-
-    rows = lines("transcripts.jsonl")
+    work = common.work_dir(a.work_dir)
+    rows, left_out = common.usable(work)
+    checks = common.read_checks(work)
     votes: dict[str, dict[str, dict[str, Any]]] = {}
     for m in JUDGES:
-        for v in lines(f"judge_{m.replace(':', '_').replace('.', '')}.jsonl"):
+        for v in common.read_lines(work / f"judge_{m.replace(':', '_').replace('.', '')}.jsonl"):
             if v["judge"]:
                 votes.setdefault(v["id"], {})[m] = v["judge"]
     fresh = json.loads(a.freshness.read_text("utf-8")) if a.freshness else {}
     fresh = {s: {k: set(v) for k, v in d.items()} for s, d in fresh.items()}
     queries = {q["id"]: q for q in dev_queries()}
-    items = [classify(r, queries[r["id"]], list(votes.get(r["id"], {}).values()), fresh) for r in rows]
-    full = [v for v in votes.values() if len(v) == len(JUDGES)]
+    items = [
+        classify(r, queries[r["id"]], list(votes.get(r["id"], {}).values()), fresh, checks[r["id"]]["revision"])
+        for r in rows
+    ]
+    full = [v for r in rows if len(v := votes.get(r["id"], {})) == len(JUDGES)]
     kappas = {}
     for c in CLASSES:
         table = [[v[m][c] for m in JUDGES] for v in full]
@@ -160,6 +166,7 @@ def main(argv: list[str] | None = None) -> int:
     result = {
         "label": "LLM consensus of three local models, not human judgement",
         "transcripts": len(items),
+        "left_out": left_out,  # another model answered, or a 429 came in between
         "unjudged": len(items) - len(judged),
         "no_failure_found": sum(not x["classes"] for x in judged),
         "with_stale_row": sum(x["stale_cards"] > 0 for x in judged),
@@ -169,8 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         "classes": tabulate(judged, kappas),
         "items": items,
     }
-    (a.work_dir / "taxonomy.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), "utf-8")
-    md = [f"n={len(judged)} judged transcripts. {result['label']}.", ""]
+    (work / "taxonomy.json").write_text(json.dumps(result, ensure_ascii=False, indent=1), "utf-8")
+    md = [f"n={len(judged)} judged transcripts, {len(left_out)} left out. {result['label']}.", ""]
     md += ["| class | count | share (95%) | with a stale row | kappa | all three agree | usable |"]
     md += ["|---|---|---|---|---|---|---|"]
     for r in result["classes"]:
@@ -181,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
             f"| {r['class']} | {r['count']} | {r['share']:.0%} ({lo:.0%} to {hi:.0%}) "
             f"| {r['with_stale_row']} | {kappa} | {same} | {'yes' if r['usable'] else 'no'} |"
         )
-    (a.work_dir / "taxonomy.md").write_text("\n".join(md) + "\n", "utf-8")
+    (work / "taxonomy.md").write_text("\n".join(md) + "\n", "utf-8")
     print("\n".join(md))
     return 0
 

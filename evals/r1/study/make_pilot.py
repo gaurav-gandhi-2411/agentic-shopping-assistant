@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import common  # noqa: E402
 from judge import CLASSES, JUDGES  # noqa: E402
 
 
@@ -45,13 +46,17 @@ CASES: dict[str, tuple[str, str, list[dict[str, Any]], set[str]]] = {
 }  # fmt: skip
 
 
-def main() -> int:
+def main(argv: list[str]) -> int:
     """Write the exchanges, or compare the verdicts with the known answers."""
-    work = Path(sys.argv[1])
-    if "--score" not in sys.argv:
+    work = common.work_dir(Path(argv[0]))
+    if "--score" not in argv:
+        if {r["id"] for r in common.read_lines(work / "transcripts.jsonl")} - set(CASES):
+            raise SystemExit(f"{work} holds real answers: use another folder")
         rows = [{"id": i, "query": q, "answer": a, "error": None, "cards": c} for i, (q, a, c, _) in CASES.items()]
         text = "\n".join(json.dumps(r) for r in rows) + "\n"
         (work / "transcripts.jsonl").write_text(text, encoding="utf-8")
+        checks = {i: {"clean": True, "why": "", "calls": 0, "revision": "invented"} for i in CASES}
+        (work / "checks.json").write_text(json.dumps(checks), encoding="utf-8")
         return 0
     votes: dict[str, list[dict[str, Any]]] = {i: [] for i in CASES}
     for m in JUDGES:
@@ -70,4 +75,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
