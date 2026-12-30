@@ -10,10 +10,16 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
+import pandas as pd
 import pytest
 
+from src.agents.graph import build_graph
 from src.agents.intent_parser import merge_with_context, parse_intent
+from src.agents.wearer import KIDS_ANSWER
+from src.catalogue.suits import is_suit_row
+from src.memory.conversation import ConversationMemory
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES: list[dict[str, Any]] = [
@@ -92,3 +98,95 @@ def test_words_that_only_look_like_a_relative_or_a_suit(query: str) -> None:
     intent = parse_intent(query)
     assert intent.gender is None
     assert intent.garment_type not in ("suit", "ethnic_suit", "western_suit")
+
+
+@pytest.mark.parametrize(
+    ("query", "gender"),
+    [
+        ("traditional punjabi dress for mehendi", "women"),
+        ("traditional dress for men", "men"),
+        ("ethnic dress for my brother", "men"),
+    ],
+)
+def test_an_ethnic_dress_is_for_women_unless_the_message_says_otherwise(query: str, gender: str) -> None:
+    """As before, when "dress" meant the western garment and only women's items came back."""
+    assert parse_intent(query).gender == gender
+
+
+@pytest.mark.parametrize(
+    ("title", "product_type", "gender", "kinds"),
+    [
+        ("Red Embroidered Velvet Straight Suit With Dupatta", "suits", "women", {"suit", "ethnic_suit"}),
+        ("Yellow Cotton Suit Set For Women", "Suit Sets", "women", {"suit", "ethnic_suit"}),
+        ("MLS PATHANI SUIT", "PATHANI SUIT", "men", {"suit", "ethnic_suit"}),
+        ("Black Suit | TULA", "Fashion", "men", {"suit", "western_suit"}),
+        ("MLS Designer 5Pcs", "Tuxedo", "men", {"suit", "western_suit"}),
+        ("Pink Printed Night Suit", "Night Suit", "women", set()),
+        ("Cotton Nightsuit Set", "nightwear", "women", set()),
+        ("Black Tracksuit", "Fashion", "men", set()),
+        ("Men's Black Solid Imported Suiting Blazer", "blazer", "men", set()),
+        ("Green Cotton Dupatta", "dupatta", "women", set()),
+    ],
+)
+def test_which_rows_are_suits(title: str, product_type: str, gender: str, kinds: set[str]) -> None:
+    got = {k for k in ("suit", "ethnic_suit", "western_suit") if is_suit_row(k, title, product_type, gender)}
+    assert got == kinds
+
+
+CONFIG: dict[str, Any] = {
+    "agent": {"max_iterations": 3},
+    "memory": {"recent_turns": 6, "summary_trigger_turns": 12},
+    "retrieval": {"final_k": 5},
+}
+
+
+def _ask(query: str) -> tuple[dict[str, Any], MagicMock]:
+    """One message through the real graph, with a fake retriever and a model that routes everything to search."""
+    row = {
+        "prod_name": "Plain Kurta", "display_name": "Plain Kurta", "detail_desc": "", "facets": {},
+        "gender": "men", "colour_group_name": "Black", "product_type_name": "kurta", "price_inr": 999.0,
+        "department_name": "N/A", "index_group_name": "N/A", "garment_group_name": "N/A", "store": "jadeblue",
+    }
+    retriever = MagicMock()
+    retriever.search.return_value = []
+    llm = MagicMock()
+    llm.generate.return_value = json.dumps({"action": "search", "query": query, "filters": {}})
+    llm.chat.return_value = "Nothing."
+    frame = pd.DataFrame([{**row, "article_id": t, "product_type_name": t} for t in ("kurta", "dress", "dupatta")])
+    agent = build_graph(retriever, frame, llm, CONFIG, streaming_mode=False)
+    out = agent.invoke({
+        "messages": [{"role": "user", "content": query}], "user_query": query, "current_plan": None,
+        "retrieved_items": [], "filters": {}, "tool_calls": [], "final_answer": None, "iteration": 0,
+        "new_items_this_turn": False, "out_of_catalogue": False, "_memory": ConversationMemory(llm, CONFIG),
+    })
+    return out, retriever
+
+
+def test_a_kids_request_gets_the_plain_answer_and_no_search() -> None:
+    out, retriever = _ask("need kids wear for diwali")
+    assert out["final_answer"] == KIDS_ANSWER
+    retriever.search.assert_not_called()
+
+
+def _first_filters(retriever: MagicMock) -> dict[str, Any]:
+    return retriever.search.call_args_list[0].kwargs["filters"] or {}
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("mama ji ki side profiles ke liye kuch design ideas hai, stylish aur sober chahiye", {"gender": "men"}),
+        ("reception suit", {"product_type_name": "suit"}),
+        ("three piece suit for men", {"product_type_name": "western_suit", "gender": "men"}),
+        ("find me nice dupattas", {"product_type_name": "dupatta", "gender": "women"}),
+    ],
+)
+def test_the_search_is_limited_to_what_was_understood(query: str, expected: dict[str, str]) -> None:
+    _, retriever = _ask(query)
+    assert expected.items() <= _first_filters(retriever).items()
+
+
+def test_an_ethnic_dress_is_not_searched_as_a_western_dress() -> None:
+    _, retriever = _ask("find a traditional punjabi dress")
+    assert "product_type_name" not in _first_filters(retriever)
+    assert "dress" not in retriever.search.call_args_list[0].args[0]

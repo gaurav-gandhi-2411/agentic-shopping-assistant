@@ -846,13 +846,9 @@ class TestMultiGarmentConjunctionSplit:
 
     def test_conjunction_outside_garment_context_no_split(self) -> None:
         """An "and" that has nothing to do with garment nouns at all (store
-        names) must not produce a spurious secondary — identical to this
-        query's pre-fix garment_type resolution (plural "tops" doesn't match
-        the singular "\\btop\\b" rule; a separate, pre-existing gap outside
-        this fix's scope — see TestStoreFilter.test_multiple_stores, which
-        exercises this exact query for store_filter only)."""
+        names) must not produce a spurious secondary."""
         intent = parse_intent("compare tops on myntra and snitch")
-        assert intent.garment_type is None
+        assert intent.garment_type == "top"
         assert intent.garment_type_secondary is None
 
     def test_secondary_not_inherited_across_turns(self) -> None:
