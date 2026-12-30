@@ -117,37 +117,62 @@ _GOLD_BEFORE_RE = re.compile(r"\bgold\s+$", re.IGNORECASE)
 _OFF_AFTER_RE = re.compile(r"\s*(?:ka\s+|ki\s+)?(?:off|discount|cashback|coupon|voucher|gift\s*card|chhoot)\b", re.IGNORECASE)
 _OFF_BEFORE_RE = re.compile(r"\b(?:flat|save|saving|discount\s+of|cashback\s+of|off)\s*$", re.IGNORECASE)
 _ID_BEFORE_RE = re.compile(
-    r"\b(?:size|sizes|uk|us|eu|no|number|nos|code|style|sku|pin|pincode|zip|article|item|model|order|id|phone|mobile|age|aged|height"
+    r"\b(?:(?:code|style|sku|article|item|model|order|id)\b\.?(?:\s|:|#|\b(?:is|of|no|number)\b)*$"
+    # "Size under 100" is a measure, "any item under 500" above is a request.
+    r"|(?:size|sizes|uk|us|eu|no|number|nos|pin|pincode|zip|phone|mobile|age|aged|height"
     r"|weight|waist|chest|bust|hips?|shoulder|length|levis|levi's)\b\.?"
-    r"(?:\s|:|#|\b(?:is|of|no|number|under|below|around|about|up\s*to|max|between|within|less\s+than)\b)*$",
+    r"(?:\s|:|#|\b(?:is|of|no|number|under|below|around|about|up\s*to|max|between|within|less\s+than)\b)*$)",
     re.IGNORECASE,
 )
 _INCOME_BEFORE_RE = re.compile(r"\b(?:salary|earn(?:s|ing)?|income|package|won)\s+(?:is\s+|of\s+)?$", re.IGNORECASE)
 _THAT_ONE_RE = re.compile(r"\b(?:this|that)\s*$", re.IGNORECASE)  # "is this ₹4,999 kurta cotton": a product, not a budget
 
 
-# The part of the message that holds the amount is about something else than what to buy: the shop's terms, taking a
-# budget back, or the price of a product that is already there. Every other stated amount counts: a budget that is missed
-# shows products the shopper cannot pay, one too many shows fewer products.
+_OTHER_SCRIPT_RE = re.compile(r"[^\W\d_a-z]", re.IGNORECASE)  # letters whose words are in none of the word lists
+# An amount that is about something else than what to buy. A budget that is missed shows products the shopper cannot pay,
+# one too many shows fewer products. So the amount counts unless its part of the message has one of these shapes.
 _CLAUSE_END_RE = re.compile(r"[?!;\n]|[.,](?!\d)|\b(?:also|but\s+show)\b", re.IGNORECASE)
-_NO_BUDGET_CLAUSE_RE = re.compile(
-    # A question about the terms. "Return gift under 500" and "need delivery by friday, under 2000" are requests.
-    r"\b(?:(?:is|are|do|does|what|how|when|kya)\b.*\b(?:returns?(?!\s+gifts?)|returned|returnable|refunds?|refundable|exchanges?"
-    r"|shipping|deliver(?:y|ed)?|cod|emi|orders)"
-    r"|(?:shipping|delivery)\s+on\s+orders|policy|charges?|fees?|gst|customs"
-    r"|cancel|ignore|forget|undo|scrap|remove|(?:drop|clear)(?!.*\bto\b)|no\s+budget|anything\s+but"
-    r"|have\s+to\s+pay|had\s+to\s+pay|pay\b.*\b(?:now|online|later|upfront|advance)"
-    r"|(?:is|was|are|were)\s+(?:it|this|that|these|those|the\s+(?:price|cost|first|second|third|last))"
-    r"|(?:it|this|that|one|first|second|third|last)\s+(?:costs?|was|is\s+priced))\b",
+# 1. A question about the shop's terms: one of the terms, and no word beyond these lists. Any other word is a request.
+_TERMS = frozenset(
+    "return returns returned returnable refund refunds refundable exchange exchanges shipping delivery deliver delivered cod emi"
+    " policy charge charges fee fees gst customs discount coupon".split()
+)
+_ABOUT_TERMS = _TERMS | frozenset(
+    "is are do does did can could will what whats how much when which kya you your u i we the a an any of on for if my it there"
+    " take accept give allow allowed available free cash possible apply applies get pay have has orders order items item products"
+    " product purchase under below less than up to upto above over max minimum at rs inr rupees ka ki ke se kam par pe hai hota hoti"
+    " milta milti milega milegi kab aayega andar tak".split()
+)
+_LEAD_IN = r"(?:\s+(?:my|the|that|this|old|previous|budget|limit|cap|filter|price|of|to\s+be|under|below|upto|around|about|only|just|still|really))*"
+_NOT_A_BUDGET_RE = re.compile(
+    # 2. Taking a budget back: "forget the 2k budget", "remove the under 1000 filter".
+    rf"(?:(?<!not\s)(?<!dont\s)(?<!don't\s)(?<!never\s)\b(?:cancel|ignore|forget|undo|scrap|remove|drop|clear|anything\s+but){_LEAD_IN}"
+    # 3. The price of a product that is already there, or a payment.
+    rf"|\b(?:is|was|are|were)\s+(?:it|this|that|these|those|the\s+(?:price|cost)|the\s+(?:first|second|third|last)(?:\s+one)?){_LEAD_IN}"
+    rf"|\b(?:it|this|that|one|first|second|third|last)\s+(?:costs?|was|is\s+priced(?:\s+at)?){_LEAD_IN}"
+    r"|\b(?:have|had)\s+to\s+pay)\s*(?:₹|rs\.?|inr)?\s*$",
     re.IGNORECASE,
 )
+_PAY_BEFORE_RE = re.compile(r"\bpay\s*(?:₹|rs\.?|inr)?\s*$", re.IGNORECASE)
+_PAY_AFTER_RE = re.compile(r"\s*(?:now|online|later|upfront|(?:in\s+)?advance)\b", re.IGNORECASE)
 
 
-def _clause(text: str, start: int, end: int) -> str:
-    """The part of the message between punctuation that holds the amount."""
+def _about_something_else(text: str, start: int, end: int) -> bool:
+    """Is the amount at ``text[start:end]`` about terms, a budget taken back, or a price that is already there?"""
+    before, after = _clause(text, start, end)
+    if _NOT_A_BUDGET_RE.search(before) or (_PAY_BEFORE_RE.search(before) and _PAY_AFTER_RE.match(after)):
+        return True
+    if _OTHER_SCRIPT_RE.search(before + after):
+        return False
+    words = set(re.findall(r"[a-z]+", f"{before} {after}".lower().replace("'", "")))
+    return bool(words & _TERMS) and words <= _ABOUT_TERMS
+
+
+def _clause(text: str, start: int, end: int) -> tuple[str, str]:
+    """What stands before and after the amount in its part of the message (between punctuation)."""
     left = max((m.end() for m in _CLAUSE_END_RE.finditer(text, max(start - WINDOW, 0), start)), default=max(start - WINDOW, 0))
     right = _CLAUSE_END_RE.search(text, end)
-    return text[left : min(right.start() if right else len(text), end + WINDOW)]
+    return text[left:start], text[end : min(right.start() if right else len(text), end + WINDOW)]
 
 
 def _value(m: re.Match[str], i: int, fallback: str | None = None) -> tuple[float, str | None]:
@@ -181,7 +206,7 @@ def _qualifies(text: str, start: int, end: int, value: float, *, marked: bool, a
     before, after = text[max(start - WINDOW, 0) : start], text[end : end + WINDOW]
     if not 0 < value <= MAX_AMOUNT:
         return False
-    if _NO_BUDGET_CLAUSE_RE.search(_clause(text, start, end)):
+    if _about_something_else(text, start, end):
         return False
     if _OFF_AFTER_RE.match(after) or _OFF_BEFORE_RE.search(before):
         return False
@@ -242,7 +267,6 @@ _REPLACING = frozenset(
     " can do go up down reduce lower raise increase decrease change bump stretch cut bring bhai yaar thanks karo kar kardo".split()
 )
 _NUMBER_RE = re.compile(_DIGITS)
-_OTHER_SCRIPT_RE = re.compile(r"[^\W\d_a-z]", re.IGNORECASE)  # letters whose words are not in _REPLACING
 
 
 def replacement(message: str) -> int | None:
@@ -254,5 +278,6 @@ def replacement(message: str) -> int | None:
     if len(numbers) != 1:
         return None
     value = parse_budget(f"under {numbers[0]}")
-    # Six digits that are no round amount: a pin code.
-    return None if value and value >= _LAKH and value % _THOUSAND else value
+    if value and value >= 10_000 and value % _HUNDRED not in (0, 99):
+        return None  # a code
+    return None if value and value >= _LAKH and value % _THOUSAND else value  # a pin code
