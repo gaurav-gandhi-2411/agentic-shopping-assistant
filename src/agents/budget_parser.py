@@ -152,7 +152,8 @@ _NOT_A_BUDGET_RE = re.compile(
     # 3. The price of a product that is already there, or a payment.
     rf"|\b(?:is|was|are|were)\s+(?:it|this|that|these|those|the\s+(?:price|cost)|the\s+(?:first|second|third|last)(?:\s+one)?){_LEAD_IN}"
     # "A saree that costs under 2000" describes what is wanted, so no "under" here.
-    r"|\b(?:it|this|that|one|first|second|third|last)\s+(?:costs?|was|is\s+priced(?:\s+at)?)(?:\s+(?:around|about|only|just|still|really))*"
+    r"|\b(?:it|this|that|one|first|second|third|last)\s+(?:costs?|was|is\s+priced(?:\s+at)?)(?:\s+(?:only|just|still|really))*"
+    r"|\b(?:it|this|(?:this|that|first|second|third|last)\s+one)\s+(?:costs?|was|is\s+priced(?:\s+at)?)\s+(?:around|about)"
     r"|\b(?:have|had)\s+to\s+pay)\s*(?:₹|rs\.?|inr)?\s*$",
     re.IGNORECASE,
 )
