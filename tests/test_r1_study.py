@@ -262,20 +262,10 @@ def test_the_token_limit_is_for_the_day_and_for_all_live_traffic(tmp_path: Path)
     assert "tokens" in w.run(5) and w.sent == []
 
 
-def _rerank(model: str = rd.MODEL, tokens: int | None = 1000) -> dict[str, Any]:
-    msg = {"event": "rerank", "outcome": "ok", "model": model, "prompt_tokens": tokens, "completion_tokens": 0 if tokens else None}
-    return {**_call(), "jsonPayload": {"msg": json.dumps(msg)}}
-
-
-def test_the_rerankers_calls_count_too(tmp_path: Path) -> None:
-    """They have a log line of their own. On 2026-12-29 they were 45,000 of 164,000 tokens and nothing counted them."""
-    assert rd.tokens_or_stop([_call(), _rerank(tokens=500)]) == 1500
-    assert rd.tokens_or_stop([_call(), _rerank(tokens=None)]) == 1000  # no reply, no tokens
-    with pytest.raises(rd.Stop, match="120b"):
-        rd.tokens_or_stop([_call(), _rerank("openai/gpt-oss-120b")])
-    w = World(tmp_path)
-    w.logs.append(_rerank(tokens=rd.MAX_TOKENS))
-    assert "tokens" in w.run(5) and w.sent == []
+def test_a_reranker_line_repeats_a_call_and_is_not_counted_again() -> None:
+    """The client logs every model call; the reranker logs its own once more (61 of 61 on 2026-12-29 and 30)."""
+    msg = {"event": "rerank", "outcome": "ok", "model": rd.MODEL, "prompt_tokens": 1000, "completion_tokens": 0}
+    assert rd.tokens_or_stop([_call(), {**_call(), "jsonPayload": {"msg": json.dumps(msg)}}]) == 1000
 
 
 def test_at_most_twenty_a_day_and_the_next_day_continues(tmp_path: Path) -> None:
@@ -422,7 +412,7 @@ def test_the_live_logs_are_asked_for_everything_that_matters(monkeypatch: pytest
     assert len(rd.read_logs(NOW, "me@example.com")) == 1
     what = calls[0][3]
     for part in (
-        'service_name="asa-stylist-api"', f'timestamp>="{NOW.isoformat()}"', 'msg:"llm_call"', 'msg:"rerank"', 'msg:"429"',
+        'service_name="asa-stylist-api"', f'timestamp>="{NOW.isoformat()}"', 'msg:"llm_call"', 'msg:"429"',
         'msg:"fallback"', "httpRequest.status=429",
     ):  # fmt: skip
         assert part in what

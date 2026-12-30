@@ -69,7 +69,7 @@ def read_logs(since: datetime, account: str, until: datetime | None = None) -> l
     """Model calls, 429s and model warnings of the live service since ``since``."""
     what = (
         f'resource.type="cloud_run_revision" AND resource.labels.service_name="{SERVICE}" '
-        f'AND timestamp>="{since.isoformat()}" AND (jsonPayload.msg:"llm_call" OR jsonPayload.msg:"rerank" OR '
+        f'AND timestamp>="{since.isoformat()}" AND (jsonPayload.msg:"llm_call" OR '
         'jsonPayload.msg:"429" OR jsonPayload.msg:"fallback" OR httpRequest.status=429)'
     )
     if until:
@@ -128,11 +128,7 @@ def model_call(row: dict[str, Any]) -> dict[str, Any] | None:
         call = json.loads(str(row.get("jsonPayload", {}).get("msg", "")))
     except ValueError:
         return None
-    if not isinstance(call, dict):
-        return None
-    if call.get("event") == "rerank" and call.get("model"):  # the reranker writes its own line; no reply: no tokens
-        return {**call, "input_tokens": call.get("prompt_tokens") or 0, "output_tokens": call.get("completion_tokens") or 0}
-    return call if call.get("event") == "llm_call" else None
+    return call if isinstance(call, dict) and call.get("event") == "llm_call" else None
 
 
 def trouble(row: dict[str, Any]) -> str:

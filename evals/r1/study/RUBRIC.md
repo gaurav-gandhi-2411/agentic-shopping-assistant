@@ -97,8 +97,6 @@ A class holds when at least 2 judges say so. At least 2 valid verdicts are neede
   - **Answers without a line in the live logs.** Some replies are fixed texts that no model wrote (three of the 39, all to
     messages with a budget). They count, but only once the logs show a later model call: until then the lines could be missing,
     and the answer stays unchecked, which judging refuses.
-  - **Token count.** The reranker logs its model calls in a line of its own, which the limit did not count. The first day
-    therefore used about 114,000 tokens, more than the 100,000 allowed. They count now.
   - A query whose answer was lost because the run was killed is kept and not sent again. It is left out: the study failed
     there, not the product.
 - **The product changes during the study.** The remaining queries are sent after the budget fix is live. Every class is
