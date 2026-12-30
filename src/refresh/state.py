@@ -233,16 +233,6 @@ def read_store_meta(path: Path) -> dict[str, dict]:
     return dict(header.get("store_meta") or {})
 
 
-def read_stores_with_rows(path: Path) -> frozenset[str]:
-    """Slugs that have at least one row in a state file (no vectors loaded). Raises ``StateError``."""
-    read_store_meta(path)  # same header and schema checks
-    try:
-        with np.load(path, allow_pickle=False) as z:
-            return frozenset(str(s) for s in np.unique(z["store"]))
-    except (OSError, ValueError, KeyError) as exc:
-        raise StateError(f"cannot read state file {path}: {exc}") from exc
-
-
 def read_rows_light(path: Path) -> list[tuple[str, str, str, dict]]:
     """``(store, article_id, content_hash, row)`` of every row, WITHOUT loading the vectors.
 
@@ -371,6 +361,8 @@ def _valid_position(meta: object) -> bool:
     if not isinstance(kind, str) or kind not in _CRAWL_KINDS or not isinstance(handles, dict):
         return False
     if not _is_page(meta.get("next_page")) or not _is_page(meta.get("page_next", 1)):
+        return False
+    if not _is_count(meta.get("previous_listed", 0)):
         return False
     if meta.get("coll") is not None and not _valid_collections(meta["coll"]):
         return False

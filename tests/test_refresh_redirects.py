@@ -229,7 +229,7 @@ def test_look_alike_and_odd_targets_are_refused_with_no_request(target: str) -> 
     assert len(net.urls) == before + 1, target  # no robots read, no request to the target
 
 
-def test_429_after_a_followed_redirect_obeys_stop_on_first_429_for_the_site() -> None:
+def test_a_429_after_a_followed_redirect_stops_both_hosts_of_the_site() -> None:
     sleeps: list[float] = []
     fx, net = world(
         {
@@ -238,35 +238,12 @@ def test_429_after_a_followed_redirect_obeys_stop_on_first_429_for_the_site() ->
         },
         sleeps,
     )
-    fx.stop_on_first_429.add(DOM)  # registered on the bare domain, the 429 comes from www
     res = started(fx)
     assert page(fx, f"https://{DOM}/x", res) is None
     assert res.status == rf.RATE_LIMITED and 5.0 not in sleeps
     assert net.count(f"https://{WWW}/x") == 1  # no retry
-
-
-def test_429_after_a_followed_redirect_keeps_the_one_wait_for_other_stores() -> None:
-    sleeps: list[float] = []
-    state = {"n": 0}
-
-    def handler(url: str) -> rf.HttpResponse:
-        if url.endswith("/robots.txt"):
-            return ROBOTS
-        if url == f"https://{DOM}/x":
-            return redir(f"https://{WWW}/x")
-        state["n"] += 1
-        return (
-            rf.HttpResponse(429, {"retry-after": "5"}, "")
-            if state["n"] == 1
-            else rf.HttpResponse(200, {}, "ok")
-        )
-
-    net = Net(handler)
-    fx = fetcher(net, sleeps)
-    res = started(fx)
-    resp = page(fx, f"https://{DOM}/x", res)
-    assert resp is not None and resp.status == 200 and 5.0 in sleeps
-    assert res.rate_limit_retries == 1
+    sent = len(net.urls)
+    assert page(fx, f"https://{DOM}/y", res) is None and len(net.urls) == sent
 
 
 def test_a_5xx_after_a_followed_redirect_uses_the_normal_retry_policy() -> None:

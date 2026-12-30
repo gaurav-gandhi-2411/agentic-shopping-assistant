@@ -29,7 +29,6 @@ from __future__ import annotations
 
 import http.client
 import json
-import re
 import string
 import threading
 import time
@@ -40,7 +39,6 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.message import Message
-from email.utils import parsedate_to_datetime
 from typing import IO, NamedTuple
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -61,7 +59,6 @@ ROBOTS_TOKEN = "StyleMaitriRefresh"  # product token matched against robots.txt 
 MAX_ITEMS = 100_000
 MAX_PAGES = MAX_ITEMS // FEED_PAGE_SIZE
 REQUEST_TIMEOUT_S = 20.0
-MAX_RETRY_AFTER_S = 60.0  # a longer ask than this stops the store instead of stalling the job
 MAX_5XX_RETRIES = 2
 BACKOFF_BASE_S = 2.0  # 5xx retry waits: 2 s, then 4 s
 MAX_CRAWL_DELAY_S = 30.0  # a larger robots Crawl-delay than this is treated as "do not crawl"
@@ -242,22 +239,6 @@ class DomainThrottle:
 GLOBAL_THROTTLE = DomainThrottle()
 
 
-def parse_retry_after(value: str | None, *, now: datetime | None = None) -> float | None:
-    """``Retry-After`` as seconds: delta-seconds or an HTTP-date. None when absent or unparseable."""
-    if not value:
-        return None
-    text = value.strip()
-    if re.fullmatch(r"\d+", text):
-        return float(text)
-    try:
-        when = parsedate_to_datetime(text)
-    except (TypeError, ValueError):
-        return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=timezone.utc)
-    return max(0.0, (when - (now or datetime.now(timezone.utc))).total_seconds())
-
-
 def has_challenge_marker(resp: HttpResponse) -> bool:
     """True when the body head carries a bot-management marker."""
     head = resp.body[:2000].lower()
@@ -280,7 +261,6 @@ class FetchResult:
     detail: str = ""
     fetched_at: str = ""
     items_fetched: int = 0  # distinct products fetched so far; kept when ``products`` is dropped
-    rate_limit_retries: int = 0  # 429 waits already spent on this store (policy: at most 1)
     # Hard cap on ``requests``: nothing is sent once it is reached, robots.txt, retries and
     # redirect hops included (``delta_fetch`` sets it). None: no cap.
     request_cap: int | None = None
@@ -321,9 +301,11 @@ class StoreFetcher:
         # _page checks every URL against them, not just /products.json: the delta fetch also reads
         # sitemaps, /products/<handle>.js|.json and collection pages (final review of #172).
         self._robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
-        # Domains whose first HTTP 429 stops the store (no Retry-After wait): stores allowed a
-        # budget above the run default (delta_fetch.RAISED_BUDGET_STORES) get no second chance.
-        self.stop_on_first_429: set[str] = set()
+        # What each host's robots.txt said ("" when it has none), for the link samples of the same
+        # run: they read it from the fetch summary instead of asking again.
+        self.robots_txt: dict[str, str] = {}
+        # Sites (bare host = www alias) that answered HTTP 429: nothing more is sent to them.
+        self._rate_limited: set[str] = set()
         self._site = ""  # current store's domain without "www."; set by _check_robots
         self._refused: dict[str, str] = {}  # host -> why its robots.txt refused the crawl
 
@@ -362,7 +344,19 @@ class StoreFetcher:
         domain = urlsplit(url).hostname or ""
         self._throttle.wait(domain)
         self.requests_by_domain[domain] = self.requests_by_domain.get(domain, 0) + 1
-        return self._get(url, self._headers, REQUEST_TIMEOUT_S)
+        resp = self._get(url, self._headers, REQUEST_TIMEOUT_S)
+        if resp.status == 429:
+            self._rate_limited.add(site_key(domain))
+        return resp
+
+    def _said_stop(self, url: str, result: FetchResult) -> bool:
+        """True (and ``result`` set) when the site already answered 429 in this run."""
+        host = urlsplit(url).hostname or ""
+        if site_key(host) not in self._rate_limited:
+            return False
+        result.status = RATE_LIMITED
+        result.detail = f"{host} answered HTTP 429 earlier in this run: no further request"
+        return True
 
     def _load_robots(self, domain: str, result: FetchResult) -> bool:
         """Read and store ``domain``'s robots.txt; False (with ``result`` set) when the store must stop.
@@ -375,6 +369,8 @@ class StoreFetcher:
         was refused, and that is the status an operator greps for); the store stops, fail closed.
         """
         url = f"https://{domain}/robots.txt"
+        if self._said_stop(url, result):
+            return False
         if self._capped(result, f"for robots.txt of {domain}"):
             return False
         try:
@@ -407,7 +403,7 @@ class StoreFetcher:
             result.status, result.detail = ROBOTS_UNREACHABLE, f"robots.txt HTTP {resp.status}"
             return False
         if resp.status >= 400:  # 404 etc.: no robots file means no rules
-            self._robots[domain] = None
+            self._robots[domain], self.robots_txt[domain] = None, ""
             return True
         parser = urllib.robotparser.RobotFileParser()
         parser.parse(resp.body.splitlines())
@@ -421,7 +417,7 @@ class StoreFetcher:
             return False
         if delay is not None:
             self._throttle.set_min_interval(domain, float(delay))
-        self._robots[domain] = parser
+        self._robots[domain], self.robots_txt[domain] = parser, resp.body
         return True
 
     def _check_robots(self, record: StoreRecord, result: FetchResult) -> bool:
@@ -566,9 +562,8 @@ class StoreFetcher:
             return None
         server_retries = 0
         hops = 0
-        # By site, not exact host: libas's sitemap children are on www.libas.in.
-        stop_sites = {site_key(d) for d in self.stop_on_first_429}
-        max_429_waits = 0 if site_key(urlsplit(url).hostname or "") in stop_sites else 1
+        if self._said_stop(url, result):
+            return None
         if self._capped(result, "for another page"):
             return None
         while True:
@@ -600,24 +595,13 @@ class StoreFetcher:
                 if self._capped(result, "to follow a redirect"):  # its robots.txt took the last
                     return None
                 continue
-            if resp.status == 429:
-                header = resp.headers.get("retry-after")
-                wait = parse_retry_after(header, now=self._now())
-                if (
-                    result.rate_limit_retries >= max_429_waits
-                    or wait is None
-                    or wait > MAX_RETRY_AFTER_S
-                    or (result.request_cap is not None and result.requests >= result.request_cap)
-                ):
-                    result.status = RATE_LIMITED
-                    result.detail = (
-                        f"HTTP 429, Retry-After={header!r}, after {result.rate_limit_retries} "
-                        f"retry; {result.items_fetched} items fetched before stopping"
-                    )
-                    return None
-                result.rate_limit_retries += 1
-                self._sleep(wait)  # the retry still goes through the per-domain limiter
-                continue
+            if resp.status == 429:  # never waited for or retried, whatever Retry-After says
+                result.status = RATE_LIMITED
+                result.detail = (
+                    f"HTTP 429, Retry-After={resp.headers.get('retry-after')!r}; "
+                    f"{result.items_fetched} items fetched before stopping"
+                )
+                return None
             if resp.status >= 500 and not has_challenge_marker(resp):
                 if server_retries < MAX_5XX_RETRIES:
                     if self._capped(result, f"to retry after HTTP {resp.status}", BUDGET_USED_5XX):
