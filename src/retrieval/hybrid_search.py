@@ -19,6 +19,7 @@ from src.catalogue.cleaning import (
 )
 from src.catalogue.fashion_allowlist import fashion_verdicts
 from src.catalogue.hygiene import non_fashion_filter_enabled, retype_dupatta, retype_enabled
+from src.catalogue.suits import SUIT_TYPES, is_suit_row
 from src.config.store_registry import include_non_public, public_stores
 from src.config.stores import get_inactive_stores
 from src.refresh.gender_hygiene import (
@@ -487,6 +488,7 @@ class HybridRetriever:
         # Runs AFTER the allowlist scan above so the allowlist census is unchanged by it.
         self._orig_cols: dict[str, list] = {}
         self._fixed_cols: dict[str, list] = {}
+        self._suit_masks: dict[tuple[str, bool, bool], pd.Series] = {}
         self._hygiene_on: dict[str, bool] = {"retype": False, "gender": False}
         self._init_hygiene_corrections()
         self._sync_hygiene(retype_enabled(), gender_fix_enabled())
@@ -498,6 +500,18 @@ class HybridRetriever:
         self._dense_id_to_pos: dict[str, int] = {
             str(aid): i for i, aid in enumerate(self.dense.article_ids)
         }
+
+    def _suit_mask(self, kind: str) -> pd.Series:
+        """Rows that are this kind of suit, by title, type and gender. Computed once per kind and set of corrections."""
+        key = (kind, self._hygiene_on["retype"], self._hygiene_on["gender"])
+        if key not in self._suit_masks:
+            df = self.catalogue_df
+            blank = [""] * len(df)
+            cols = [df[c] if c in df.columns else blank for c in ("prod_name", "product_type_name", "gender")]
+            self._suit_masks[key] = pd.Series(
+                [is_suit_row(kind, *row) for row in zip(*cols, strict=True)], index=df.index, dtype=bool
+            )
+        return self._suit_masks[key]
 
     def _init_hygiene_corrections(self) -> None:
         """Compute the corrected ``product_type_name`` / ``gender`` columns once and log counts."""
@@ -720,9 +734,13 @@ class HybridRetriever:
         sparse_allowed_ids: np.ndarray | None = None
         type_filter_val = (filters or {}).get("product_type_name")
         type_mask: pd.Series | None = None
+        suit_mask: pd.Series | None = None
         if type_filter_val is not None and "product_type_name" in self.catalogue_df.columns:
             pt_col = self.catalogue_df["product_type_name"].str.lower()
-            type_mask = pt_col == type_filter_val.lower()
+            if type_filter_val.lower() in SUIT_TYPES:
+                type_mask = suit_mask = self._suit_mask(type_filter_val.lower())
+            else:
+                type_mask = pt_col == type_filter_val.lower()
             if "prod_name" in self.catalogue_df.columns:
                 not_material = ~self.catalogue_df["prod_name"].fillna("").apply(
                     is_fabric_bolt_text
@@ -877,6 +895,9 @@ class HybridRetriever:
                 ):
                     continue
 
+            if suit_mask is not None and not suit_mask[article_id]:
+                continue  # belt-and-suspenders on the type mask above
+
             if remaining_filters:
                 price_min = remaining_filters.get("price_min")
                 price_max = remaining_filters.get("price_max")
@@ -884,6 +905,7 @@ class HybridRetriever:
                     k: v
                     for k, v in remaining_filters.items()
                     if k not in ("price_min", "price_max")
+                    and not (k == "product_type_name" and str(v).lower() in SUIT_TYPES)  # in the mask above
                 }
 
                 if facet_filters and not all(

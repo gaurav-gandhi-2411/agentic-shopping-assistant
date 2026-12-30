@@ -4,14 +4,17 @@ IntentParser (F3) — deterministic, zero-LLM query → structured intent.
 parse_intent(raw_query) → IntentV1
 merge_with_context(intent, session_context) → IntentV1
 
-Intentionally has ZERO project imports so it can be tested and used in
-isolation without loading the catalogue, index, or LLM layers.
+Imports only two project modules, both standard library only (wearer, suits), so it can be
+tested and used in isolation without loading the catalogue, index, or LLM layers.
 """
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+
+from src.agents.wearer import for_kids_only, wearer_gender
+from src.catalogue.suits import suit_in_message
 
 # ---------------------------------------------------------------------------
 # Result dataclass
@@ -56,6 +59,8 @@ class IntentV1:
     # ever reads `garment_type` — this field is purely additive, never
     # changes garment_type's own type or meaning.
     garment_type_secondary: str | None = None
+    # The clothes are for a child and nobody else; the catalogue's kids' items are never shown.
+    for_kids: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +129,7 @@ _GARMENT_RULES: list[tuple[str, str]] = [
     # needed. Mirrors src/catalogue/normalizer.py's identical rule.
     (r"\bskorts?\b", "skort"),
     (r"\bminiskirt\b|\bmini skirt\b", "skirt"),
-    (r"\bskirt\b", "skirt"),
+    (r"\bskirts?\b", "skirt"),
     (r"\btrouser\b|\btrousers\b|\bpants\b|\bchino\b|\bchinos\b", "trousers"),
     (r"\bjean\b|\bjeans\b|\bdenim\b", "jeans"),
     # Wave 9 activewear vocabulary (2026-07-24, multi-garment "X and Y" fix
@@ -143,14 +148,14 @@ _GARMENT_RULES: list[tuple[str, str]] = [
     (r"\bleggings?\b", "leggings"),
     (r"\bjoggers?\b|\bsweatpants?\b", "joggers"),
     (r"\bsarees?\b|\bsari\b", "saree"),
-    (r"\blehenga\b", "lehenga"),
-    (r"\banarkali\b", "anarkali"),
-    (r"\bsharara\b", "sharara"),
-    (r"\bpalazzo\b", "palazzo"),
-    (r"\bkurti\b", "kurti"),
-    (r"\bkurta\b", "kurta"),
-    (r"\bdupatta\b", "dupatta"),
-    (r"\bsalwar\b", "salwar"),
+    (r"\blehengas?\b", "lehenga"),
+    (r"\banarkalis?\b", "anarkali"),
+    (r"\bshararas?\b", "sharara"),
+    (r"\bpalazzos?\b", "palazzo"),
+    (r"\bkurtis?\b", "kurti"),
+    (r"\bkurtas?\b", "kurta"),
+    (r"\bdupattas?\b", "dupatta"),
+    (r"\bsalwars?\b", "salwar"),
     # 2026-07-24 fix (multi-garment "X and Y" test coverage): "churidar" had
     # NO garment_type resolution at all — neither here nor in
     # src/catalogue/normalizer.py (verified: zero catalogue rows have
@@ -169,17 +174,17 @@ _GARMENT_RULES: list[tuple[str, str]] = [
     (r"\bjumpsuit\b|\bplaysuit\b", "jumpsuit"),
     (r"\bblazers?\b", "blazer"),
     (
-        r"\bjacket\b|\bcoat\b|\bbomber\b|\bpuffer\b|\bwindcheater\b|\bparka\b|\banorak\b",
+        r"\bjackets?\b|\bcoats?\b|\bbomber\b|\bpuffer\b|\bwindcheater\b|\bparka\b|\banorak\b",
         "outerwear",
     ),
     (r"\bsweater\b|\bsweatshirt\b|\bhoodie\b|\bcardigan\b|\bknitwear\b", "knitwear"),
     (r"\bdress(?:es)?\b|\bgown\b", "dress"),
     # Negative lookbehind prevents matching the "shirt" fragment inside "t-shirt"/"tshirt".
-    (r"(?<!t-)(?<!t)\bshirt\b", "shirt"),
-    (r"\bblouse\b", "blouse"),
-    (r"\btunic\b", "tunic"),
-    (r"\bt-shirt\b|\btshirt\b|\btee\b", "top"),
-    (r"\btop\b", "top"),
+    (r"(?<!t-)(?<!t)\bshirts?\b", "shirt"),
+    (r"\bblouses?\b", "blouse"),
+    (r"\btunics?\b", "tunic"),
+    (r"\bt-?shirts?\b|\btees?\b", "top"),
+    (r"\btops?\b", "top"),
     (r"\bvest\b|\btank\b", "vest"),
     (
         r"\bfootwear\b|\bshoe\b|\bshoes\b|\bsandal\b|\bsandals\b|\bsneaker\b|\bsneakers\b"
@@ -216,9 +221,9 @@ _GARMENT_RULES: list[tuple[str, str]] = [
     (r"\bjhumkas?\b", "jhumka"),
     (r"\bjewellery\b|\bjewelry\b", "jewellery"),
     (r"\bco-?ord\b", "coord"),
-    (r"\bkaftan\b", "kaftan"),
+    (r"\bkaftans?\b", "kaftan"),
     (r"\bbodysuit\b|\blingerie\b|\bbra\b", "innerwear"),
-    (r"\bnightgown\b|\bnight\s+gown\b|\bpyjama\b|\bpajama\b|\bnightsuit\b", "nightwear"),
+    (r"\bnightgown\b|\bnight\s+gown\b|\bpyjama\b|\bpajama\b|\bnight\s?suits?\b", "nightwear"),
     # 2026-07-11 catalogue-gap follow-up: the catalogue's single sherwani was
     # given its own product_type_name facet (scripts/patch_thin_category_
     # facets.py) so a "sherwani for X" query can hard-filter to it instead of
@@ -246,43 +251,22 @@ _BARRIER_RE = re.compile(r"\b(for|under|with|to)\b", re.IGNORECASE)
 # checked "kurta" as a women-marker before the explicit "men" rule).
 # ---------------------------------------------------------------------------
 
-_GENDER_MAP: list[tuple[str, str]] = [
-    # Explicit women signals — checked before men to avoid "women" containing
-    # "men" substring (moot under \b word-boundary regex, but kept as belt-
-    # and-braces since it costs nothing).
-    (
-        r"\bwomen\b|\bwoman\b|\bwomens\b|\bwomen's\b|\bwoman's\b"
-        r"|\bladies\b|\bfemale\b|\bgirl\b|\bher\b|\bshe\b",
-        "women",
-    ),
-    (
-        r"\bfor\s+(?:my\s+)?wife\b|\bfor\s+(?:my\s+)?girlfriend\b"
-        r"|\bfor\s+(?:my\s+)?mum\b|\bfor\s+(?:my\s+)?mom\b|\bfor\s+(?:my\s+)?daughter\b",
-        "women",
-    ),
-    # Explicit men signals
-    (r"\bmen\b|\bman\b|\bmens\b|\bmen's\b|\bmale\b|\bhim\b|\bhe\b", "men"),
-    (
-        r"\bfor\s+(?:my\s+)?husband\b|\bfor\s+(?:my\s+)?boyfriend\b"
-        r"|\bfor\s+(?:my\s+)?dad\b|\bfor\s+(?:my\s+)?father\b"
-        r"|\bfor\s+(?:my\s+)?son\b|\bfor\s+(?:my\s+)?brother\b",
-        "men",
-    ),
-    # Garment-implied fallback (only reached when no explicit gender word
-    # matched above). "kurta" is deliberately excluded — this catalogue
-    # stocks men's kurtas (see gold_020/gold_028 in the strict gold set), so
-    # it is NOT a reliable gender signal; "kurti" is a genuinely women-
-    # specific term and stays.
-    (r"\bsherwani\b|\bbandhgala\b", "men"),
-    (
-        r"\bsarees?\b|\bkurti\b|\blehenga\b|\bdupatta\b"
-        r"|\banarkali\b|\bsharara\b|\bpalazzo\b",
-        "women",
-    ),
+# Said outright. "her"/"him" come last: in "for her husband" the husband is the wearer.
+_STATED_GENDER: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\bwomen\b|\bwoman\b|\bwomens\b|\bladies\b|\bfemale\b|\bgirl\b"), "women"),
+    (re.compile(r"\bmen\b|\bman\b|\bmens\b|\bmale\b"), "men"),
 ]
-
 _COMPILED_GENDER: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(pattern, re.IGNORECASE), gender) for pattern, gender in _GENDER_MAP
+    (re.compile(r"\bher\b|\bshe\b"), "women"),
+    (re.compile(r"\bhim\b|\bhe\b"), "men"),
+    # Garment-implied fallback. "kurta" is deliberately excluded: this catalogue stocks men's kurtas too.
+    (re.compile(r"\bsherwanis?\b|\bbandhgalas?\b"), "men"),
+    (
+        re.compile(
+            r"\bsarees?\b|\bkurtis?\b|\blehengas?\b|\bdupattas?\b|\banarkalis?\b|\bshararas?\b|\bpalazzos?\b"
+        ),
+        "women",
+    ),
 ]
 
 # ---------------------------------------------------------------------------
@@ -699,6 +683,18 @@ _MORE_RE = re.compile(r"\bshow\s+me\s+more\b", re.IGNORECASE)
 # ---------------------------------------------------------------------------
 
 
+# In Indian English "traditional dress" means ethnic clothes; the catalogue's "dress" type is western dresses.
+_ETHNIC_DRESS_RE = re.compile(
+    r"\b(?:traditional|ethnic|desi|punjabi|rajasthani|gujarati|marathi|bengali|south\s+indian|indian)"
+    r"\s+(?:(?:punjabi|rajasthani|gujarati|marathi|bengali|indian|wedding|ethnic)\s+)?dress(?:es)?$"
+)
+
+
+def asks_for_ethnic_dress(text: str) -> bool:
+    """True for "traditional punjabi dress": clothes in general, not the western garment."""
+    return any(_ETHNIC_DRESS_RE.search(text.lower()[: m.end()]) for m in re.finditer(r"dress(?:es)?\b", text.lower()))
+
+
 def _extract_garment_type(text_lower: str) -> str | None:
     """Run compound-term lookup then position-aware garment rule scan.
 
@@ -718,7 +714,12 @@ def _extract_garment_type(text_lower: str) -> str | None:
     matches: list[tuple[int, str]] = []
     for compiled_re, gtype in _COMPILED_GARMENT_RULES:
         for m in compiled_re.finditer(text_lower):
+            if gtype == "dress" and _ETHNIC_DRESS_RE.search(text_lower[: m.end()]):
+                continue
             matches.append((m.start(), gtype))
+    suit = suit_in_message(text_lower)
+    if suit is not None:
+        matches.append(suit[:2])
 
     if not matches:
         return None
@@ -839,12 +840,29 @@ def _extract_garment_types(text_lower: str) -> tuple[str | None, str | None]:
     return left_type, right_type
 
 
-def _extract_gender(text_lower: str) -> str | None:
-    """Return first gender match scanning women patterns before men."""
+# Worn by one gender only: filtering these to the other one because a relative is named finds nothing.
+_ONE_GENDER: dict[str, str] = {
+    "saree": "women", "lehenga": "women", "kurti": "women", "sherwani": "men", "bandhgala": "men",
+}
+
+
+def _extract_gender(text_lower: str, garment_type: str | None = None) -> str | None:
+    """An explicit "for men"/"ladies", then a one-gender garment, then the person named, then the rest."""
+    for compiled_re, gender in _STATED_GENDER:
+        if compiled_re.search(text_lower):
+            return gender
+    if garment_type in _ONE_GENDER:
+        return _ONE_GENDER[garment_type]
+    wearer = wearer_gender(text_lower)
+    if wearer is not None:
+        return wearer
+    suit = suit_in_message(text_lower)
+    if suit is not None and suit[2] is not None:
+        return suit[2]
     for compiled_re, gender in _COMPILED_GENDER:
         if compiled_re.search(text_lower):
             return gender
-    return None
+    return "women" if asks_for_ethnic_dress(text_lower) else None
 
 
 def _extract_colour(text_lower: str) -> str | None:
@@ -996,7 +1014,9 @@ def parse_intent(raw_query: str) -> IntentV1:
     text_lower = raw_query.lower()
 
     garment_type, garment_type_secondary = _extract_garment_types(text_lower)
-    gender = _extract_gender(text_lower)
+    gender = _extract_gender(text_lower, garment_type)
+    if garment_type == "western_suit" and gender == "women":
+        garment_type = "suit"  # no store has a women's tailored suit; only those would be no result
     colour = _extract_colour(text_lower)
     occasion = _extract_occasion(text_lower)
     budget_max_inr = _extract_budget(raw_query)
@@ -1022,6 +1042,7 @@ def parse_intent(raw_query: str) -> IntentV1:
         price_qualifier=price_qualifier,
         formality_softener=formality_softener,
         garment_type_secondary=garment_type_secondary,
+        for_kids=for_kids_only(text_lower),
     )
 
 
@@ -1089,4 +1110,5 @@ def merge_with_context(intent: IntentV1, session_context: dict) -> IntentV1:
         # property of THIS turn's raw query shape ("X and Y"), not something
         # that should silently resurrect on a later, unrelated turn.
         garment_type_secondary=intent.garment_type_secondary,
+        for_kids=intent.for_kids,
     )

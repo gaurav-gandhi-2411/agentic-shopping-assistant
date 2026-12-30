@@ -494,12 +494,13 @@ class TestLiveRepros:
         # threshold logic has separate, query-independent unit coverage above
         # (see TestLowConfidenceResultSignal), so this integration test's
         # only job is proving the wiring, not re-deriving the threshold.
+        # 2026-12-31: "for trekking", because a request for toddlers now gets the kids' answer.
         retriever, catalogue_df = _unified_index
         llm = _CapturingLLM()
         memory = ConversationMemory(llm, _MINIMAL_CONFIG)
         agent = build_graph(retriever, catalogue_df, llm, _MINIMAL_CONFIG, streaming_mode=False)
 
-        result = agent.invoke(_blank_state("raincoat for toddlers", memory))
+        result = agent.invoke(_blank_state("raincoat for trekking", memory))
 
         assert result.get("retrieved_items"), "precondition: search returns items"
         respond_prompt = llm.prompts[-1]
