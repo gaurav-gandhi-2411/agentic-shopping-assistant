@@ -11,6 +11,7 @@ from src.agents import search_postprocess as _pp
 from src.agents.grounded_render import add_id_rules, ground_reply, grounded_rendering_enabled
 from src.agents.grounding import grounded_fallback_reply, validate_response
 from src.agents.intent_parser import _OCCASION_MAP as _INTENT_OCCASION_MAP
+from src.agents.intent_parser import asks_for_ethnic_dress, parse_intent
 from src.agents.outfit.body_type import (
     body_type_ack_message,
     body_type_clarify_message,
@@ -25,7 +26,6 @@ from src.agents.outfit.composer import (
     swap_slot_in_look,
 )
 from src.agents.outfit.partner import (
-    _RELATIONAL_NOUN_ALT,
     build_coordinated_with_text,
     compose_couple_look,
     compose_partner_look,
@@ -50,6 +50,7 @@ from src.agents.tools import (
     compose_outfit_tool,
     search_catalogue,
 )
+from src.agents.wearer import KIDS_ANSWER
 from src.catalogue.cleaning import (
     is_fabric_bolt_text,
     is_kids_item,
@@ -57,6 +58,7 @@ from src.catalogue.cleaning import (
     is_occasion_merchandise_name,
     is_occasion_merchandise_type,
 )
+from src.catalogue.suits import SUIT_TYPES
 from src.config.brand import BrandConfig, get_brand_config
 from src.llm.client import LLMClient
 from src.memory.conversation import ConversationMemory
@@ -1588,6 +1590,12 @@ def build_graph(
             from src.agents.intent_parser import parse_intent as _parse_intent_bt
 
             _bt_intent = _parse_intent_bt(state["user_query"])
+            if _bt_intent.for_kids:
+                plan = {"action": "clarify", "question": KIDS_ANSWER}
+                return {
+                    "current_plan": json.dumps(plan),
+                    "tool_calls": [{"router_decision": plan}],
+                }
             if _bt_intent.wants_body_type_guidance and not (
                 _bt_intent.body_type or _bt_intent.body_modifiers
             ):
@@ -2213,27 +2221,14 @@ def build_graph(
     # Gender keyword → index_group_name value mapping.
     # Applied in search_node before the general auto-facet extractor so
     # gender intent in the query always wins over ambiguous facet matches.
-    # groom/bride entries reuse outfit.partner's _RELATIONAL_NOUN_ALT negative-
-    # lookahead (source of truth: src/agents/outfit/partner.py's _GROOM_RE/
-    # _BRIDE_RE) — this is a SEPARATE, independent gender map from partner.py's
-    # (that one gates cross-gender partner-STYLING intent; this one gates the
-    # plain product-search gender filter), so it needed the same carve-out
-    # applied a second time. Without it, "groom's sister outfit ideas" matched
-    # \bgroom\b inside "groom's" (apostrophe is a non-word char) and hard-set
-    # index_group_name="menswear" even though "groom's" here possessively
-    # modifies "sister", not the wearer. Live-proven 2026-07-13.
+    # Relatives and roles (husband, bride, papa ...) are not here: wearer.py decides who the clothes are for, and
+    # a second opinion on the bare word would undo it for "the bride's brother" or "me and my husband".
     _GENDER_MAP: dict[str, str] = {
         r"\bmen\b": "Menswear", r"\bmens\b": "Menswear",
         r"\bman\b": "Menswear", r"\bmale\b": "Menswear",
         r"\bwomen\b": "Ladieswear", r"\bwomens\b": "Ladieswear",
         r"\bwoman\b": "Ladieswear", r"\bfemale\b": "Ladieswear",
         r"\bladies\b": "Ladieswear", r"\bladieswear\b": "Ladieswear",
-        r"\bwife\b": "Ladieswear", r"\bwives\b": "Ladieswear",
-        r"\bgirlfriend\b": "Ladieswear", r"\bher\b": "Ladieswear",
-        r"\bhusband\b": "Menswear", r"\bboyfriend\b": "Menswear",
-        r"\bhim\b": "Menswear",
-        rf"\bgroom\b(?!(?:'s)?\s+(?:{_RELATIONAL_NOUN_ALT})\b)": "Menswear",
-        rf"\bbride\b(?!(?:'s)?\s+(?:{_RELATIONAL_NOUN_ALT})\b)": "Ladieswear",
         r"\bkid\b": "Baby/Children", r"\bkids\b": "Baby/Children",
         r"\bchild\b": "Baby/Children", r"\bchildren\b": "Baby/Children",
         r"\bbaby\b": "Baby/Children",
@@ -2338,6 +2333,9 @@ def build_graph(
     # other gender's items. Keep the two translated values valid regardless of the data.
     if "index_group_name" in _valid_facet_values:
         _valid_facet_values["index_group_name"] |= {"ladieswear", "menswear"}
+    # Not product types of the catalogue either: the retriever answers them from titles (src/catalogue/suits.py).
+    if "product_type_name" in _valid_facet_values:
+        _valid_facet_values["product_type_name"] |= SUIT_TYPES
 
     # Router backend — created here if not injected so the graph is self-contained.
     if router_backend is None:
@@ -2486,8 +2484,16 @@ def build_graph(
         # IntentParser-detected gender and nothing carried forward from prior turns).
         elif "index_group_name" not in merged:
             raw_lower = raw_query.lower()
+            # Reached when the model routed the message, so the parser's gender is not in the plan yet.
+            _said = parse_intent(raw_query).gender
+            if _said is not None:
+                merged = {
+                    **merged,
+                    "gender": _said,
+                    "index_group_name": "ladieswear" if _said == "women" else "menswear",
+                }
             for pattern, group_val in _GENDER_MAP.items():
-                if re.search(pattern, raw_lower, re.IGNORECASE):
+                if _said is None and re.search(pattern, raw_lower, re.IGNORECASE):
                     merged = {**merged, "index_group_name": group_val.lower()}
                     break
 
@@ -2500,12 +2506,18 @@ def build_graph(
             if has_sleep and not has_child:
                 merged = {**merged, "index_group_name": "ladieswear"}
 
+        _ethnic_dress = asks_for_ethnic_dress(raw_query)
+        if _ethnic_dress:
+            query = re.sub(r"\bdress(?:es)?\b", "ethnic outfit", query, flags=re.IGNORECASE)
+
         # Garment-type keyword enforcement — uses raw_query so "black dress for women"
         # always pins product_type_name=Dress even when the LLM simplifies the query
         # to just "black women" and the auto-facet below misses the type.
         if "product_type_name" not in merged:
             raw_lower = raw_query.lower()
             for pattern, ptype in _PRODUCT_TYPE_KEYWORDS:
+                if ptype == "dress" and _ethnic_dress:
+                    continue
                 if re.search(pattern, raw_lower, re.IGNORECASE):
                     merged = {**merged, "product_type_name": ptype}
                     break
@@ -2560,6 +2572,8 @@ def build_graph(
             if facet_name in merged:
                 continue
             for val in sorted(facet_vals, key=len, reverse=True):
+                if val in ("suit", "suits") or (_ethnic_dress and val in ("dress", "dresses")):
+                    continue  # the parser has already decided what these two words mean
                 if re.search(r"\b" + re.escape(val) + r"\b", query_lower):
                     merged = {**merged, facet_name: val}
                     break
