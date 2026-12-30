@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { useBrandConfig } from "@/hooks/useBrandConfig"
 import { getStoreDisplayName } from "@/lib/stores"
 import { formatProductType } from "@/lib/displayFormat"
+import { OverBudgetTag } from "./OverBudgetTag"
 
 interface Props {
   item: ItemSummary
@@ -77,6 +78,7 @@ export function ItemCard({ item, onSend }: Props) {
             ₹{item.price_inr.toLocaleString("en-IN")}
           </p>
         )}
+        {item.over_budget && <OverBudgetTag />}
 
         <div className="flex items-center gap-1.5 flex-wrap mt-auto pt-1.5">
           {onSend && (

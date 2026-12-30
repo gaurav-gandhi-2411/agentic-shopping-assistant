@@ -10,6 +10,7 @@ import { COPY } from "@/lib/copy"
 import { formatSlotLabel } from "@/lib/displayFormat"
 import { MORE_OPTIONS_COPY, isValidOptionList } from "@/lib/moreOptions"
 import { MoreOptionsRow } from "@/components/chat/MoreOptionsRow"
+import { OverBudgetTag } from "@/components/chat/OverBudgetTag"
 import type {
   ItemLink,
   ItemSummary,
@@ -912,6 +913,7 @@ function SlotCard({
             ₹{item.price_inr.toLocaleString("en-IN")}
           </p>
         )}
+        {!isOwned && item.over_budget && <OverBudgetTag />}
         {/* Store badge — shown on each (non-owned) card so mixed-store outfits are clear */}
         {!isOwned && (item.store_display ?? item.store) && (
           <p className="inline-flex items-center gap-0.5 mt-0.5 text-[9px] font-medium text-primary/80 bg-primary/10 rounded-sm px-1 py-0.5 leading-none">
