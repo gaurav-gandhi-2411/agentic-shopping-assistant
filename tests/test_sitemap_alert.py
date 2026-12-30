@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 import incremental_build as ib  # noqa: E402
 
+from src.refresh import drop_rule  # noqa: E402
 from src.refresh import sitemap_alert as sa  # noqa: E402
 
 KIDS = [
@@ -112,12 +113,15 @@ def test_load_feeds_hands_the_child_evidence_to_the_builder(tmp_path: Path) -> N
 
 
 def test_restarted_evidence_is_an_alert_of_its_own(tmp_path: Path) -> None:
-    title, body = sa.render_alert_issue([], restarted=["libas", "tjori"])
-    assert title == sa.TITLE and "0 store(s)" not in body
-    assert "could not be read" in body and "libas, tjori" in body
-    both = sa.render_alert_issue([ALERT], restarted=["libas"])[1]
-    assert "| mohanlalsons" in both and "could not be read" in both
-    rep, out = tmp_path / "report.json", tmp_path / "issue.json"
-    rep.write_text(json.dumps({"sitemap_alerts": [], "evidence_restarted": ["libas"]}), encoding="utf-8")
-    assert sa.main(["--report", str(rep), "--out", str(out)]) == 0
-    assert "libas" in json.loads(out.read_text(encoding="utf-8"))["body"]
+    ev, out = tmp_path / "drop-evidence.json", tmp_path / "issue.json"
+    drop_rule.write_evidence({}, ev, ["libas", "tjori"])
+    assert sa.main(["--evidence", str(ev), "--out", str(out), "--run-url", "https://run"]) == 0
+    issue = json.loads(out.read_text(encoding="utf-8"))
+    assert issue["title"] == sa.RESTART_TITLE != sa.TITLE
+    assert all(x in issue["body"] for x in ("could not be read", "libas, tjori", "https://run"))
+
+
+def test_healthy_evidence_opens_no_issue(tmp_path: Path) -> None:
+    drop_rule.write_evidence({}, tmp_path / "e.json")
+    assert sa.main(["--evidence", str(tmp_path / "e.json"), "--out", str(tmp_path / "issue.json")]) == 0
+    assert not (tmp_path / "issue.json").exists()

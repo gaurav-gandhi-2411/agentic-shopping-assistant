@@ -276,6 +276,8 @@ def test_a_store_that_told_the_fetch_to_stop_is_not_asked(tmp_path: Path) -> Non
         lambda e: e["sample"]["links"][0].update(at=""),
         lambda e: e["sample"]["links"][0].update(tries=0),
         lambda e: e["sample"]["links"][0].pop("status"),
+        lambda e: e["sample"]["links"][0].pop("handle"),
+        *[lambda e, h=h: e["sample"]["links"][0].update(handle=h) for h in (None, "", 0, 10**30, True, [], ["x"], {}, "\ud800")],
         lambda e: e["sample"].pop("candidates"),
         lambda e: e.update(previous_listed=-1),
         lambda e: e.update(sample=[]),
@@ -327,6 +329,58 @@ def test_the_run_goes_on_with_new_evidence_and_says_so(
     who = rule.EVERY_STORE if not text else SLUG
     assert rule.restarted_in(tmp_path / "out.json") == [who]
     assert f"::warning::drop evidence unreadable, collected again: {who}" in capsys.readouterr().out
+
+
+def _runs_both(tmp_path: Path, evidence: str, listed: int = 95) -> tuple[int, dict[str, Any]]:
+    """The evidence step and then the builder, as in the workflow: rows left, and the new evidence."""
+    pytest.importorskip("faiss")
+    st.write_state(_prev(SLUG, range(1, 101)), tmp_path / "base.npz")
+    _listing(tmp_path, range(1, listed + 1))
+    (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
+    (tmp_path / "in.json").write_text(evidence, encoding="utf-8")
+    args = ["--raw-dir", str(tmp_path), "--fetch-summary", str(tmp_path / "fetch.json")]
+    ev = ["--base-state", str(tmp_path / "base.npz"), "--evidence-in", str(tmp_path / "in.json")]
+    ev += ["--evidence-out", str(tmp_path / "e.json"), "--out", str(tmp_path / "links.json")]
+    assert de.main([*args, *ev], get=Shop(LIVE)) == 0
+    build = ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
+    build += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
+    assert ib.main([*args, *build, "--evidence", str(tmp_path / "e.json")]) == 0
+    return len(st.read_rows_light(tmp_path / "s.npz")), _stores(tmp_path / "e.json")
+
+
+INTACT = {"version": 1, "stores": {SLUG: {"previous_listed": 200, "sample": None}}}
+
+
+@pytest.mark.parametrize("text", [json.dumps(INTACT), "", '{"version": 1, "stores": {"libas": {"sample": 3}}}'])
+def test_a_lost_count_drops_no_row_that_the_count_would_have_kept(
+    tmp_path: Path, text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Last count 200, now 95 of 100 held rows listed. Only that fall keeps the five rows."""
+    monkeypatch.setattr(de, "GAP_S", 1e-6)
+    rows, _ = _runs_both(tmp_path, text)
+    assert rows == 100
+
+
+def test_a_lost_count_stays_lost_until_nothing_is_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(de, "GAP_S", 1e-6)
+    _, stores = _runs_both(tmp_path, "")
+    assert stores[SLUG]["previous_listed"] == rule.LOST
+    assert stores["tjori"] == {"previous_listed": rule.LOST, "sample": None}  # a store that was not in this run
+    assert rule.read_evidence(tmp_path / "e.json")[1] == []
+    text = (tmp_path / "e.json").read_text(encoding="utf-8")
+    rows, stores = _runs_both(tmp_path, text)  # the next run knows it too
+    assert (rows, stores[SLUG]["previous_listed"]) == (100, rule.LOST)
+    rows, stores = _runs_both(tmp_path, text, listed=100)
+    assert (rows, stores[SLUG]["previous_listed"]) == (100, 100)
+
+
+def test_the_count_of_a_published_build_replaces_a_lost_one() -> None:
+    got = rule.with_counts({}, {"a": {"previous_listed": 40}, "b": {}}, ["a", "b"])
+    assert got == {"a": {"previous_listed": 40, "sample": None}, "b": {"previous_listed": rule.LOST, "sample": None}}
+    assert rule.next_previous(rule.LOST, 60, executed=True, candidates=5) == 60
+    assert rule.next_previous(rule.LOST, 60, executed=False, candidates=5) == rule.LOST
+    assert rule.triggers(100, 95, rule.LOST, 5) == ["last_count_lost"]
+    assert rule.triggers(100, 100, rule.LOST, 0) == []
 
 
 def test_the_next_run_does_not_report_the_old_restart_again(tmp_path: Path) -> None:
