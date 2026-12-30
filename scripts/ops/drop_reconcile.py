@@ -10,7 +10,7 @@ large-drop rule removes the base rows whose handle left the store's sitemap. On 
 the 89,407 served rows of the 38 refreshable stores were absent from their sitemaps
 (``sitemap_absent_baseline_2026-12-14.json``). This script compares the two, per store, and prints
 the PRE-REGISTERED verdict. A store is JUDGED when a complete sitemap was read and the large-drop rule
-ran or refused (build-report ``sitemap_note`` in applied / listed_below_floor / no_handle_overlap);
+ran or refused (build-report ``sitemap_note`` in applied / not_corroborated);
 every other store is INCOMPLETE (fetch failed or not attempted, child sitemap failed, empty, none).
 A store is UNTESTED when it is incomplete OR judged but ``rule_block`` (the rule refused, or the
 shrink guard carried it whole): either way the drop path did not run on it. ``untested_absent`` =
@@ -30,12 +30,12 @@ and only when ``diff != 0`` (``matches_baseline`` otherwise):
 
 1. ``sitemap_incomplete``  no complete sitemap this run (fetch failed, child sitemap failed, empty,
                            none): the rule could not run, nothing was dropped;
-2. ``rule_block``          the store was carried whole (shrink guard) or the large-drop rule refused
-                           (listed below the 80% floor / no handle overlap): nothing was dropped;
+2. ``rule_block``          the store was carried whole (shrink guard) or the drop rule refused (a
+                           trigger holds and no sample has passed): nothing was dropped;
 3. ``relisted_or_delisted_since_dec14``  the rule ran and actual == expected now - refetched_absent,
                            where expected now = seed rows absent from THIS run's complete sitemap and
-                           refetched_absent = those of them whose id was fetched this run (the builder
-                           never drops a fetched id, e.g. a renamed handle); the gap to Dec 14 is then
+                           refetched_absent = those of them that were renamed (their product was fetched
+                           this run under a handle the sitemap lists); the gap to Dec 14 is then
                            the sitemap having moved since then;
 4. ``unexplained``         anything else.
 
@@ -72,8 +72,8 @@ from src.refresh.delta import canonical_handle  # noqa: E402
 TOLERANCE_PERCENT = 15  # pre-registered: +-15% of the Dec 14 figure
 SKIP_MESSAGE = "no seed: reconciliation skipped"
 # Build-report ``sitemap_note`` values that mean "the whole sitemap was read and judged".
-COMPLETE_NOTES = frozenset({"applied", "listed_below_floor", "no_handle_overlap"})
-RULE_REFUSED_NOTES = frozenset({"listed_below_floor", "no_handle_overlap"})
+RULE_REFUSED_NOTES = frozenset({"not_corroborated"})
+COMPLETE_NOTES = RULE_REFUSED_NOTES | {"applied"}
 
 MATCH = "matches_baseline"
 RELISTED = "relisted_or_delisted_since_dec14"

@@ -73,7 +73,7 @@ def test_page_cap_with_an_empty_sitemap_falls_back_to_collections_and_resumes() 
     row1 = df.fetch_store(fetcher(net), REC, None, requests=16, raw_dir=None)
     assert row1["mode"] == "crawl+collections" and row1["status"] == df.PARTIAL
     assert "400" in row1["detail"] and "collection crawl" in row1["detail"]
-    assert row1["items"] == 100  # the 10 capped pages; collections ran with the 2 pages left
+    assert row1["items"] == 120  # the 10 capped pages, then the 2 pages left for collections
     assert net.count("page=11") == 1
     assert row1["meta"]["crawl"] == "collections" and row1["meta"]["coll"]["names"] == ["a", "b", "c"]
     assert "all" not in row1["meta"]["coll"]["names"] and "empty" not in row1["meta"]["coll"]["names"]
@@ -86,8 +86,8 @@ def test_page_cap_with_an_empty_sitemap_falls_back_to_collections_and_resumes() 
         meta, runs = row["meta"], runs + 1
         emitted.append(row["items"])
         assert runs < 6
-    assert sum(emitted) == 60  # ids 101..160 once each: overlaps and the already known 1..40 deduped
-    assert len(meta["handles"]) == 160 and meta["via"] == "collections"
+    assert sum(emitted) == 80  # the other ids of the three collections once each: overlaps deduped
+    assert len(meta["handles"]) == 100 and meta["via"] == "collections"
 
 
 def test_every_collection_request_stays_polite_and_429_stops_with_the_cursor_kept() -> None:

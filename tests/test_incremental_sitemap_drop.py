@@ -10,6 +10,7 @@ from __future__ import annotations
 import gzip
 import json
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import delta_fetch as df  # noqa: E402
 import incremental_build as ib  # noqa: E402
 import refresh_feed as rf  # noqa: E402
-from test_delta_fetch import REC, Net, delta_handler, fetcher  # noqa: E402
+from test_delta_fetch import NOW, REC, Net, delta_handler, fetcher  # noqa: E402
 from test_incremental_build import FakeEmbedder, prod, store_rep  # noqa: E402
 
 from src.refresh import incremental as inc  # noqa: E402
@@ -114,35 +115,44 @@ def test_partial_store_drops_absent_handles_keeps_the_rest_and_logs_per_store() 
     assert res.report["warnings"] == []
 
 
-def test_mohanlalsons_like_complete_plausible_sitemap_drops_the_absent_rows() -> None:
+def test_mohanlalsons_shape_needs_a_sample_before_anything_drops() -> None:
     """Served 1,733, sitemap 2,257 handles (349 of the served ones among them), every child 200:
-    listed/previous = 1.30 >= 0.8, so the 1,384 absent rows drop. The verified drop of 80% of the
-    base must not be undone by the shrink guard (which would carry all 1,733 rows over)."""
+    listed/previous = 1.30, yet 80% of the rows would go. Only trigger (c) sees that. Once the sample
+    passed, the drop must not be undone by the shrink guard (which would carry all 1,733 rows over)."""
     prev = _prev("s", range(1, 1734))
     listed = _handles(*range(1, 350)) | {f"new{i}" for i in range(2257 - 349)}
-    res = _build(_partial(listed), prev)
-    r = store_rep(res, "s")
-    assert len(listed) == 2257
+    feed = _partial(listed)
+    r = store_rep(_build(feed, prev), "s")
     assert (r["state_rows"], r["base_matched"], r["base_absent"]) == (1733, 349, 1384)
+    assert (r["sitemap_dropped"], r["kept"], r["triggers"]) == (0, 1733, ["many_candidates"])
+    at = datetime.now(timezone.utc).isoformat()
+    gone = [str(i) for i in range(350, 1734)]
+    links = [
+        {"article_id": i, "handle": f"h{i}", "status": "404", "tries": 1, "at": at}
+        for i in gone[:40]
+    ]
+    feed.evidence = {"previous_listed": 2257, "sample": {"candidates": gone, "links": links}}
+    res = _build(feed, prev)
+    r = store_rep(res, "s")
     assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (1384, 349, "applied")
     assert r["carry_reason"] == "" and r["sitemap_listed"] == 2257 and r["previous_known"] == 1733
     assert res.report["warnings"] == [] and res.report["sitemap_alerts"] == []
 
 
-def test_count_collapse_below_80_percent_of_previous_known_keeps_rows_and_alerts() -> None:
+def test_a_count_collapse_keeps_rows_and_alerts() -> None:
     """300 handles listed against 1,733 previous known (ratio 0.173): refuse, keep every row."""
     prev = _prev("s", range(1, 1734))
     res = _build(_partial(_handles(*range(1, 301))), prev)
     r = store_rep(res, "s")
-    assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (0, 1733, "listed_below_floor")
+    assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (0, 1733, "not_corroborated")
     (alert,) = res.report["sitemap_alerts"]
     assert (alert["slug"], alert["reason"], alert["listed"], alert["previous_known"]) == (
         "s",
-        "listed_below_floor",
+        "not_corroborated",
         300,
         1733,
     )
-    assert alert["ratio"] == round(300 / 1733, 4) and alert["floor_percent"] == 80
+    assert alert["ratio"] == round(300 / 1733, 4) and alert["candidates"] == 1433
     assert alert["children"] == CH_OK and "REFUSED" in res.report["warnings"][0]
 
 
@@ -195,23 +205,17 @@ def test_first_run_previous_known_is_the_seeded_served_count() -> None:
     assert (r["previous_known"], r["previous_known_source"], r["sitemap_note"]) == (
         100,
         "seeded_served",
-        "listed_below_floor",
+        "not_corroborated",
     )
     assert res.report["sitemap_alerts"][0]["previous_known_source"] == "seeded_served"
     plain = _build(_partial(_handles(*range(1, 51))), _prev("s", range(1, 101)))
     assert store_rep(plain, "s")["previous_known_source"] == "state"
 
 
-def test_large_drop_ratio_constant_and_note_are_gone() -> None:
-    assert not hasattr(inc, "SITEMAP_DROP_LARGE_RATIO")
-    assert inc.SITEMAP_LISTED_FLOOR_PERCENT == 80
-
-
-def test_fetched_this_run_are_added_and_never_dropped() -> None:
+def test_a_listed_product_fetched_this_run_is_added() -> None:
     prev = _prev("s", range(1, 51))
-    feed = _partial(_handles(*range(1, 41), 900), products=[prod(900)])
-    res = _build(feed, prev)
-    r = store_rep(res, "s")
+    feed = _partial(_handles(*range(1, 41), 900), products=[{**prod(900), "handle": "h900"}])
+    r = store_rep(res := _build(feed, prev), "s")
     assert (r["fetched"], r["new"], r["sitemap_dropped"], r["kept"]) == (1, 1, 10, 41)
     assert "900" in {x.article_id for x in res.state.rows}
 
@@ -223,7 +227,7 @@ def test_fetched_this_run_are_added_and_never_dropped() -> None:
         (_handles(*range(1, 41)), False, "sitemap_not_complete"),  # read not affirmed complete
         (set(), True, "sitemap_empty"),  # e.g. virgio sitemap_empty
         # 45 listed >= 0.8 x 50 but none is a stored handle: a key mismatch never wipes a store
-        ({f"zzz{i}" for i in range(45)}, True, "no_handle_overlap"),
+        ({f"zzz{i}" for i in range(45)}, True, "not_corroborated"),
     ],
 )
 def test_fail_closed_keeps_every_served_row(handles, complete, note) -> None:
@@ -231,22 +235,20 @@ def test_fail_closed_keeps_every_served_row(handles, complete, note) -> None:
     res = _build(_partial(handles, complete), prev)
     r = store_rep(res, "s")
     assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (0, 50, note)
-    assert (len(res.report["warnings"]) == 0) == (note == "no_sitemap")  # others are loud
+    assert len(res.report["warnings"]) == len(res.report["sitemap_alerts"]) == 1  # always loud
 
 
 def test_rows_without_a_handle_cannot_be_checked_and_are_kept() -> None:
     state = st.IndexState(
-        [_row("s", n) for n in range(1, 31)] + [_row("s", n, handle=None) for n in range(31, 41)],
+        [_row("s", n) for n in range(1, 91)] + [_row("s", n, handle=None) for n in range(91, 101)],
         {"s": "ok"},
         "t",
         {},
     )
-    res = _build(_partial(_handles(*range(1, 11)) | {f"x{i}" for i in range(22)}), state)
+    res = _build(_partial(_handles(*range(1, 81))), state)
     r = store_rep(res, "s")
-    assert (r["sitemap_dropped"], r["kept"]) == (
-        20,
-        20,
-    )  # 20 absent dropped; 10 listed + 10 unknown kept
+    # 10 absent dropped; 80 listed and 10 unknown kept
+    assert (r["sitemap_dropped"], r["kept"]) == (10, 90)
 
 
 def _ok(handles: set[str] | None, products: list[dict] | None = None, **kw) -> inc.FeedStore:
@@ -353,11 +355,12 @@ def _meta(n: int) -> dict:
 def test_fetch_store_writes_full_sitemap_handles_and_flags_complete(tmp_path: Path) -> None:
     sm = {f"h{i}": "2026-11-01T00:00:00+00:00" for i in range(1, 31)}
     row = df.fetch_store(fetcher(Net(delta_handler(sm))), REC, _meta(30), 80, tmp_path)
-    assert row["sitemap_complete"] is True and "_sitemap_handles" not in row
+    assert row["sitemap_complete"] is True and "_listing" not in row
     got = json.loads(
         gzip.decompress((tmp_path / df.SITEMAP_FILE.format(slug=REC.slug)).read_bytes())
     )
-    assert got["handles"] == sorted(sm)
+    assert got["handles"] == sm and got["read_at"] == NOW.isoformat()
+    assert got["children"] == row["sitemap_children"]
 
 
 def test_loader_needs_the_flag_and_a_readable_non_empty_file(tmp_path: Path) -> None:
@@ -464,7 +467,7 @@ def _many_new() -> dict[str, str]:
 def test_libas_override_raises_the_budget_above_the_run_default(monkeypatch) -> None:
     row, _ = _fake_clock_run(monkeypatch, Net(delta_handler(_many_new())), (2.0, 70))
     # 70, not the run's 60, robots.txt included
-    assert row["budget"] == 70 and row["requests"] == 70 and row["stop_on_first_429"]
+    assert row["budget"] == 70 and row["requests"] == 70
     assert row["status"] == df.PARTIAL
 
 
@@ -479,15 +482,15 @@ def test_an_unlisted_store_override_still_cannot_raise_the_budget(monkeypatch) -
     row, _ = _fake_clock_run(
         monkeypatch, Net(delta_handler(_many_new())), (2.0, 70), raised={}
     )
-    assert row["budget"] == 60 and row["requests"] == 60 and not row["stop_on_first_429"]
+    assert row["budget"] == 60 and row["requests"] == 60
 
 
 @pytest.mark.usefixtures("per_handle_only")
-def test_a_raised_budget_store_stops_on_its_first_429_without_waiting(monkeypatch) -> None:
+def test_a_store_stops_on_its_first_429_without_waiting(monkeypatch) -> None:
     base = delta_handler(_many_new())
 
     def handler(url: str) -> rf.HttpResponse:
-        if url.endswith("/products/h105.js"):  # a short Retry-After normally earns one retry
+        if url.endswith("/products/h105.js"):
             return rf.HttpResponse(429, {"retry-after": "5"}, "")
         return base(url)
 
@@ -499,29 +502,12 @@ def test_a_raised_budget_store_stops_on_its_first_429_without_waiting(monkeypatc
     assert row["http_429"] == 1
 
 
-@pytest.mark.usefixtures("per_handle_only")
-def test_a_lowered_budget_store_keeps_its_one_retry_after_wait(monkeypatch) -> None:
-    state = {"n": 0}
-    base = delta_handler(_many_new())
-
-    def handler(url: str) -> rf.HttpResponse:
-        if url.endswith("/products/h105.js"):
-            state["n"] += 1
-            if state["n"] == 1:
-                return rf.HttpResponse(429, {"retry-after": "5"}, "")
-        return base(url)
-
-    net = Net(handler)
-    row, sleeps = _fake_clock_run(monkeypatch, net, (2.0, 50))
-    assert not row["stop_on_first_429"] and row["budget"] == 50
-    assert net.count("/products/h105.js") == 2 and 5.0 in sleeps
-
-
 def test_a_fetched_row_absent_from_the_sitemap_is_counted_not_dropped() -> None:
-    """A renamed handle: id 2 is fetched this run but its OLD handle h2 left the sitemap. The
-    builder keeps it (a fetched product is listed) and reports it as sitemap_absent_refetched."""
+    """A renamed handle: id 2 is fetched this run under a handle the sitemap lists, its OLD handle h2
+    left the sitemap. The builder keeps it and reports it as sitemap_absent_refetched."""
     prev = _prev("s", range(1, 11))
-    res = _build(_partial(_handles(1, *range(3, 11)), products=[prod(2)]), prev)  # 9/10 listed
+    renamed = {**prod(2), "handle": "h2-new"}
+    res = _build(_partial({*_handles(1, *range(3, 11)), "h2-new"}, products=[renamed]), prev)
     r = store_rep(res, "s")
     assert r["sitemap_note"] == "applied"
     assert (r["base_absent"], r["sitemap_dropped"], r["sitemap_absent_refetched"]) == (1, 0, 1)

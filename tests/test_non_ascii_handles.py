@@ -143,7 +143,7 @@ def test_no_listed_row_is_dropped_and_an_absent_one_still_is(tmp_path: Path, sto
     """Sitemap first, builder and reconciliation: the 8 real handles are listed, one row is not."""
     base = _base([*(stored(h) for h in HANDLES), "gone-kurta"])
     row = df.fetch_store(
-        fetcher(_net(HANDLES, [NEW])), REC, None, 60, tmp_path, has_base_rows=True
+        fetcher(_net(HANDLES, [NEW])), REC, None, 60, tmp_path
     )  # fmt: skip
     feeds = load_feeds({"stores": [row]}, tmp_path)
     res = inc.build_incremental(feeds, base, _prepare, _Emb())
@@ -209,7 +209,7 @@ def test_the_builder_accepts_a_sitemap_set_in_either_spelling() -> None:
 
 
 def test_a_page_crawl_saves_handles_in_canonical_form() -> None:
-    row = df.fetch_store(fetcher(_net([], [_item(1, NFD)])), REC, None, 60, None)
+    row = df.fetch_store(fetcher(_net([NFC], [_item(1, NFD)])), REC, None, 60, None)
     assert list(row["meta"]["handles"]) == [NFC]
 
 

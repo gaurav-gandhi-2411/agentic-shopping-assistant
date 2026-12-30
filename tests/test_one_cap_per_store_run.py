@@ -16,7 +16,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 sys.path.insert(0, str(Path(__file__).parent))
 import dead_link_sample as dl  # noqa: E402
 import delta_fetch as df  # noqa: E402
-import drop_candidate_sample as dc  # noqa: E402
 import refresh_feed as rf  # noqa: E402
 from test_delta_fetch import DOM, REC, Net, fetcher  # noqa: E402
 from test_request_cap_hard import POSITIONS, _failing, _shop, small_pages  # noqa: E402, F401
@@ -57,7 +56,6 @@ def test_the_fetch_counts_every_request_and_never_passes_the_cap(
                 POSITIONS[position],
                 budget,
                 None,
-                has_base_rows=position == "sitemap first",
             )
             where = f"budget {budget}, trouble from {start}: {row['status']} {net.urls}"
             assert len(net.urls) <= budget, where
@@ -141,7 +139,7 @@ def test_all_samples_together_stay_inside_what_the_fetch_left(
     one = _check(tmp_path, "1.json", _links(A, 10) + _links(B, 5), shop)
     two = _check(tmp_path, "2.json", _links(A, 10, 10), shop, "1.json")
     left = dl.requests_left(fetch, [one, two], {})
-    three = dc.run(_links(A, 15, 20), left, shop)
+    three = dl.check(_links(A, 15, 20), shop, left=left)
     assert shop.sent[_site(A)] <= max(40 - used, 0)
     assert shop.sent[_site(B)] <= 2
     counted = sum(

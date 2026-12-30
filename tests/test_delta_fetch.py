@@ -91,11 +91,16 @@ def fetcher(net: Net, sleeps: list[float] | None = None) -> rf.StoreFetcher:
 
 
 def paged_handler(total: int, fail_from_page: int | None = None, fail: rf.HttpResponse | None = None):
-    """Feed with ``total`` products; robots OK; optional failure from a page on."""
+    """Feed with ``total`` products, all of them listed; robots OK; optional failure from a page on."""
 
     def handler(url: str) -> rf.HttpResponse:
         if url.endswith("/robots.txt"):
             return ROBOTS
+        if url.endswith("/sitemap.xml"):
+            return rf.HttpResponse(200, {}, sitemap_index("sitemap_products_1.xml"))
+        if "sitemap_products_1.xml" in url:
+            lm = "2026-11-01T00:00:00+00:00"
+            return rf.HttpResponse(200, {}, product_sitemap({f"h{n}": lm for n in range(total)}))
         page = int(url.rsplit("page=", 1)[1])
         if fail_from_page is not None and page >= fail_from_page:
             assert fail is not None
@@ -187,13 +192,13 @@ def test_sitemap_hosts_accept_the_www_apex_alias_over_https_and_nothing_else() -
 def test_crawl_stops_at_the_page_budget_with_a_cursor_then_resumes_to_complete(tmp_path: Path) -> None:
     net = Net(paged_handler(PAGE * 2 + 10))  # 3 feed pages: 250, 250, 10
     fx = fetcher(net)
-    row1 = df.fetch_store(fx, REC, None, requests=1 + 2, raw_dir=tmp_path)
-    assert row1["status"] == df.PARTIAL and row1["mode"] == "crawl" and row1["items"] == 2 * PAGE
+    row1 = df.fetch_store(fx, REC, None, requests=1 + 2 + 2, raw_dir=tmp_path)
+    assert row1["status"] == df.PARTIAL and row1["mode"] == "sitemap+crawl" and row1["items"] == 2 * PAGE
     assert row1["meta"]["crawl"] == "partial" and row1["meta"]["next_page"] == 3
     assert net.count("page=") == 2
 
     net2 = Net(paged_handler(PAGE * 2 + 10))
-    row2 = df.fetch_store(fetcher(net2), REC, row1["meta"], requests=1 + 2, raw_dir=tmp_path)
+    row2 = df.fetch_store(fetcher(net2), REC, row1["meta"], requests=1 + 2 + 2, raw_dir=tmp_path)
     assert row2["status"] == rf.OK and row2["items"] == 10
     assert net2.count("page=1") == 0 and net2.count("page=3") == 1  # resumed, not restarted
     assert row2["meta"]["crawl"] == "complete" and len(row2["meta"]["handles"]) == 2 * PAGE + 10
@@ -212,32 +217,19 @@ def test_crawl_429_without_retry_after_stops_at_once_keeps_progress_and_cursor()
     assert all(s <= 1.0 for s in sleeps)  # only the limiter's 1 s gaps, no backoff wait
 
 
-def test_crawl_429_with_short_retry_after_waits_once_then_continues_and_a_second_stops() -> None:
-    state = {"limits": 0}
-
-    def handler(url: str) -> rf.HttpResponse:
-        if url.endswith("/robots.txt"):
-            return ROBOTS
-        if "page=2" in url:
-            state["limits"] += 1
-            if state["limits"] <= 1:
-                return rf.HttpResponse(429, {"retry-after": "30"}, "")
-            return feed_page(PAGE, 3)
-        return feed_page(0, PAGE)
-
+def test_a_429_is_never_waited_for_and_nothing_more_is_sent_to_the_site() -> None:
     sleeps: list[float] = []
-    row = df.fetch_store(fetcher(Net(handler), sleeps), REC, None, requests=60, raw_dir=None)
-    assert row["status"] == rf.OK and row["items"] == PAGE + 3 and 30.0 in sleeps
-
-    always = Net(paged_handler(PAGE * 5, 2, rf.HttpResponse(429, {"retry-after": "5"}, "")))
-    row = df.fetch_store(fetcher(always), REC, None, requests=60, raw_dir=None)
-    assert row["status"] == df.PARTIAL and always.count("page=2") == 2  # one wait, one retry, stop
+    net = Net(paged_handler(PAGE * 5, 2, rf.HttpResponse(429, {"retry-after": "5"}, "")))
+    row = df.fetch_store(fetcher(net, sleeps), REC, None, requests=60, raw_dir=None)
+    assert row["status"] == df.PARTIAL and net.count("page=2") == 1 and 5.0 not in sleeps
+    assert "page=2" in net.urls[-1]
 
 
-def test_429_before_any_progress_leaves_the_store_rate_limited_with_no_meta() -> None:
+def test_a_429_on_the_first_page_keeps_the_listing_and_no_product() -> None:
     net = Net(paged_handler(PAGE * 5, 1, rf.HttpResponse(429, {}, "")))
     row = df.fetch_store(fetcher(net), REC, None, requests=60, raw_dir=None)
-    assert row["status"] == rf.RATE_LIMITED and row["meta"] is None and row["items"] == 0
+    assert row["status"] == df.PARTIAL and row["sitemap_complete"] and row["items"] == 0
+    assert row["meta"] == {"crawl": "partial", "next_page": 1, "handles": {}}
 
 
 def test_empty_feed_never_becomes_a_complete_crawl() -> None:
@@ -331,7 +323,8 @@ def test_delta_empty_or_collapsed_sitemap_fails_closed() -> None:
     assert row["status"] == df.SITEMAP_EMPTY and row["meta"] is None
     few = {h: v[2] for h, v in list(KNOWN.items())[:5]}  # 25 of 30 known handles "gone"
     row = df.fetch_store(fetcher(Net(delta_handler(few))), REC, COMPLETE, 60, None)
-    assert row["status"] == df.SITEMAP_SHRINK and row["meta"] is None
+    # a fall this large is the builder's business (drop_rule.triggers): the fetch reports it whole
+    assert row["sitemap_complete"] and row["gone"] == 25
 
 
 def test_429_on_the_sitemap_keeps_the_cursor_and_touches_no_product() -> None:
@@ -354,10 +347,10 @@ def test_run_rejects_a_gap_below_the_etiquette_floor_and_honours_a_wider_one() -
 
     def get(url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
         stamps.append(time.monotonic())
-        return paged_handler(10)(url)  # robots, then one short page
+        return ROBOTS if url.endswith("/robots.txt") else rf.HttpResponse(429, {}, "")
 
     summary = df.run(["libas"], {}, http_get=get, min_gap_s=1.2)
-    assert summary["stores"][0]["status"] == rf.OK and len(stamps) == 2
+    assert summary["stores"][0]["status"] == rf.RATE_LIMITED and len(stamps) == 2
     assert stamps[1] - stamps[0] >= 1.19  # the wider gap really is enforced (one real ~1.2 s wait)
 
 
@@ -393,11 +386,16 @@ def _prev(n: int) -> st.IndexState:
 def test_incremental_feed_retains_unfetched_rows_and_persists_the_cursor() -> None:
     prev = _prev(30)
     meta = {"crawl": "partial", "next_page": 3, "handles": {}}
-    feed = inc.FeedStore("libas", inc.PARTIAL, [_prod(31)], incremental=True, meta=meta)
+    kids = [{"path": "/s1.xml", "verdict": "ok", "status": 200, "parsed": True, "handles": 31}]
+    listed = frozenset(f"h{i}" for i in range(1, 32))
+    feed = inc.FeedStore("libas", inc.PARTIAL, [{**_prod(31), "handle": "h31"}], incremental=True,
+                         meta=meta, sitemap_handles=listed, sitemap_complete=True,
+                         sitemap_children=kids)
     res = inc.build_incremental([feed], prev, _prepare, _Emb())
     rep = res.report["stores"][0]
     assert (rep["retained"], rep["new"], rep["dropped"], rep["kept"]) == (30, 1, 0, 31)
-    assert res.state.store_meta["libas"] == meta and res.state.store_status["libas"] == inc.PARTIAL
+    assert res.state.store_meta["libas"] == {**meta, "previous_listed": 31}
+    assert res.state.store_status["libas"] == inc.PARTIAL
 
 
 def test_known_ids_never_drop_but_a_sold_out_fetched_item_is_dropped() -> None:

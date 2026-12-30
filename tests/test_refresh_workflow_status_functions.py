@@ -87,12 +87,14 @@ def _ctx(
     prev_run: str = "49912305830",
     published: str = "true",
     cancelled: bool = False,
+    evidence_only: bool = False,
 ) -> dict[str, Any]:
     return {
         "cancelled": cancelled,
         "github.repository": REPO,
         "github.ref": ref,
         "inputs.publish": do_publish,
+        "inputs.evidence_only": evidence_only,
         "inputs.prev_run_id": prev_run,
         "needs.seed.result": seed,
         "needs.build.result": build,
@@ -124,6 +126,13 @@ def test_seed_skipped_build_ok_still_runs_publish_on_a_branch_dry_run(
     assert _runs(jobs, "publish", dry)  # the real dry run skipped it here
     assert not _runs(jobs, "preflight", dry) and not _runs(jobs, "rollout", dry)
     assert not _runs(jobs, "retain", dry)
+
+
+def test_an_evidence_only_run_stops_after_the_build_job(jobs: dict[str, dict[str, Any]]) -> None:
+    ctx = _ctx(seed="success", do_publish=False, prev_run="", evidence_only=True,
+               publish="skipped", preflight="skipped", rollout="skipped", published="")  # fmt: skip
+    assert _runs(jobs, "build", ctx)
+    assert not any(_runs(jobs, j, ctx) for j in ("publish", "preflight", "rollout", "retain"))
 
 
 def test_seed_skipped_by_prev_run_id_reaches_preflight_rollout_and_retain_on_master(

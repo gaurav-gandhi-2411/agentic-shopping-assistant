@@ -126,14 +126,6 @@ def test_throttle_is_per_domain() -> None:
     assert slept == [pytest.approx(1.0)]
 
 
-def test_429_with_short_retry_after_waits_then_succeeds() -> None:
-    sleeps: list[float] = []
-    limited = rf.HttpResponse(429, {"retry-after": "7"}, "slow down")
-    net = FakeNet({"robots.txt": [ROBOTS_OK], "products.json": [limited, _page(2)]})
-    res = _fetcher(net, sleeps).fetch_store(LIBAS)
-    assert res.status == rf.OK and 7.0 in sleeps
-
-
 def test_429_with_long_or_missing_retry_after_stops_the_store_and_drops_partial_rows() -> None:
     for header in ({"retry-after": "3600"}, {}):
         limited = rf.HttpResponse(429, header, "")
@@ -142,19 +134,6 @@ def test_429_with_long_or_missing_retry_after_stops_the_store_and_drops_partial_
         )
         res = _fetcher(net).fetch_store(LIBAS)
         assert res.status == rf.RATE_LIMITED and res.products == []
-
-
-def test_second_429_after_waiting_stops_the_store() -> None:
-    limited = rf.HttpResponse(429, {"retry-after": "1"}, "")
-    net = FakeNet({"robots.txt": [ROBOTS_OK], "products.json": [limited]})
-    assert _fetcher(net).fetch_store(LIBAS).status == rf.RATE_LIMITED
-
-
-def test_parse_retry_after_seconds_and_http_date() -> None:
-    assert rf.parse_retry_after("12") == 12.0
-    assert rf.parse_retry_after("Mon, 16 Nov 2026 02:01:00 GMT", now=NOW) == pytest.approx(60.0)
-    assert rf.parse_retry_after("Mon, 16 Nov 2026 01:00:00 GMT", now=NOW) == 0.0
-    assert rf.parse_retry_after("soon") is None and rf.parse_retry_after(None) is None
 
 
 @pytest.mark.parametrize(
@@ -324,65 +303,30 @@ def test_empty_feed_is_empty_not_ok() -> None:
     assert res.status == rf.EMPTY and res.items_fetched == 0
 
 
-def test_429_short_retry_after_retries_once_through_the_limiter() -> None:
-    limited = rf.HttpResponse(429, {"retry-after": "0"}, "")
-    fetcher, net, sleeps = _timed({"robots.txt": [ROBOTS_OK], "products.json": [limited, _page(2)]})
-    res = fetcher.fetch_store(LIBAS)
-    assert res.status == rf.OK and res.items_fetched == 2 and res.rate_limit_retries == 1
-    _assert_rate_ok(net.times)  # Retry-After: 0 still cannot beat 1 req/s
-    assert sum("products.json" in u for u, _ in net.calls) == 2
-
-
-def test_429_retry_after_waits_the_header_value_and_boundary_60_is_accepted() -> None:
-    limited = rf.HttpResponse(429, {"retry-after": "60"}, "")
-    fetcher, net, sleeps = _timed({"robots.txt": [ROBOTS_OK], "products.json": [limited, _page(2)]})
-    assert fetcher.fetch_store(LIBAS).status == rf.OK
-    assert 60.0 in sleeps
-    _assert_rate_ok(net.times)
-
-
-def test_second_429_stops_the_store_with_the_count_so_far() -> None:
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"retry-after": "0"},
+        {"retry-after": "5"},
+        {"retry-after": "3600"},
+        {"retry-after": "Mon, 16 Nov 2026 02:00:30 GMT"},
+        {},
+    ],
+)
+def test_a_429_stops_the_store_at_once_whatever_retry_after_says(headers: dict[str, str]) -> None:
+    """Architect decision 4 of 2026-12-29: after any 429 no further request goes to that site."""
     n = rf.FEED_PAGE_SIZE
-    limited = rf.HttpResponse(429, {"retry-after": "5"}, "")
-    routes = {"robots.txt": [ROBOTS_OK], "products.json": [_page(n, 0), limited, limited]}
-    fetcher, net, _ = _timed(routes)
+    limited = rf.HttpResponse(429, headers, "")
+    routes = {"robots.txt": [ROBOTS_OK], "products.json": [_page(n, 0), limited, _page(1, n)]}
+    fetcher, net, sleeps = _timed(routes)
     res = fetcher.fetch_store(LIBAS)
     assert res.status == rf.RATE_LIMITED and res.items_fetched == n and res.products == []
     assert "250 items fetched" in res.detail
-    assert sum("products.json" in u for u, _ in net.calls) == 3  # page 1, 429, one retry, stop
-    _assert_rate_ok(net.times)
-
-
-def test_a_later_429_on_another_page_also_stops_the_store_after_the_one_allowed_retry() -> None:
-    n = rf.FEED_PAGE_SIZE
-    limited = rf.HttpResponse(429, {"retry-after": "1"}, "")
-    pages = [limited, _page(n, 0), limited]  # page 1 limited then ok, page 2 limited again
-    fetcher, net, _ = _timed({"robots.txt": [ROBOTS_OK], "products.json": pages})
-    res = fetcher.fetch_store(LIBAS)
-    assert res.status == rf.RATE_LIMITED and res.items_fetched == n
-    assert sum("products.json" in u for u, _ in net.calls) == 3  # no second wait-and-retry
-
-
-@pytest.mark.parametrize("headers", [{"retry-after": "61"}, {"retry-after": "3600"}, {}])
-def test_429_with_long_or_missing_retry_after_stops_immediately_without_waiting(
-    headers: dict[str, str],
-) -> None:
-    limited = rf.HttpResponse(429, headers, "")
-    fetcher, net, sleeps = _timed({"robots.txt": [ROBOTS_OK], "products.json": [limited]})
-    res = fetcher.fetch_store(LIBAS)
-    assert res.status == rf.RATE_LIMITED and res.rate_limit_retries == 0
-    assert sum("products.json" in u for u, _ in net.calls) == 1
-    assert all(s <= 1.0 for s in sleeps)  # only the limiter ever slept, never a Retry-After
-
-
-def test_429_retry_after_in_http_date_form() -> None:
-    soon = rf.HttpResponse(429, {"retry-after": "Mon, 16 Nov 2026 02:00:30 GMT"}, "")
-    fetcher, net, sleeps = _timed({"robots.txt": [ROBOTS_OK], "products.json": [soon, _page(1)]})
-    assert fetcher.fetch_store(LIBAS).status == rf.OK and 30.0 in sleeps
-    far = rf.HttpResponse(429, {"retry-after": "Mon, 16 Nov 2026 02:05:00 GMT"}, "")  # 300 s
-    fetcher, net, _ = _timed({"robots.txt": [ROBOTS_OK], "products.json": [far]})
-    assert fetcher.fetch_store(LIBAS).status == rf.RATE_LIMITED
-    assert sum("products.json" in u for u, _ in net.calls) == 1
+    assert sum("products.json" in u for u, _ in net.calls) == 2  # page 1, then the 429
+    assert all(s <= 1.0 for s in sleeps)  # only the limiter ever slept
+    sent = len(net.calls)
+    assert fetcher.fetch_store(LIBAS).status == rf.RATE_LIMITED  # not even robots.txt again
+    assert len(net.calls) == sent
 
 
 def test_5xx_is_retried_twice_with_backoff_then_the_store_stops() -> None:
@@ -420,9 +364,8 @@ def test_other_4xx_is_never_retried(status: int) -> None:
 
 def test_whole_run_never_exceeds_one_request_per_second_per_domain() -> None:
     n = rf.FEED_PAGE_SIZE
-    limited = rf.HttpResponse(429, {"retry-after": "0"}, "")
     boom = rf.HttpResponse(500, {}, "")
-    pages = [_page(n, 0), limited, boom, _page(n, 1000), _page(4, 2000)]
+    pages = [_page(n, 0), boom, boom, _page(n, 1000), _page(4, 2000)]
     fetcher, net, _ = _timed({"robots.txt": [ROBOTS_OK], "products.json": pages})
     assert fetcher.fetch_store(LIBAS).status == rf.OK
     assert len(net.times) == 6  # robots + 5 feed requests

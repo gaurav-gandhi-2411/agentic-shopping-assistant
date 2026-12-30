@@ -116,12 +116,11 @@ def _refresh(tmp: Path, bucket: Path, day: int, budget: int) -> tuple[Shop, dict
         args = ["--local-store", str(bucket), "--work-dir", str(d / "dl"), "--out", str(prev)]
         assert sfb.main(args) == 0
     meta = st.read_any_store_meta(prev) if seeded else {}
-    rows = st.read_stores_with_rows(prev) if seeded else frozenset()
     shop = Shop()
     raw = d / "raw"
     raw.mkdir()
     summary = df.run(
-        [SLUG], meta, raw, shop, requests_per_store=budget, sleep=lambda s: None, stores_with_rows=rows
+        [SLUG], meta, raw, shop, requests_per_store=budget, sleep=lambda s: None
     )  # fmt: skip
     (d / "fetch.json").write_text(json.dumps(summary), encoding="utf-8")
     args = ["--fetch-summary", str(d / "fetch.json"), "--raw-dir", str(raw)]
@@ -145,14 +144,14 @@ def _seed(bucket: Path, tmp: Path) -> tuple[dict, st.IndexState]:
 
 def test_two_consecutive_runs_the_second_resumes_instead_of_restarting(tmp_path: Path) -> None:
     bucket = tmp_path / "bucket"
-    first, row1, _ = _refresh(tmp_path, bucket, 0, budget=1 + 2)
+    first, row1, _ = _refresh(tmp_path, bucket, 0, budget=1 + 2 + 2)
     assert first.pages == [1, 2] and row1["meta"]["next_page"] == 3
 
-    second, row2, _ = _refresh(tmp_path, bucket, 1, budget=1 + 2)
+    second, row2, _ = _refresh(tmp_path, bucket, 1, budget=1 + 2 + 2)
     assert second.pages == [3, 4]  # not 1, 2
     assert row2["meta"]["next_page"] == 5 and len(row2["meta"]["handles"]) == 40
 
-    third, row3, _ = _refresh(tmp_path, bucket, 2, budget=1 + 2)
+    third, row3, _ = _refresh(tmp_path, bucket, 2, budget=1 + 2 + 2)
     assert third.pages == [5] and row3["meta"]["crawl"] == "complete"
     _, state = _seed(bucket, tmp_path / "check")
     assert sorted(int(r.article_id) for r in state.rows) == list(range(1, TOTAL + 1))
@@ -164,7 +163,7 @@ def test_two_consecutive_runs_the_second_resumes_instead_of_restarting(tmp_path:
 def test_without_the_positions_file_the_store_starts_again_safely(tmp_path: Path) -> None:
     """The control for the test above, and the behaviour for a build made before this change."""
     bucket = tmp_path / "bucket"
-    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2)
+    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2 + 2)
     (bucket / "builds" / build / st.CRAWL_STATE_FILE).unlink()
     record, state = _seed(bucket, tmp_path / "a")
     assert state.store_meta == {} and "missing" in record["crawl_positions"]
@@ -185,7 +184,7 @@ def test_a_damaged_or_foreign_positions_file_is_ignored_with_a_reason(
     tmp_path: Path, damage: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     bucket = tmp_path / "bucket"
-    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2)
+    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2 + 2)
     path = bucket / "builds" / build / st.CRAWL_STATE_FILE
     if damage == "not gzip":
         path.write_bytes(b"hello")
@@ -215,7 +214,7 @@ def test_a_damaged_or_foreign_positions_file_is_ignored_with_a_reason(
 
 def test_only_public_stores_with_rows_get_a_position(tmp_path: Path) -> None:
     bucket = tmp_path / "bucket"
-    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2)
+    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2 + 2)
     folder = bucket / "builds" / build
     good = {"crawl": "partial", "next_page": 3, "handles": {}}
     (folder / st.CRAWL_STATE_FILE).unlink()
@@ -231,7 +230,7 @@ def test_only_public_stores_with_rows_get_a_position(tmp_path: Path) -> None:
 def test_the_serving_loader_never_sees_the_file(tmp_path: Path) -> None:
     """It is not in the manifest: the API refuses a build that lists a file it does not know."""
     bucket = tmp_path / "bucket"
-    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2)
+    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2 + 2)
     names = {f.name for f in load_manifest(bucket / "builds" / build).files}
     assert (bucket / "builds" / build / st.CRAWL_STATE_FILE).is_file()
     assert st.CRAWL_STATE_FILE not in names and names <= ALLOWED_FILES
@@ -358,7 +357,7 @@ def test_a_download_problem_never_stops_the_seed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
     bucket = tmp_path / "bucket"
-    _refresh(tmp_path, bucket, 0, budget=1 + 2)
+    _refresh(tmp_path, bucket, 0, budget=1 + 2 + 2)
     real = rs.LocalBuildStore.read_object
 
     def read_object(self: rs.LocalBuildStore, build_id: str, name: str, max_bytes: int) -> bytes:
@@ -376,7 +375,7 @@ def test_a_missing_positions_file_is_a_visible_warning(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     bucket = tmp_path / "bucket"
-    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2)
+    _, _, build = _refresh(tmp_path, bucket, 0, budget=1 + 2 + 2)
     (bucket / "builds" / build / st.CRAWL_STATE_FILE).unlink()
     args = ["--local-store", str(bucket), "--work-dir", str(tmp_path / "f")]
     assert sfb.main([*args, "--out", str(tmp_path / "seed.npz")]) == 0
@@ -385,7 +384,7 @@ def test_a_missing_positions_file_is_a_visible_warning(
 
 def test_the_plain_seed_function_restores_positions_too(tmp_path: Path) -> None:
     bucket = tmp_path / "bucket"
-    _refresh(tmp_path, bucket, 0, budget=1 + 2)
+    _refresh(tmp_path, bucket, 0, budget=1 + 2 + 2)
     _, state = sfb.seed_from_store(rs.LocalBuildStore(bucket), tmp_path / "g")
     assert state.store_meta[SLUG]["next_page"] == 3
 
