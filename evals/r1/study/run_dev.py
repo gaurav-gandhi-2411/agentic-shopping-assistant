@@ -44,7 +44,9 @@ SPACING_S = 110.0  # 35 demo requests per hour and visitor, 8,000 tokens per min
 SESSION_QUERIES = 5  # a new demo session after so many
 ANSWER_TIMEOUT_S = 90.0
 LOG_LIMIT = 5000
+CHECK_AFTER = timedelta(days=2)  # --check reads the logs so long after the last answer: a canary falls into it
 LOG_SLACK = timedelta(seconds=60)  # an answer's log lines end by then; the next query is sent later (SPACING_S)
+INTERRUPTED = "interrupted: the run was killed"
 _429 = re.compile(r"(?<![\w-])(?<!\d[.,])429(?![\w-]|[.,]\d)")
 
 
@@ -63,13 +65,15 @@ def dev_queries() -> list[dict[str, Any]]:
     return [rows[i] for i in order]
 
 
-def read_logs(since: datetime, account: str) -> list[dict[str, Any]]:
+def read_logs(since: datetime, account: str, until: datetime | None = None) -> list[dict[str, Any]]:
     """Model calls, 429s and model warnings of the live service since ``since``."""
     what = (
         f'resource.type="cloud_run_revision" AND resource.labels.service_name="{SERVICE}" '
         f'AND timestamp>="{since.isoformat()}" AND (jsonPayload.msg:"llm_call" OR '
         'jsonPayload.msg:"429" OR jsonPayload.msg:"fallback" OR httpRequest.status=429)'
     )
+    if until:
+        what += f' AND timestamp<="{until.isoformat()}"'
     gcloud = shutil.which("gcloud")
     if gcloud is None:
         raise Stop("gcloud is not available")
@@ -174,6 +178,8 @@ def check_rows(work: Path, logs: list[dict[str, Any]], day: str = "") -> dict[st
         ended = began + timedelta(milliseconds=r["latency_ms"]) + LOG_SLACK
         seen = [x for x in logs if began <= datetime.fromisoformat(x["timestamp"]) <= ended]
         why = next((w for x in seen if (w := trouble(x))), "")
+        if (r.get("error") or "").startswith(INTERRUPTED):
+            why = INTERRUPTED  # our failure, not the product's
         labels = [x.get("resource", {}).get("labels", {}) for x in seen]
         revision = next((b["revision_name"] for b in labels if b.get("revision_name")), None)
         later = [rev for at, rev in calls if at > ended]
@@ -249,7 +255,7 @@ def keep_interrupted(work: Path, ledger: Path) -> None:
     sent = any(e.get("id") == q["id"] and e["at"] == q["at"] for e in book)
     known = {r["id"] for r in common.read_lines(work / "transcripts.jsonl")} | {e.get("refused") for e in book}
     if sent and q["id"] not in known:
-        lost = {"answer": "", "items": None, "final_state": None, "error": "interrupted: the run was killed", "cards": []}
+        lost = {"answer": "", "items": None, "final_state": None, "error": INTERRUPTED, "cards": []}
         common.append(work / "transcripts.jsonl", {**q, **lost, "latency_ms": round(ANSWER_TIMEOUT_S * 1000)})
     note.unlink()
 
@@ -338,7 +344,12 @@ def main(argv: list[str] | None = None) -> int:
         rows = common.read_lines(work / "transcripts.jsonl")
         times = [datetime.fromisoformat(r["at"]) for r in rows if r["id"] not in checks]
         if times:
-            for i, c in check_rows(work, read_logs(min(times) - CLEAN_WINDOW, a.account)).items():
+            try:
+                logs = read_logs(min(times) - CLEAN_WINDOW, a.account, max(times) + CHECK_AFTER)
+            except Stop as exc:
+                print(f"nothing checked: {exc}")
+                return 1
+            for i, c in check_rows(work, logs).items():
                 says = "ok" if c["clean"] else f"left out: {c['why']}"
                 says = says if c["proven"] else "still unchecked: no later model call in the live logs yet"
                 print(i, says, c["calls"], "calls", c["revision"])
