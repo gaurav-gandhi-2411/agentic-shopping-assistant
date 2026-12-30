@@ -20,6 +20,7 @@ from src.agents.intent_parser import merge_with_context, parse_intent
 from src.agents.wearer import KIDS_ANSWER
 from src.catalogue.suits import is_suit_row
 from src.memory.conversation import ConversationMemory
+from src.retrieval.hybrid_search import HybridRetriever
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES: list[dict[str, Any]] = [
@@ -55,11 +56,67 @@ def test_case(case: dict[str, Any]) -> None:
         "diwali party ke liye kuch stylish outfit chahiye, kuch kids ke liye bhi",
         "diwali outfit for me and my kids",
         "kurta for my husband and kids",
+        "sherwani for my husband, also kids wear",
+        "i need a saree. also something for kids",
+        "kids wear and a saree for mummy",
+        "a saree and something for kids",
+        "outfits for my kids and my wife",
+        "kurta for my kids and my husband",
+        "saree for my wife, kurta for my 5 year old son",
+        "kids party dress for mom",
+        "outfit for babies first birthday, i am the mother",
+        # no child at all
+        "outfit for children's day for teachers",
+        "i want to replace my 3 year old lehenga",
+        "my 2 year old kurtas are faded, show new ones",
+        "my lehenga is 3 year old, show me new ones",
     ],
 )
 def test_a_request_for_adults_and_kids_is_not_a_kids_request(query: str) -> None:
     """The adult half can be answered, so it must be."""
     assert parse_intent(query).for_kids is False
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "outfit for my 5 year old son",
+        "lehenga for my 7 year old daughter",
+        "flower girl dress, not too big",
+        "kids kurta and pyjama for diwali",
+        "bachon ke liye kurta",
+        "5 saal ke bete ke liye kurta",
+        "3 year old ke liye lehenga",
+    ],
+)
+def test_a_request_for_a_child_alone(query: str) -> None:
+    assert parse_intent(query).for_kids is True
+
+
+@pytest.mark.parametrize(
+    ("query", "gender"),
+    [
+        # as before this change: the event is named without "'s", so the relative is still the wearer
+        ("outfit for dad engagement", "men"),
+        ("something for dad reception", "men"),
+        ("kurta for husband anniversary", "men"),
+        ("outfit for my wife anniversary", "women"),
+        ("dress for my girlfriend engagement", "women"),
+        # the groom's own event is what he dresses for
+        ("groom's haldi outfit", "men"),
+        ("bride's sangeet look", "women"),
+        # "for" decides between two people
+        ("my dad is coming too, outfit for my sister", "women"),
+        ("my wife asked for this, kurta for papa", "men"),
+        # an opinion or company is not a wearer
+        ("my husband says i need something festive", None),
+        ("going with my husband, need a festive outfit", None),
+        ("me and my husband are attending a wedding", None),
+        ("my friend and her husband need outfits", None),
+    ],
+)
+def test_who_is_the_wearer(query: str, gender: str | None) -> None:
+    assert parse_intent(query).gender == gender
 
 
 def test_kids_do_not_carry_over_to_the_next_message() -> None:
@@ -92,6 +149,10 @@ def test_a_garment_only_one_gender_wears_beats_a_relative(query: str, gender: st
         "jumpsuit for a party",
         "tracksuit",
         "does this suit my body type",
+        "which colour suits dark skin",
+        "white suits dark skin",
+        "does black suit fair skin",
+        "will red suit my complexion",
     ],
 )
 def test_words_that_only_look_like_a_relative_or_a_suit(query: str) -> None:
@@ -131,11 +192,49 @@ def test_a_garment_in_another_part_of_the_message_does_not_make_a_suit_ethnic() 
         ("Black Tracksuit", "Fashion", "men", set()),
         ("Men's Black Solid Imported Suiting Blazer", "blazer", "men", set()),
         ("Green Cotton Dupatta", "dupatta", "women", set()),
+        ("Dogs' Maroon Silk Blend Tuxedo Suit", "Tuxedo", "men", set()),
     ],
 )
 def test_which_rows_are_suits(title: str, product_type: str, gender: str, kinds: set[str]) -> None:
     got = {k for k in ("suit", "ethnic_suit", "western_suit") if is_suit_row(k, title, product_type, gender)}
     assert got == kinds
+
+
+def test_a_business_suit_for_women_is_any_suit() -> None:
+    """No store has a women's tailored suit, so asking for only those finds nothing."""
+    assert parse_intent("business suit for women").garment_type == "suit"
+
+
+@pytest.mark.parametrize("query", ["do you have black suits", "can i get a suit for a wedding", "show me the suits you have"])
+def test_a_question_about_suits_is_a_suit_request(query: str) -> None:
+    assert parse_intent(query).garment_type == "suit"
+
+
+def test_a_suit_search_returns_only_suits() -> None:
+    rows = [
+        ("s1", "Black Suit | TULA", "Fashion", "men"),
+        ("s2", "Red Embroidered Straight Suit With Dupatta", "suits", "women"),
+        ("n1", "Pink Printed Night Suit", "Night Suit", "women"),
+        ("k1", "Black Printed Kurta", "kurta", "men"),
+    ]
+    frame = pd.DataFrame([
+        {
+            "article_id": a, "store": "libas", "product_type_name": pt, "gender": g, "prod_name": t, "display_name": t,
+            "detail_desc": "", "image_url": None, "price_inr": 900.0, "pdp_handle": None, "pdp_live": True,
+            "facets": {"product_type_name": pt},
+        }
+        for a, t, pt, g in rows
+    ])
+    dense, sparse = MagicMock(), MagicMock()
+    dense.article_ids = [r[0] for r in rows]
+    dense.search.return_value = sparse.search.return_value = [(r[0], 1.0) for r in rows]
+    retriever = HybridRetriever(
+        dense, sparse, frame, {"retrieval": {"final_k": 10, "top_k": 10, "rrf_k": 60, "store_diversity": 0.0}}
+    )
+    for kind, expected in (("suit", {"s1", "s2"}), ("ethnic_suit", {"s2"}), ("western_suit", {"s1"})):
+        found = retriever.search("suit", filters={"product_type_name": kind})
+        assert {i["article_id"] for i in found} == expected
+        assert set(sparse.search.call_args.kwargs["allowed_ids"]) == expected
 
 
 CONFIG: dict[str, Any] = {
