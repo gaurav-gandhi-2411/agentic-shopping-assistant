@@ -860,7 +860,7 @@ def test_a_photo_look_that_nothing_fits_shows_the_nearest_pieces_labelled(client
     assert resp.status_code == 200 and tried == [100, 200, 400]
     (piece,) = [i for i in data["items"] if not i["is_owned"]]
     assert piece["over_budget"] is True and price is not None
-    assert "₹100" in data["outfit_rationale"] and "over budget" in data["outfit_rationale"]
+    assert "₹100" in data["outfit_rationale"] and "look within" in data["outfit_rationale"] and "over budget" in data["outfit_rationale"]
     assert data["outfit_variants"][0]["rationale"] == data["outfit_rationale"]
     from api.routes.chat import _DEMO_SESSIONS
 

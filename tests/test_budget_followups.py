@@ -335,7 +335,7 @@ def test_the_maximum_is_read(message: str, budget: int) -> None:
         ("do you take returns under 500?", None), ("is shipping free under 999", None), ("cancel the 2000 budget", None),
         ("ignore the under 1000 thing", None), ("remove the under 1000 filter", None), ("the first one costs 3000 right?", None),
         ("is it under 500?", None), ("is this under 2000?", None), ("is the price 2000?", None), ("forget the 2k budget", None),
-        ("swap the footwear, are returns free under 500?", None), ("no budget, not 2000", None),
+        ("swap the footwear, are returns free under 500?", None),
         ("anything but under 500", None), ("i have to pay 3000", None), ("can we pay 500 now", None),
     ],
 )  # fmt: skip

@@ -126,6 +126,28 @@ _INCOME_BEFORE_RE = re.compile(r"\b(?:salary|earn(?:s|ing)?|income|package|won)\
 _THAT_ONE_RE = re.compile(r"\b(?:this|that)\s*$", re.IGNORECASE)  # "is this ₹4,999 kurta cotton": a product, not a budget
 
 
+# The part of the message that holds the amount is about something else than what to buy: the shop's terms, taking a
+# budget back, or the price of a product that is already there. Every other stated amount counts: a budget that is missed
+# shows products the shopper cannot pay, one too many shows fewer products.
+_CLAUSE_END_RE = re.compile(r"[?!;\n]|[.,](?!\d)|\b(?:also|but\s+show)\b", re.IGNORECASE)
+_NO_BUDGET_CLAUSE_RE = re.compile(
+    r"\b(?:returns?|returned|returnable|refunds?|refundable|exchanges?|shipping|shipped|delivery|deliver|delivered|cod|emi|policy"
+    r"|charges?|fees?|gst|customs|orders?"
+    r"|cancel|ignore|forget|undo|scrap|remove|(?:drop|clear)(?!.*\bto\b)|no\s+budget|anything\s+but"
+    r"|have\s+to\s+pay|had\s+to\s+pay|pay\b.*\b(?:now|online|later|upfront|advance)"
+    r"|(?:is|was|are|were)\s+(?:it|this|that|these|those|the\s+(?:price|cost|first|second|third|last))"
+    r"|(?:it|this|that|one|first|second|third|last)\s+(?:costs?|was|is\s+priced))\b",
+    re.IGNORECASE,
+)
+
+
+def _clause(text: str, start: int, end: int) -> str:
+    """The part of the message between punctuation that holds the amount."""
+    left = max((m.end() for m in _CLAUSE_END_RE.finditer(text, max(start - WINDOW, 0), start)), default=max(start - WINDOW, 0))
+    right = _CLAUSE_END_RE.search(text, end)
+    return text[left : min(right.start() if right else len(text), end + WINDOW)]
+
+
 def _value(m: re.Match[str], i: int, fallback: str | None = None) -> tuple[float, str | None]:
     """(amount in rupees, its multiplier). ``fallback``: the multiplier of the other end of a range."""
     if m[f"word{i}"]:
@@ -156,6 +178,8 @@ def _qualifies(text: str, start: int, end: int, value: float, *, marked: bool, a
     """Is the amount at ``text[start:end]`` the most the shopper wants to pay?"""
     before, after = text[max(start - WINDOW, 0) : start], text[end : end + WINDOW]
     if not 0 < value <= MAX_AMOUNT:
+        return False
+    if _NO_BUDGET_CLAUSE_RE.search(_clause(text, start, end)):
         return False
     if _OFF_AFTER_RE.match(after) or _OFF_BEFORE_RE.search(before):
         return False
@@ -211,33 +235,22 @@ def parse_budget(message: str) -> int | None:
 
 
 # "make it 2000", "ok 1500 then": the only words that may stand around a plain number that replaces a budget.
-_REPLACING = frozenset("make it to ok okay now just please no actually lets say try sorry instead and then so hmm bas rs inr".split())
-# Words of a message that names an amount and nothing else. Any other word ("returns", "cancel", "costs") means that the
-# amount belongs to something else.
-_AROUND_AN_AMOUNT = (
-    _REPLACING
-    | frozenset(_MULTIPLIERS)
-    | frozenset(_WORDS)
-    | frozenset(
-        "l under below within inside less lesser lower cheaper cheap than up upto till max maximum most at about around approx"
-        " roughly between range limit cap budget budjet bajat bajet price total only is the of for in my i me we can could"
-        " want need have spend pay afford keep stay with not more over above exceed exceeding beyond anything something some any"
-        " show see find give options ones these those them this that too very expensive costly high much what how but or"
-        " rupees rupee bucks tak ke ka ki se kam zyada jyada nahi nahin andar neeche niche mein hai mera meri mujhe"
-        " dikhao dikhaiye chahiye kuch sirf wala wale wali".split()
-    )
+_REPLACING = frozenset(
+    "make it to ok okay now just please pls plz no yes actually lets let say try sorry instead and then so hmm bas rs inr i we me my"
+    " can do go up down reduce lower raise increase decrease change bump stretch cut bring bhai yaar thanks karo kar kardo".split()
 )
+_NUMBER_RE = re.compile(_DIGITS)
+_OTHER_SCRIPT_RE = re.compile(r"[^\W\d_a-z]", re.IGNORECASE)  # letters whose words are not in _REPLACING
 
 
-def amount_only(message: str, *, in_force: bool = False) -> int | None:
-    """The budget in a message that says an amount and nothing else ("under 2k", "my budget is 3000"), else None.
-    With a budget ``in_force`` a plain number replaces it ("make it 1000")."""
-    words = set(re.findall(r"[a-z]+", message.lower().replace("'", "")))
-    if words - _AROUND_AN_AMOUNT:
+def replacement(message: str) -> int | None:
+    """The new budget in a message that is little more than a plain number ("make it 1000"). Only for a conversation
+    that has a budget: without one the number could be anything."""
+    if _OTHER_SCRIPT_RE.search(message) or set(re.findall(r"[a-z]+", message.lower())) - _REPLACING:
         return None
-    if stated := parse_budget(message):
-        return stated
-    numbers = re.findall(_DIGITS, message)
-    if not in_force or words - _REPLACING or len(numbers) != 1:
+    numbers = _NUMBER_RE.findall(message)
+    if len(numbers) != 1:
         return None
-    return parse_budget(f"under {numbers[0]}")
+    value = parse_budget(f"under {numbers[0]}")
+    # Six digits that are no round amount: a pin code.
+    return None if value and value >= _LAKH and value % _THOUSAND else value
