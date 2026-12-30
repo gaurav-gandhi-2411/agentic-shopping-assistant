@@ -143,7 +143,8 @@ def test_new_rows_are_marked_by_the_embedder_that_made_them_and_reused_vectors_k
     prev = _state(seed_row)
 
     def product(i: int) -> dict[str, Any]:
-        return {"id": i, "title": f"p{i}", "variants": [{"price": "10", "available": True}]}
+        stock = [{"price": "10", "available": True}]
+        return {"id": i, "title": f"p{i}", "body_html": "Soft", "variants": stock}
 
     feed = inc.FeedStore("libas", inc.OK, loader=lambda: [product(1), product(2)])
 
