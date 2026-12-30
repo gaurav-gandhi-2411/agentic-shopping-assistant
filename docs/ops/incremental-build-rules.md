@@ -296,6 +296,8 @@ Any change to them needs a dated amendment here, before the run it would affect.
     a run: it starts again for the store, or for every store when the whole file is unreadable, and an issue of its
     own names them, on every master run. A last listed count that was only in the lost evidence counts as a trigger
     (`last_count_lost`) as long as the store has drop candidates: they stay until a sample shows that they are dead.
+    That can last: with fewer than ten candidates every sampled link has to be dead, so one page that still answers keeps
+    all of them until it is gone or listed again.
     Every sample reports the sold-out pages it met as a count of
     their own, from the schema.org `availability` of the page's own product (unknown when it cannot be told
     from related products); they are not dead. The last listed count is saved with the crawl

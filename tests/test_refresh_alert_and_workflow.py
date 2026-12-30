@@ -320,6 +320,7 @@ def test_a_restart_opens_its_issue_in_every_master_run(wf: dict[str, Any]) -> No
     build, job = wf["jobs"]["build"], wf["jobs"]["evidence-alert"]
     step = next(s for s in build["steps"] if str(s.get("name", "")).startswith("Evidence for large drops"))
     assert "--evidence drop-evidence.json --out evidence-issue.json" in step["run"]
+    assert 'if [ -f evidence-issue.json ]; then echo "restarted=true" >> "$GITHUB_OUTPUT"; fi' in step["run"]
     assert build["outputs"]["evidence_restarted"] == "${{ steps.%s.outputs.restarted }}" % step["id"]
     upload = next(s for s in build["steps"] if (s.get("with") or {}).get("name") == "catalogue-refresh-evidence")
     assert "evidence-issue.json" in upload["with"]["path"]
