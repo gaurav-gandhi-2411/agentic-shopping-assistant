@@ -573,3 +573,45 @@ def test_a_missing_colour_is_replaced_within_the_budget_before_anything_over_it_
 def test_a_look_that_does_not_fit_says_look() -> None:
     result = Talk(_shop()).say("haldi outfit for women under 200")
     assert "look within ₹200" in result["final_answer"]
+
+
+@pytest.mark.parametrize(
+    ("message", "amount"),
+    [
+        # describing the price of what is wanted
+        ("show me a saree that costs under 2000", 2000),
+        ("i want something that costs under 500", 500),
+        ("a lehenga that costs below 8000", 8000),
+        ("suggest a saree that is priced under 3000", 3000),
+        ("looking for one that costs under 1500", 1500),
+        ("earrings, the one that was under 500", 500),
+        # "drop" and "clear" as product words
+        ("pearl drop under 500", 500),
+        ("ear drop under 500", 500),
+        ("tear drop under 700 earrings", 700),
+        ("gold drop under 1000", 1000),
+        ("kurta with cold shoulder drop under 900", 900),
+        ("sandals in clear under 900", 900),
+        # a request that only mentions the terms
+        ("products under 500 on discount", 500),
+        ("any items under 500 on discount", 500),
+        ("items under 700 cash on delivery", 700),
+        ("what can i get under 1000 cash on delivery", 1000),
+        # still not a budget
+        ("that one costs 2000", None),
+        ("it was 1500 last week", None),
+        ("drop the 2000 budget", None),
+        ("drop my budget of 2000", None),
+        ("clear the under 1000 filter", None),
+        ("free delivery below 500?", None),
+        ("for items under 500 is delivery free", None),
+        ("do products under 500 have cash on delivery", None),
+        ("is delivery free on items under 500", None),
+        # product codes
+        ("order 4821", None),
+        ("style no 2450", None),
+        ("model 3300 kurta", None),
+    ],
+)
+def test_ordinary_wordings_around_terms_drops_and_prices(message: str, amount: int | None) -> None:
+    assert parse_budget(message) == amount
