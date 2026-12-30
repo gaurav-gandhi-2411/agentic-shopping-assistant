@@ -284,7 +284,7 @@ def check(
                 if hop and resp.status == 200 and kind != "product":
                     return f"{dead.REDIRECT_NON_PRODUCT}:{kind}"
                 if resp.status == 200:
-                    sent["stock"] = dead.page_stock(resp.body)
+                    sent["stock"] = dead.page_stock(resp.body, url)
                 return str(resp.status)
             url, _why = rf.redirect_target(url, resp.headers.get("location"), site)
             if not url:

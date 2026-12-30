@@ -334,7 +334,9 @@ def test_the_run_goes_on_with_new_evidence_and_says_so(
 def _runs_both(tmp_path: Path, evidence: str, listed: int = 95) -> tuple[int, dict[str, Any]]:
     """The evidence step and then the builder, as in the workflow: rows left, and the new evidence."""
     pytest.importorskip("faiss")
-    st.write_state(_prev(SLUG, range(1, 101)), tmp_path / "base.npz")
+    base = _prev(SLUG, range(1, 101))
+    base.store_meta[SLUG] = {"crawl": "partial", "next_page": 1, "handles": {}}
+    st.write_state(base, tmp_path / "base.npz")
     _listing(tmp_path, range(1, listed + 1))
     (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
     (tmp_path / "in.json").write_text(evidence, encoding="utf-8")
@@ -345,6 +347,7 @@ def _runs_both(tmp_path: Path, evidence: str, listed: int = 95) -> tuple[int, di
     build = ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
     build += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
     assert ib.main([*args, *build, "--evidence", str(tmp_path / "e.json")]) == 0
+    assert st.read_state(tmp_path / "s.npz").store_meta[SLUG].get("previous_listed") in (None, listed)
     return len(st.read_rows_light(tmp_path / "s.npz")), _stores(tmp_path / "e.json")
 
 
@@ -458,12 +461,13 @@ def test_the_command_reads_and_writes_the_files(tmp_path: Path) -> None:
     assert de.main(args, get=Shop()) == 2
 
 
+@pytest.mark.parametrize("listed", [40, 95])  # with 95 only the lost count speaks against the drop
 @pytest.mark.parametrize("text", ["", "{", '{"version": 1, "stores": {"libas": {"sample": 3}}}'])
 def test_the_builder_keeps_the_rows_and_raises_the_alert_when_evidence_is_unreadable(
-    tmp_path: Path, text: str
+    tmp_path: Path, text: str, listed: int
 ) -> None:
     pytest.importorskip("faiss")
-    _listing(tmp_path, range(1, 41))
+    _listing(tmp_path, range(1, listed + 1))
     st.write_state(_prev(SLUG, range(1, 101)), tmp_path / "base.npz")
     (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
     (tmp_path / "e.json").write_text(text, encoding="utf-8")
@@ -471,7 +475,7 @@ def test_the_builder_keeps_the_rows_and_raises_the_alert_when_evidence_is_unread
     args += ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
     args += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
     assert ib.main([*args, "--evidence", str(tmp_path / "e.json")]) == 0
-    assert len(st.read_rows_light(tmp_path / "s.npz")) == 100  # 60 candidates, no evidence: none dropped
+    assert len(st.read_rows_light(tmp_path / "s.npz")) == 100  # no evidence: none dropped
     who = SLUG if "libas" in text else rule.EVERY_STORE
     report = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
     assert report["evidence_restarted"] == [who]

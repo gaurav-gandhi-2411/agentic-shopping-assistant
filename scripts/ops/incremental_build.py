@@ -298,11 +298,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"refusing to build a publishable output: {'; '.join(reasons)}", file=sys.stderr)
             return 2
     # Unreadable evidence never stops a build: without it a triggered store keeps its rows.
-    saved, damaged = drop_rule.read_evidence(args.evidence) if args.evidence else ({}, [])
-    if args.evidence:
-        damaged = sorted({*damaged, *drop_rule.restarted_in(args.evidence)})
+    saved, unread = drop_rule.read_evidence(args.evidence) if args.evidence else ({}, [])
+    damaged = sorted({*unread, *(drop_rule.restarted_in(args.evidence) if args.evidence else [])})
     summary = json.loads(args.fetch_summary.read_text(encoding="utf-8"))
-    feeds = load_feeds(summary, args.raw_dir, drop_rule.with_counts(saved, prev.store_meta))
+    lost = [s["slug"] for s in summary["stores"]] if drop_rule.EVERY_STORE in unread else unread
+    feeds = load_feeds(summary, args.raw_dir, drop_rule.with_counts(saved, prev.store_meta, lost))
     brands = load_brands([f.slug for f in feeds if f.status in (inc.OK, inc.PARTIAL)])
     embedder = RealEmbedder() if args.embedder == "real" else FakeEmbedder()
     res = inc.build_incremental(

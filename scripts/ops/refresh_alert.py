@@ -170,8 +170,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.outcome == "failure":
             try:
                 issue = json.loads(args.issue_json.read_text(encoding="utf-8"))
-                if issue.get("title") != SITEMAP_TITLE or not str(issue.get("body", "")).strip():
+                if issue.get("title") not in (SITEMAP_TITLE, sitemap_alert.RESTART_TITLE) or not str(issue.get("body", "")).strip():
                     raise ValueError("issue.json title/body not as rendered by sitemap_alert")
+                extra["title"] = issue["title"]
                 extra["body"] = canary.redact(str(issue["body"]))
             except (OSError, ValueError) as exc:
                 print(f"::error::unusable --issue-json: {exc}", file=sys.stderr)

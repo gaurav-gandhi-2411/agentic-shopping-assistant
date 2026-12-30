@@ -102,7 +102,7 @@ def collect(
         sample = drop_rule.carry_sample(sample, pool, now())
         # Not moved by a fall. The builder moves it when it publishes the drops.
         out[slug] = {
-            "previous_listed": drop_rule.next_previous(previous, listed, executed=False),
+            "previous_listed": drop_rule.next_previous(previous, listed, executed=False, candidates=len(pool)),
             "sample": sample if why else None,  # a store without a trigger leaves the rule
         }
         if not why or not pool:
@@ -202,7 +202,8 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
         fetch = json.loads(a.fetch_summary.read_text(encoding="utf-8"))
         rows = st.read_rows_light(a.base_state)
         saved, damaged = drop_rule.read_evidence(a.evidence_in) if a.evidence_in else ({}, [])
-        evidence = drop_rule.with_counts(saved, st.read_store_meta(a.base_state))
+        lost = STORE_REGISTRY if drop_rule.EVERY_STORE in damaged else damaged
+        evidence = drop_rule.with_counts(saved, st.read_store_meta(a.base_state), lost)
         found, report = collect(
             fetch,
             a.raw_dir,
@@ -215,7 +216,7 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
         print(f"bad input: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
         return 2
     drop_rule.write_evidence(found, a.evidence_out, damaged)
-    if damaged:  # the builder raises the alert from the file; a run without a build has only this line
+    if damaged:  # the workflow opens an issue from the file (src.refresh.sitemap_alert --evidence)
         print(f"::warning::drop evidence unreadable, collected again: {', '.join(damaged)}")
     a.out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(to_markdown(report))

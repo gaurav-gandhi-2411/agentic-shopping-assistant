@@ -520,6 +520,7 @@ def build_incremental(
                         last,
                         plan.listed,
                         executed=executes_drops and plan.corroboration == drop_rule.PASSED,
+                        candidates=len(plan.candidates),
                     ),
                     "sample": (feed.evidence or {}).get("sample") if plan.triggers else None,
                 }
@@ -696,7 +697,7 @@ def build_incremental(
         if f.meta is not None and f.status in (OK, PARTIAL) and f.slug not in carried:
             store_meta[f.slug] = f.meta
     for slug, found in evidence.items():  # the count the next run compares its sitemap with
-        if slug in store_meta and found["previous_listed"] is not None:
+        if slug in store_meta and isinstance(found["previous_listed"], int):
             store_meta[slug] = {**store_meta[slug], "previous_listed": found["previous_listed"]}
     model = str(getattr(embedder, "model", "")) or prev.embedder_model
     return BuildResult(

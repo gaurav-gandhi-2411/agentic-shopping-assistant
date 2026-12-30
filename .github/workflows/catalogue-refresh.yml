@@ -12,6 +12,7 @@ run-name: "${{ inputs.evidence_only && 'Catalogue refresh: evidence only' || 'Ca
 #   rollout    deploy.yml in index-rollout mode: same image, new revision pinned          (deployer SA)
 #   retain     customTime on old builds, only after a successful rollout                  (deployer + publisher)
 #   alert      any failed job, and any refused sitemap drop -> prod-alert issues          (issues: write only)
+#   evidence-alert   drop evidence that could not be read -> its own prod-alert issue     (issues: write only)
 #
 # Design and the overlap decisions between the V3c stack and the builder:
 # docs/ops/catalogue-refresh-integration.md. Rules: docs/ops/incremental-build-rules.md.
@@ -173,6 +174,7 @@ jobs:
       actions: read  # gh run download of a previous run's artifacts (same repository only)
     outputs:
       has_alerts: ${{ steps.alert.outputs.has_alerts }}
+      evidence_restarted: ${{ steps.evidence.outputs.restarted }}
     env:
       PUBLISH: ${{ inputs.publish }}
       STORES: ${{ inputs.stores }}
@@ -351,6 +353,7 @@ jobs:
 
       # Before the build, which decides from it. Stays inside each store's request cap for the run.
       - name: Evidence for large drops (link samples of triggered stores)
+        id: evidence
         run: |
           set -o pipefail
           if [ ! -f prev/index-state.npz ]; then echo "no previous rows: nothing can drop"; exit 0; fi
@@ -360,6 +363,9 @@ jobs:
             --fetch-summary fetch.json $EV_ARG \
             --evidence-out drop-evidence.json --out dead_links_evidence.json | tee evidence.md
           { echo "## Evidence for large drops"; cat evidence.md; } >> "$GITHUB_STEP_SUMMARY"
+          python -X utf8 -m src.refresh.sitemap_alert --evidence drop-evidence.json --out evidence-issue.json \
+            --run-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          if [ -f evidence-issue.json ]; then echo "restarted=true" >> "$GITHUB_OUTPUT"; fi
 
       - name: Upload the evidence (artifact)
         if: hashFiles('drop-evidence.json') != ''
@@ -368,6 +374,7 @@ jobs:
           name: catalogue-refresh-evidence
           path: |
             drop-evidence.json
+            evidence-issue.json
             dead_links_evidence.json
             raw/*__sitemap.json.gz
           if-no-files-found: ignore
@@ -752,7 +759,42 @@ jobs:
             --revisions-dir revs --keep 3 --apply \
             --project "$GCP_PROJECT" --region "$REGION" --service "$SERVICE"
 
-  # Separate job so only IT holds issues: write. Publish=false runs never alert (a rehearsal is not
+  # Unreadable drop evidence starts again in the run that reads it, so only that run can say so: this alert
+  # does not wait for a publish run. A person closes the issue.
+  evidence-alert:
+    needs: build
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/master' &&
+      needs.build.outputs.evidence_restarted == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: catalogue-refresh-evidence
+          path: evidence_dl
+
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 scripts/ops/refresh_alert.py --repo "$REPO" --run-url "$RUN_URL" \
+            --issue-json evidence_dl/evidence-issue.json --outcome failure
+
+  # Separate job so only the alert jobs hold issues: write. Other alerts: publish=false runs never alert (a rehearsal is not
   # a production event; the refused drops are in the build job's step summary instead). ANY failed
   # stage alerts, and refused sitemap drops get their own fixed-title issue.
   alert:
