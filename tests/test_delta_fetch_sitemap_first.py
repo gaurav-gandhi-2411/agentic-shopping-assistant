@@ -3,8 +3,10 @@ amendment 2026-12-27). Hermetic: fake HTTP, fake clock; the builder runs for rea
 
 from __future__ import annotations
 
+import gzip
 import json
 import sys
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +19,8 @@ import refresh_feed as rf  # noqa: E402
 from incremental_build import load_feeds  # noqa: E402
 from test_delta_fetch import (  # noqa: E402
     COMPLETE,
+    DOM,
+    NOW,
     PAGE,
     REC,
     ROBOTS,
@@ -87,7 +91,7 @@ def _handler(  # noqa: ANN202
 
 def _run(tmp_path: Path, net: Net, base: st.IndexState, requests: int = 60) -> tuple[dict, dict]:
     """Fetch then build; returns ``(fetch row, builder's store report)``."""
-    row = df.fetch_store(fetcher(net), REC, None, requests, tmp_path, has_base_rows=True)
+    row = df.fetch_store(fetcher(net), REC, None, requests, tmp_path)
     res = inc.build_incremental(load_feeds({"stores": [row]}, tmp_path), base, _prepare, _Emb())
     return row, res.report["stores"][0]
 
@@ -103,12 +107,12 @@ def test_a_seeded_store_with_no_position_reads_its_sitemap_then_crawls(tmp_path:
     assert row["items"] == 40 and row["meta"]["crawl"] == "complete"
 
 
-def test_a_complete_sitemap_allows_drops_even_above_half_of_the_rows(tmp_path: Path) -> None:
-    # 24 of 40 served rows are gone, 30 new products are listed: 46 listed >= 0.8 x 40.
-    alive = [*range(1, 17), *range(101, 131)]
+def test_a_complete_sitemap_allows_drops(tmp_path: Path) -> None:
+    # 8 of 40 served rows are gone (exactly 20%: no trigger), 30 new products are listed.
+    alive = [*range(1, 33), *range(101, 131)]
     row, rep = _run(tmp_path, Net(_handler(alive, alive, children=2)), _served(40))
     assert row["status"] == rf.OK
-    assert rep["sitemap_note"] == "applied" and rep["sitemap_dropped"] == 24
+    assert rep["sitemap_note"] == "applied" and rep["sitemap_dropped"] == 8
     assert rep["previous_known_source"] == "seeded_served" and rep["carry_reason"] == ""
 
 
@@ -175,7 +179,7 @@ def test_an_unusable_sitemap_carries_every_row_alerts_and_the_crawl_still_runs(
     """Listed >= 80% of the base in every child case, so only the completeness check protects the rows."""
     listed = list(range(1, 201))
     net = Net(_handler(listed, [1, 2, 3, 4], children=2, answers=answers))
-    row = df.fetch_store(fetcher(net), REC, None, 60, tmp_path, has_base_rows=True)
+    row = df.fetch_store(fetcher(net), REC, None, 60, tmp_path)
     res = inc.build_incremental(
         load_feeds({"stores": [row]}, tmp_path), _served(40), _prepare, _Emb()
     )
@@ -198,7 +202,8 @@ def test_a_trailing_comment_or_a_self_closed_child_is_still_a_whole_sitemap(tmp_
             200, {}, '<?xml version="1.0"?><urlset xmlns="x"/>'
         ),
     }
-    row, rep = _run(tmp_path, Net(_handler([*range(1, 75)], [], 2, answers)), _served(40), 1 + 3)
+    first_child = [i for n in range(1, 41) for i in (n, 900 + n)]  # every other one: 1..40
+    row, rep = _run(tmp_path, Net(_handler(first_child, [], 2, answers)), _served(40), 1 + 3)
     assert row["sitemap_complete"] is True and rep["sitemap_note"] == "applied"
 
 
@@ -302,7 +307,7 @@ def test_the_store_budget_covers_sitemap_and_pages(
     net = Net(lambda url: _on_domain(base(url), domain))
     summary = df.run(
         [slug], {}, http_get=net, sleep=lambda s: None,
-        store_overrides=df.DEFAULT_STORE_OVERRIDES, stores_with_rows=frozenset({slug}),
+        store_overrides=df.DEFAULT_STORE_OVERRIDES,
     )  # fmt: skip
     row = summary["stores"][0]
     assert row["budget"] == cap
@@ -325,23 +330,101 @@ def _on_domain(resp: rf.HttpResponse, domain: str) -> rf.HttpResponse:
 @pytest.mark.parametrize(
     "meta",
     [
+        None,
         COMPLETE,
         {"crawl": "partial", "next_page": 3, "handles": {"h1": ["1", LM, ""]}},
         {"crawl": "sitemap", "next_page": 1, "handles": {"h1": ["1", LM, LM]}},
     ],
-    ids=["complete", "partial", "sitemap"],
+    ids=["none", "complete", "partial", "sitemap"],
 )
-def test_a_store_with_a_saved_position_behaves_as_before(meta: dict[str, Any]) -> None:
-    """Rows in the base change nothing once a position exists: same requests, same result."""
-    listed = list(range(1, 31))
-    rows, urls = [], []
-    for has_rows in (False, True):
-        net = Net(_shop_without_product_pages(listed))
-        row = df.fetch_store(fetcher(net), REC, meta, 60, None, has_base_rows=has_rows)
-        rows.append({k: v for k, v in row.items() if k != "seconds"})
-        urls.append(net.urls)
-    assert rows[0] == rows[1] and urls[0] == urls[1]
-    assert rows[0]["mode"] != "sitemap+crawl"
+def test_the_sitemap_is_read_once_and_before_anything_else(meta: dict[str, Any] | None) -> None:
+    net = Net(_shop_without_product_pages(list(range(1, 31))))
+    row = df.fetch_store(fetcher(net), REC, meta, 60, None)
+    kinds = [u.split(f"{DOM}/", 1)[1].split("?")[0] for u in net.urls]
+    assert kinds[:3] == ["robots.txt", "sitemap.xml", "sitemap_products_1.xml"]
+    assert net.count("sitemap") == 2 and row["sitemap_complete"] is True
+
+
+def test_a_crawl_remembers_only_listed_products(tmp_path: Path) -> None:
+    """The builder adds only what is listed: anything else must be fetched again once it is."""
+    row, rep = _run(tmp_path, Net(_handler([1, 2, 3], [1, 2, 3, 4])), _served(3))
+    assert row["items"] == 4 and set(row["meta"]["handles"]) == {"h1", "h2", "h3"}
+    assert rep["feed_only_skipped"] == 1 and rep["new"] == 0
+
+
+# --- the listing of an earlier run of the day -------------------------------------------------------
+
+DAY = NOW.replace(hour=18)
+
+
+def _saved(tmp_path: Path, read_at: str, **change: Any) -> Path:
+    kids = [{"path": "/s.xml", "verdict": "ok", "status": 200, "parsed": True, "handles": 2}]
+    body = {"handles": {"h1": LM, "h2": LM}, "read_at": read_at, "children": kids, **change}
+    (tmp_path / f"{REC.slug}__sitemap.json.gz").write_bytes(
+        gzip.compress(json.dumps(body).encode())
+    )
+    return tmp_path
+
+
+def test_a_listing_of_the_same_utc_day_is_used_and_no_sitemap_is_requested(tmp_path: Path) -> None:
+    saved = df.stored_listing(_saved(tmp_path, DAY.replace(hour=1).isoformat()), REC.slug, DAY)
+    net = Net(_handler([1, 2, 3], [1, 2]))
+    row = df.fetch_store(fetcher(net), REC, None, 60, tmp_path, saved_listing=saved)
+    assert net.count("sitemap") == 0 and row["listing_reused"] and row["sitemap_complete"]
+    (feed,) = load_feeds({"stores": [row]}, tmp_path)
+    assert feed.listing_reused and feed.sitemap_handles == {"h1", "h2"}
+    again = json.loads(gzip.decompress((tmp_path / f"{REC.slug}__sitemap.json.gz").read_bytes()))
+    assert again["read_at"] == DAY.replace(hour=1).isoformat()  # it does not get younger
+
+
+@pytest.mark.parametrize(
+    ("read_at", "change"),
+    [
+        ((DAY - timedelta(days=1)).isoformat(), {}),  # yesterday, although under 24 hours ago
+        ((DAY + timedelta(minutes=1)).isoformat(), {}),
+        ("not a time", {}),
+        (DAY.isoformat(), {"handles": {}}),
+        (DAY.isoformat(), {"handles": ["h1"]}),
+        (DAY.isoformat(), {"children": []}),
+    ],
+)
+def test_any_other_listing_is_not_used(tmp_path: Path, read_at: str, change: dict) -> None:
+    assert df.stored_listing(_saved(tmp_path, read_at, **change), REC.slug, DAY) is None
+    assert df.stored_listing(tmp_path / "missing", REC.slug, DAY) is None
+    assert df.stored_listing(None, REC.slug, DAY) is None
+
+
+def test_listing_only_reads_robots_and_the_sitemap_and_saves_no_position(tmp_path: Path) -> None:
+    net = Net(_handler([1, 2, 3], [1, 2, 3]))
+    row = df.fetch_store(fetcher(net), REC, COMPLETE, 60, tmp_path, listing_only=True)
+    assert len(net.urls) == 3 and row["sitemap_complete"] and row["meta"] is None
+    assert row["items"] == 0 and list(tmp_path.glob("*__sitemap.json.gz"))
+
+
+# --- requests set aside for the samples (decision 1 of 2026-12-29) ------------------------------------
+
+
+@pytest.mark.parametrize(("slug", "cap", "aside"), [("libas", 70, 14), ("sukkhi", 40, 6)])
+def test_the_fetch_leaves_the_requests_the_samples_need(
+    monkeypatch: pytest.MonkeyPatch, slug: str, cap: int, aside: int
+) -> None:
+    monkeypatch.setattr(df.rf, "DomainThrottle", lambda *a, **k: _NoWait())
+    domain = df.STORE_REGISTRY[slug].domain or ""
+    base = _handler(list(range(1, 60)), list(range(1, PAGE * 90)), children=10)
+    net = Net(lambda url: _on_domain(base(url), domain))
+    summary = df.run(
+        [slug], {}, http_get=net, sleep=lambda s: None,
+        store_overrides=df.DEFAULT_STORE_OVERRIDES, sample_links=df.SAMPLE_LINKS,
+    )  # fmt: skip
+    (row,) = summary["stores"]
+    assert (row["budget"], row["reserved"], row["requests"]) == (cap, aside, cap - aside)
+    assert len(net.urls) == cap - aside
+    assert row["robots_txt"] == {domain: ROBOTS.body}  # the samples need not ask again
+    summary = df.run(
+        [slug], {}, http_get=net, sleep=lambda s: None, sample_links=df.SAMPLE_LINKS,
+        store_overrides=df.DEFAULT_STORE_OVERRIDES, listing_only=True,
+    )  # fmt: skip
+    assert summary["stores"][0]["reserved"] == 0  # an evidence-only run takes no other sample
 
 
 @pytest.mark.parametrize(
@@ -356,7 +439,7 @@ def test_the_whole_document_check_also_covers_a_store_with_a_saved_position(chil
     """Reversed 2026-12-27: until then only stores without a position were checked."""
     net = Net(_handler([], [], answers={"sitemap_products_1.xml": rf.HttpResponse(200, {}, child)}))
     meta = {"crawl": "complete", "next_page": 1, "handles": {f"h{n}": [str(n), LM, LM] for n in range(1, 31)}}  # fmt: skip
-    row = df.fetch_store(fetcher(net), REC, meta, 60, None, has_base_rows=True)
+    row = df.fetch_store(fetcher(net), REC, meta, 60, None)
     assert row["mode"] == "delta" and row["status"] == df.SITEMAP_INVALID
     assert not row.get("sitemap_complete")
 
@@ -374,38 +457,13 @@ def _shop_without_product_pages(listed: list[int]) -> Any:
     return handler
 
 
-def test_a_store_without_rows_starts_with_the_page_crawl_as_before() -> None:
-    net = Net(_handler([1, 2], [1, 2]))
-    row = df.fetch_store(fetcher(net), REC, None, 60, None)
-    assert row["mode"] == "crawl" and net.count("sitemap") == 0
-
-
-def test_main_finds_the_stores_with_rows_in_the_base_state(
+def test_the_command_reserves_the_sample_requests_and_passes_the_listing_options(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """From a seed (positions and rows in one file) and from a fetch-state plus ``--base-state``."""
-    seed = tmp_path / "index-state.npz"
-    st.write_state(_served(3), seed)
-    st.write_fetch_state({}, tmp_path / "fetch-state-prev.json.gz")
-    got: list[frozenset[str]] = []
-
-    def fake_run(*a: Any, **k: Any) -> dict[str, Any]:
-        got.append(k["stores_with_rows"])
-        return {"stores": []}
-
-    monkeypatch.setattr(df, "run", fake_run)
+    got: list[dict[str, Any]] = []
+    monkeypatch.setattr(df, "run", lambda *a, **k: got.append(k) or {"stores": []})
     common = ["--out", str(tmp_path / "fetch.json"), "--only", "libas"]
-    gz = str(tmp_path / "fetch-state-prev.json.gz")
-    assert df.main([*common, "--state-in", str(seed)]) == 0
-    assert df.main([*common, "--state-in", gz, "--base-state", str(seed)]) == 0
-    assert df.main([*common, "--state-in", gz]) == 0
     assert df.main(common) == 0
-    assert got == [frozenset({"libas"}), frozenset({"libas"}), frozenset(), frozenset()]
-    (tmp_path / "bad.npz").write_bytes(b"x")
-    assert df.main([*common, "--state-in", gz, "--base-state", str(tmp_path / "bad.npz")]) == 2
-
-
-def test_the_workflow_passes_the_base_state_to_the_fetch() -> None:
-    wf = Path(__file__).resolve().parents[1] / ".github/workflows/catalogue-refresh.yml"
-    text = wf.read_text(encoding="utf-8")
-    assert 'BASE_ARG="--base-state prev/index-state.npz"' in text and "$BASE_ARG" in text
+    assert df.main([*common, "--listing-dir", str(tmp_path), "--listing-only"]) == 0
+    assert [k["sample_links"] for k in got] == [df.SAMPLE_LINKS] * 2
+    assert [(k["listing_dir"], k["listing_only"]) for k in got] == [(None, False), (tmp_path, True)]

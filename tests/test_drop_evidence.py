@@ -1,0 +1,341 @@
+"""scripts/ops/drop_evidence.py: the evidence of triggered stores, over several runs. Hermetic."""
+
+from __future__ import annotations
+
+import copy
+import gzip
+import json
+import sys
+from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
+sys.path.insert(0, str(Path(__file__).parent))
+import drop_evidence as de  # noqa: E402
+import incremental_build as ib  # noqa: E402
+import refresh_feed as rf  # noqa: E402
+from test_incremental_build import FakeEmbedder, store_rep  # noqa: E402
+from test_incremental_sitemap_drop import CH_OK, _prepare, _prev  # noqa: E402
+
+from src.config.store_registry import STORE_REGISTRY  # noqa: E402
+from src.refresh import drop_rule as rule  # noqa: E402
+from src.refresh import incremental as inc  # noqa: E402
+from src.refresh import state as st  # noqa: E402
+
+SLUG = "libas"
+DOM = STORE_REGISTRY[SLUG].domain
+NOW = datetime(2026, 12, 30, 6, 0, tzinfo=timezone.utc)
+GONE = rf.HttpResponse(404, {}, "")
+LIVE = rf.HttpResponse(200, {}, "")
+
+
+class Shop:
+    """Answers every product link with ``answer`` (or ``odd[handle]``); records what was asked."""
+
+    def __init__(self, answer: rf.HttpResponse = GONE, **odd: Any) -> None:
+        self.answer, self.odd = answer, odd
+        self.urls: list[str] = []
+
+    def __call__(self, url: str, headers: dict[str, str], timeout: float) -> rf.HttpResponse:
+        self.urls.append(url)
+        got = self.odd.get(url.rsplit("/", 1)[1], self.answer)
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+
+def _listing(tmp: Path, listed: Iterable[int], products: list[dict] | None = None) -> None:
+    body = {"handles": {f"h{i}": "t" for i in listed}, "read_at": NOW.isoformat()}
+    (tmp / f"{SLUG}__sitemap.json.gz").write_bytes(gzip.compress(json.dumps(body).encode()))
+    if products:
+        (tmp / f"{SLUG}__p0001.json.gz").write_bytes(
+            gzip.compress(json.dumps({"products": products}).encode())
+        )
+
+
+def _fetch(budget: int = 70, requests: int = 10, reserved: int = 0, **kw: Any) -> dict[str, Any]:
+    row = {
+        "slug": SLUG, "status": "partial", "meta": {"crawl": "partial", "next_page": 1, "handles": {}},
+        "budget": budget, "requests": requests, "reserved": reserved, "sitemap_complete": True,
+        "sitemap_children": CH_OK, "robots_txt": {DOM: ""}, **kw,
+    }  # fmt: skip
+    return {"requests_per_store": 60, "stores": [row]}
+
+
+def _rows(n: int) -> list[tuple[str, str, str, dict]]:
+    return [(r.store, r.article_id, r.content_hash, r.row) for r in _prev(SLUG, range(1, n + 1)).rows]
+
+
+def _collect(
+    tmp: Path, shop: Shop, fetch: dict, evidence: dict | None = None, held: int = 100,
+    now: datetime = NOW,
+) -> tuple[dict, dict]:  # fmt: skip
+    th = rf.DomainThrottle(clock=lambda: 0.0, sleep=lambda s: None)
+    return de.collect(fetch, tmp, _rows(held), evidence or {}, lambda: now, shop, th)
+
+
+def test_an_untriggered_store_is_not_asked_anything(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 81))
+    out, report = _collect(tmp_path, shop := Shop(), _fetch())
+    assert shop.urls == [] and report["stores"] == []
+    assert out == {SLUG: {"previous_listed": 80, "sample": None}}
+
+
+def test_a_triggered_store_gets_forty_fixed_links(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    out, report = _collect(tmp_path, shop := Shop(), _fetch())
+    again, _ = _collect(tmp_path, Shop(), _fetch())
+    assert out == again and len(shop.urls) == len(set(shop.urls)) == 40
+    sample = out[SLUG]["sample"]
+    assert sample["candidates"] == sorted(str(i) for i in range(41, 101))
+    assert {x["article_id"] for x in sample["links"]} <= set(sample["candidates"])
+    (line,) = report["stores"]
+    assert (line["verdict"], line["open"], line["statuses"]) == (rule.PASSED, 0, {"404": 40})
+
+
+def test_the_sample_continues_in_the_next_run_with_the_same_links(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    first, report = _collect(tmp_path, one := Shop(), _fetch(budget=40, requests=10, reserved=6))
+    assert len(one.urls) == 24 and report["stores"][0]["verdict"] == rule.OPEN
+    later = NOW + timedelta(hours=9)
+    second, report = _collect(tmp_path, two := Shop(), _fetch(), first, now=later)
+    assert len(two.urls) == 16 and not set(one.urls) & set(two.urls)
+    assert report["stores"][0]["verdict"] == rule.PASSED
+    assert second[SLUG]["sample"]["candidates"] == first[SLUG]["sample"]["candidates"]
+    _, _ = _collect(tmp_path, three := Shop(), _fetch(), second, now=later)
+    assert three.urls == []  # it has its result
+
+
+def test_the_requests_set_aside_for_the_other_samples_are_not_used(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    out, _ = _collect(tmp_path, shop := Shop(), _fetch(budget=40, requests=34, reserved=6))
+    assert shop.urls == []
+    assert out[SLUG]["sample"] is None  # drawn again next run, from that run's candidates
+
+
+def test_an_unverifiable_link_is_asked_once_more_in_a_later_run(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    broken = Shop(rf.NetworkError("down"))
+    first, report = _collect(tmp_path, broken, _fetch())
+    assert len(broken.urls) == 40 and report["stores"][0]["open"] == 40  # no retry in the same run
+    second, report = _collect(tmp_path, again := Shop(rf.NetworkError("down")), _fetch(), first)
+    assert len(again.urls) == 40 and report["stores"][0]["verdict"] == rule.FAILED
+    _, _ = _collect(tmp_path, third := Shop(), _fetch(), second)
+    assert third.urls == []  # the failed result stands
+
+
+def test_a_429_stops_the_store_and_leaves_the_rest_open(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    out, _ = _collect(tmp_path, shop := Shop(rf.HttpResponse(429, {}, "")), _fetch())
+    links = out[SLUG]["sample"]["links"]
+    assert len(shop.urls) == 1 and [x["tries"] for x in links] == [1] + [0] * 39
+    _, _ = _collect(tmp_path, shop := Shop(), _fetch(http_429=1))
+    assert shop.urls == []  # the fetch was told to stop
+
+
+def test_an_expired_sample_is_drawn_again_from_todays_candidates(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    old, _ = _collect(tmp_path, Shop(LIVE), _fetch())
+    _listing(tmp_path, range(1, 31))
+    in_time = NOW + timedelta(days=7)
+    kept, report = _collect(tmp_path, shop := Shop(), _fetch(), old, now=in_time)
+    assert shop.urls == [] and report["stores"][0]["verdict"] == rule.FAILED
+    new, _ = _collect(tmp_path, shop, _fetch(), old, now=in_time + timedelta(seconds=1))
+    assert len(shop.urls) == 40 and len(new[SLUG]["sample"]["candidates"]) == 70
+
+
+def test_a_renamed_product_is_no_candidate(tmp_path: Path) -> None:
+    renamed = [{"id": i, "handle": f"h{i - 40}"} for i in range(41, 101)]
+    _listing(tmp_path, range(1, 61), renamed)
+    _, report = _collect(tmp_path, shop := Shop(), _fetch())
+    assert shop.urls == [] and report["stores"] == []
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"sitemap_complete": False},
+        {"sitemap_children": [{**CH_OK[0], "status": 503}]},
+        {"sitemap_children": [{**CH_OK[0], "parsed": False}]},
+    ],
+)
+def test_without_a_complete_listing_the_evidence_is_kept_as_it_is(
+    tmp_path: Path, change: dict
+) -> None:
+    _listing(tmp_path, range(1, 41))
+    old, _ = _collect(tmp_path, Shop(), _fetch())
+    for before in ({}, old):
+        out, report = _collect(tmp_path, shop := Shop(), _fetch(**change), copy.deepcopy(before))
+        assert out == before and shop.urls == [] and report["stores"] == []
+
+
+def test_the_builder_drops_exactly_what_the_evidence_covers(tmp_path: Path) -> None:
+    """The whole path: collect, write, read, build. The pool is the builder's own candidates."""
+    _listing(tmp_path, range(1, 41))
+    fetch = _fetch()
+    found, _ = _collect(tmp_path, Shop(), fetch)
+    rule.write_evidence(found, tmp_path / "e.json")
+    for evidence, kept in ((rule.read_evidence(tmp_path / "e.json"), 40), ({}, 100)):
+        feeds = ib.load_feeds(fetch, tmp_path, evidence)
+        res = inc.build_incremental(
+            feeds, _prev(SLUG, range(1, 101)), _prepare, FakeEmbedder(), now=NOW
+        )
+        assert store_rep(res, SLUG)["kept"] == len(res.state.rows) == kept
+        assert res.state.store_meta[SLUG]["previous_listed"] == 40
+
+
+def test_a_sampled_row_that_was_listed_again_stays_not_dead(tmp_path: Path) -> None:
+    """A finished failed sample stands: rows that leave the sitemap once more do not make it pass."""
+    _listing(tmp_path, range(1, 41))
+    first, _ = _collect(tmp_path, Shop(), _fetch())
+    back = [int(x["article_id"]) for x in first[SLUG]["sample"]["links"][:10]]
+    _listing(tmp_path, [*range(1, 41), *back])
+    second, report = _collect(tmp_path, Shop(), _fetch(), first, now=NOW + timedelta(days=2))
+    assert report["stores"][0]["verdict"] == rule.FAILED
+    _listing(tmp_path, range(1, 41))
+    third, report = _collect(tmp_path, shop := Shop(), _fetch(), second, now=NOW + timedelta(days=3))
+    assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
+    rule.write_evidence(third, tmp_path / "e.json")
+    feeds = ib.load_feeds(_fetch(), tmp_path, rule.read_evidence(tmp_path / "e.json"))
+    res = inc.build_incremental(feeds, _prev(SLUG, range(1, 101)), _prepare, FakeEmbedder(), now=NOW)
+    assert len(res.state.rows) == 100
+
+
+def test_the_evidence_ends_when_no_trigger_holds(tmp_path: Path) -> None:
+    """Section 5.2: the store leaves the rule, whatever its sample said."""
+    _listing(tmp_path, range(1, 41))
+    for shop in (Shop(), Shop(LIVE)):
+        old, _ = _collect(tmp_path, shop, _fetch())
+        _listing(tmp_path, range(1, 101))
+        out, report = _collect(tmp_path, Shop(), _fetch(), old, now=NOW + timedelta(days=1))
+        assert report["stores"] == [] and out[SLUG]["sample"] is None
+        _listing(tmp_path, range(1, 41))
+
+
+def test_a_day_without_candidates_does_not_end_a_sample_while_a_trigger_holds(tmp_path: Path) -> None:
+    """The listing is still far below the last count, though it covers every row held."""
+    _listing(tmp_path, range(1, 41))
+    failed, _ = _collect(tmp_path, Shop(LIVE), _fetch(), {SLUG: {"previous_listed": 200, "sample": None}})
+    _listing(tmp_path, range(1, 101))
+    calm, report = _collect(tmp_path, Shop(), _fetch(), failed, now=NOW + timedelta(days=1))
+    assert report["stores"] == [] and calm[SLUG]["sample"]
+    _listing(tmp_path, range(1, 41))
+    _, report = _collect(tmp_path, shop := Shop(), _fetch(), calm, now=NOW + timedelta(days=2))
+    assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
+
+
+def test_rows_that_are_gone_do_not_start_a_new_sample(tmp_path: Path) -> None:
+    """Only 7 days, or a run without a trigger, end a sample: nothing is asked and nothing drops before."""
+    _listing(tmp_path, range(1, 41))
+    passed, _ = _collect(tmp_path, Shop(), _fetch())
+    _listing(tmp_path, range(1, 21))
+    out, report = _collect(tmp_path, shop := Shop(), _fetch(), passed, held=40, now=NOW + timedelta(days=1))
+    assert shop.urls == [] and report["stores"][0]["verdict"] == rule.FAILED
+    assert {x["status"] for x in out[SLUG]["sample"]["links"]} == {rule.LEFT}
+
+
+@pytest.mark.parametrize("robots", [rf.HttpResponse(500, {}, ""), rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /")])  # fmt: skip
+def test_a_link_robots_txt_kept_back_was_not_tried(tmp_path: Path, robots: rf.HttpResponse) -> None:
+    _listing(tmp_path, range(1, 41))
+    out = None
+    for _ in range(3):
+        shop = Shop(**{"robots.txt": robots})
+        out, report = _collect(tmp_path, shop, _fetch(robots_txt={}), out)
+        assert [u.rsplit("/", 1)[1] for u in shop.urls] == ["robots.txt"]
+        assert (report["stores"][0]["verdict"], report["stores"][0]["open"]) == (rule.OPEN, 40)
+
+
+def test_a_store_that_told_the_fetch_to_stop_is_not_asked(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    fetch = _fetch(http_429=1)
+    assert fetch["stores"][0]["sitemap_complete"]
+    _, report = _collect(tmp_path, shop := Shop(), fetch)
+    assert shop.urls == [] and report["stores"][0]["open"] == 40
+
+
+# --- the file ------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda e: e["sample"]["links"].pop(),
+        lambda e: e["sample"]["links"][0].update(article_id="999"),
+        lambda e: e["sample"]["links"][0].update(article_id=e["sample"]["links"][1]["article_id"]),
+        lambda e: e["sample"]["links"][0].update(at="2026-12-30T06:00:00"),
+        lambda e: e["sample"]["links"][0].update(at=""),
+        lambda e: e["sample"]["links"][0].update(tries=0),
+        lambda e: e["sample"]["links"][0].pop("status"),
+        lambda e: e["sample"].pop("candidates"),
+        lambda e: e.update(previous_listed=-1),
+        lambda e: e.update(sample=[]),
+        lambda e: e.pop("previous_listed"),
+    ],
+)
+def test_a_damaged_evidence_file_is_refused(tmp_path: Path, damage: Any) -> None:
+    _listing(tmp_path, range(1, 41))
+    found, _ = _collect(tmp_path, Shop(), _fetch())
+    rule.write_evidence(found, tmp_path / "e.json")
+    assert rule.read_evidence(tmp_path / "e.json") == found
+    damage(found[SLUG])
+    rule.write_evidence(found, tmp_path / "e.json")
+    with pytest.raises(ValueError, match="malformed"):
+        rule.read_evidence(tmp_path / "e.json")
+
+
+@pytest.mark.parametrize("text", ["", "[]", '{"version": 2, "stores": {}}', '{"version": 1}'])
+def test_another_file_is_refused(tmp_path: Path, text: str) -> None:
+    (tmp_path / "e.json").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError):
+        rule.read_evidence(tmp_path / "e.json")
+
+
+def test_the_count_of_the_published_state_wins() -> None:
+    saved = {"a": {"previous_listed": 100, "sample": {"x": 1}}, "b": {"previous_listed": 5, "sample": None}}  # fmt: skip
+    got = rule.with_counts(saved, {"a": {"previous_listed": 40}, "b": {}, "c": {"previous_listed": 7}})
+    assert got["a"] == {"previous_listed": 40, "sample": {"x": 1}}
+    assert got["b"]["previous_listed"] == 5 and got["c"] == {"previous_listed": 7, "sample": None}
+
+
+def test_the_count_survives_a_published_build(tmp_path: Path) -> None:
+    (tmp_path / "catalogue.parquet").write_bytes(b"x")
+    meta = {"crawl": "partial", "next_page": 1, "handles": {}, "previous_listed": 40}
+    bad = {**meta, "previous_listed": "40"}
+    st.write_crawl_state({"a": meta, "b": bad}, tmp_path / "catalogue.parquet", tmp_path / "c.gz")
+    owner = st._file_sha256(tmp_path / "catalogue.parquet")  # noqa: SLF001
+    assert st.parse_crawl_state((tmp_path / "c.gz").read_bytes(), owner) == ({"a": meta}, ["b"])
+
+
+@pytest.mark.parametrize(("before", "rows"), [(100, 60), (60, 55)])
+def test_the_builder_compares_with_the_count_of_its_base_state(
+    tmp_path: Path, before: int, rows: int
+) -> None:
+    """55 of 60 rows listed: only the fall from 100 listed products keeps the rows."""
+    pytest.importorskip("faiss")
+    _listing(tmp_path, range(1, 56))
+    base = _prev(SLUG, range(1, 61))
+    base.store_meta[SLUG] = {"crawl": "partial", "next_page": 1, "handles": {}, "previous_listed": before}
+    st.write_state(base, tmp_path / "base.npz")
+    (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
+    args = ["--fetch-summary", str(tmp_path / "fetch.json"), "--raw-dir", str(tmp_path)]
+    args += ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
+    args += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
+    assert ib.main([*args, "--embedder", "fake"]) == 0
+    assert len(st.read_rows_light(tmp_path / "s.npz")) == rows
+
+
+def test_the_command_reads_and_writes_the_files(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    st.write_state(_prev(SLUG, range(1, 101)), tmp_path / "base.npz")
+    (tmp_path / "fetch.json").write_text(json.dumps(_fetch(requests=70)), encoding="utf-8")
+    args = ["--base-state", str(tmp_path / "base.npz"), "--raw-dir", str(tmp_path)]
+    args += ["--fetch-summary", str(tmp_path / "fetch.json"), "--out", str(tmp_path / "r.json")]
+    args += ["--evidence-out", str(tmp_path / "e.json")]
+    assert de.main(args, get=Shop()) == 0
+    assert rule.read_evidence(tmp_path / "e.json")[SLUG]["previous_listed"] == 40
+    (tmp_path / "bad.json").write_text("{}", encoding="utf-8")
+    assert de.main([*args, "--evidence-in", str(tmp_path / "bad.json")], get=Shop()) == 2

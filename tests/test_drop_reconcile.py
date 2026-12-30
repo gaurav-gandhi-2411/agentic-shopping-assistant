@@ -115,11 +115,10 @@ def test_outside_the_band_with_an_unexplained_store_holds() -> None:
         (0, "", "applied", 5, 5, 0, dr.MATCH),
         (0, "failed", "not_evaluated", 0, None, 0, dr.MATCH),  # nothing to explain
         (-9, "shrink_guard", "applied", 0, None, 0, dr.RULE_BLOCK),
-        (-9, "", "listed_below_floor", 0, None, 0, dr.RULE_BLOCK),
-        (-9, "", "no_handle_overlap", 0, None, 0, dr.RULE_BLOCK),
+        (-9, "", "not_corroborated", 0, None, 0, dr.RULE_BLOCK),
         # sitemap_incomplete, each branch alone: a fetch-failure carry with a note that LOOKS complete
         (-9, "failed", "applied", 0, None, 0, dr.INCOMPLETE),
-        (-9, "not_attempted", "listed_below_floor", 0, None, 0, dr.INCOMPLETE),
+        (-9, "not_attempted", "not_corroborated", 0, None, 0, dr.INCOMPLETE),
         # ... and a note that is not complete with no carry reason
         (-9, "", "not_evaluated", 0, None, 0, dr.INCOMPLETE),
         (-9, "", "sitemap_child_failed", 0, None, 0, dr.INCOMPLETE),
@@ -226,7 +225,7 @@ def test_a_run_where_every_store_was_rule_blocked_is_inconclusive_not_proceed() 
     """Round-2 review: judged but blocked stores drop nothing, so they test nothing either."""
     absent = {f"s{i}": 100 for i in range(10)}
     floor = dr.reconcile(
-        _report(*[_rep(s, 0, sitemap_note="listed_below_floor") for s in absent]),
+        _report(*[_rep(s, 0, sitemap_note="not_corroborated") for s in absent]),
         _baseline(absent),
     )
     assert floor["verdict"] == "INCONCLUSIVE" and floor["actual_dropped_38"] == 0
@@ -241,12 +240,12 @@ def test_a_run_where_every_store_was_rule_blocked_is_inconclusive_not_proceed() 
 def test_rule_blocked_stores_count_toward_the_15_percent_untested_limit() -> None:
     # expected 2000 -> limit 300; b is judged (complete sitemap) but its drop was refused
     at_limit = dr.reconcile(
-        _report(_rep("a", 1700), _rep("b", 0, sitemap_note="listed_below_floor")),
+        _report(_rep("a", 1700), _rep("b", 0, sitemap_note="not_corroborated")),
         _baseline({"a": 1700, "b": 300}),
     )
     assert at_limit["untested_dec14_absent"] == 300 and at_limit["verdict"] == "PROCEED"
     over = dr.reconcile(
-        _report(_rep("a", 1900), _rep("b", 0, sitemap_note="listed_below_floor")),
+        _report(_rep("a", 1900), _rep("b", 0, sitemap_note="not_corroborated")),
         _baseline({"a": 1699, "b": 301}),
     )
     assert over["incomplete_stores"] == []  # every store judged, yet too little was tested
@@ -427,9 +426,9 @@ def test_end_to_end_renamed_handle_refetched_this_run(tmp_path: Path) -> None:
     seed = tmp_path / "seed" / "index-state.npz"
     seed.parent.mkdir()
     st.write_state(prev, seed)
-    handles = frozenset({"h1", *(f"h{n}" for n in range(3, 11))})
+    handles = frozenset({"h1", "h2-new", *(f"h{n}" for n in range(3, 11))})
     feed = inc.FeedStore(
-        "a", "partial", [prod(2)], incremental=True, sitemap_handles=handles,
+        "a", "partial", [{**prod(2), "handle": "h2-new"}], incremental=True, sitemap_handles=handles,
         sitemap_complete=True, sitemap_children=CH_OK,
     )  # fmt: skip
     built = _build(feed, prev)
