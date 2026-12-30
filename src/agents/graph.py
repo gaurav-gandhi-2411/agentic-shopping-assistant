@@ -2034,12 +2034,13 @@ def build_graph(
 
         # An amount and nothing else ("under 2000", "my budget is 3000") after cards were shown: the last request
         # again, within that budget. It used to be answered without any card.
-        _budget_only = bool(
-            intent.budget_max_inr
-            and _prior_items_exist
+        _budget_followup = bool(
+            intent.budget_max_inr and _prior_items_exist and not _COMPARE_INTENT.search(raw_q)
+        )
+        _budget_only = (
+            _budget_followup
             and not (intent.garment_type or intent.occasion or intent.colour or intent.gender)
             and not intent.is_product_query
-            and not _COMPARE_INTENT.search(raw_q)
         )
         _look_seed = next((it for it in state.get("retrieved_items", []) if it.get("_role") == "seed"), None)
         if _budget_only and _look_seed:
@@ -2201,7 +2202,7 @@ def build_graph(
         # gibberish through the SAME deterministic search → out_of_catalogue →
         # honest-clarify path search_node's own guard already uses, rather than
         # building a second canned-message mechanism here.
-        if not merged_intent.is_product_query and not _budget_only:
+        if not merged_intent.is_product_query and not _budget_followup:
             if _is_unrecognized_query(raw_q, retriever):
                 logger.info(
                     "[router/intent] conversational-but-gibberish → search | query=%r",
