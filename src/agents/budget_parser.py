@@ -146,12 +146,22 @@ _ABOUT_TERMS = _TERMS | frozenset(
 _LEAD_IN = r"(?:\s+(?:my|the|that|this|old|previous|budget|limit|cap|filter|price|of|to\s+be|under|below|upto|around|about|only|just|still|really))*"
 _NOT_A_BUDGET_RE = re.compile(
     # 2. Taking a budget back: "forget the 2k budget", "remove the under 1000 filter".
-    rf"(?:(?<!not\s)(?<!dont\s)(?<!don't\s)(?<!never\s)\b(?:cancel|ignore|forget|undo|scrap|remove|drop|clear|anything\s+but){_LEAD_IN}"
+    rf"(?:(?<!not\s)(?<!dont\s)(?<!don't\s)(?<!never\s)\b(?:cancel|ignore|forget|undo|scrap|remove|anything\s+but){_LEAD_IN}"
+    # "Pearl drop under 500" and "in clear under 900" are products: these two need "the", "my" or "budget".
+    rf"|(?<!not\s)(?<!dont\s)(?<!don't\s)(?<!never\s)\b(?:drop|clear)\s+(?:my|the|that|this|old|previous|budget|limit|cap|filter)\b{_LEAD_IN}"
     # 3. The price of a product that is already there, or a payment.
     rf"|\b(?:is|was|are|were)\s+(?:it|this|that|these|those|the\s+(?:price|cost)|the\s+(?:first|second|third|last)(?:\s+one)?){_LEAD_IN}"
-    rf"|\b(?:it|this|that|one|first|second|third|last)\s+(?:costs?|was|is\s+priced(?:\s+at)?){_LEAD_IN}"
+    # "A saree that costs under 2000" describes what is wanted, so no "under" here.
+    r"|\b(?:it|this|that|one|first|second|third|last)\s+(?:costs?|was|is\s+priced(?:\s+at)?)(?:\s+(?:around|about|only|just|still|really))*"
     r"|\b(?:have|had)\s+to\s+pay)\s*(?:₹|rs\.?|inr)?\s*$",
     re.IGNORECASE,
+)
+# "Items under 500 on discount" asks for products; "for items under 500 is delivery free" asks about terms.
+_PRODUCTS_UNDER_RE = re.compile(
+    r"\b(?:items?|products?|get)\s+(?:for\s+)?(?:under|below|within|less\s+than|up\s*to|max)\s*(?:₹|rs\.?|inr)?\s*$", re.IGNORECASE
+)
+_ASKS_RE = re.compile(
+    r"\b(?:is|are|do|does|did|can(?!\s+i\s+get\b)|could|will|how|kya|hai|have|free|charges?|fees?)\b", re.IGNORECASE
 )
 _PAY_BEFORE_RE = re.compile(r"\bpay\s*(?:₹|rs\.?|inr)?\s*$", re.IGNORECASE)
 _PAY_AFTER_RE = re.compile(r"\s*(?:now|online|later|upfront|(?:in\s+)?advance)\b", re.IGNORECASE)
@@ -165,6 +175,8 @@ def _about_something_else(text: str, start: int, end: int) -> bool:
     if _OTHER_SCRIPT_RE.search(before + after):
         return False
     words = set(re.findall(r"[a-z]+", f"{before} {after}".lower().replace("'", "")))
+    if _PRODUCTS_UNDER_RE.search(before) and not _ASKS_RE.search(f"{before} {after}"):
+        return False
     return bool(words & _TERMS) and words <= _ABOUT_TERMS
 
 

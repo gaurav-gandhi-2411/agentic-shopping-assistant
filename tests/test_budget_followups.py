@@ -608,9 +608,9 @@ def test_a_look_that_does_not_fit_says_look() -> None:
         ("do products under 500 have cash on delivery", None),
         ("is delivery free on items under 500", None),
         # product codes
-        ("order 4821", None),
-        ("style no 2450", None),
-        ("model 3300 kurta", None),
+        ("order id 4821 max", None),
+        ("style no. around 2450", None),
+        ("article number up to 4821", None),
     ],
 )
 def test_ordinary_wordings_around_terms_drops_and_prices(message: str, amount: int | None) -> None:
