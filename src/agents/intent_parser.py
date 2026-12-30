@@ -13,6 +13,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from src.agents.budget_parser import parse_budget
+
 # ---------------------------------------------------------------------------
 # Result dataclass
 # ---------------------------------------------------------------------------
@@ -621,25 +623,9 @@ _STORES: frozenset[str] = frozenset(
 )
 
 # ---------------------------------------------------------------------------
-# Budget regex patterns
-# ---------------------------------------------------------------------------
-
-# "under ₹1000", "below 2000", "less than 1500", "up to 3000", "max 500", "within 800"
-_BUDGET_EXACT_RE = re.compile(
-    r"(?:under|below|less\s+than|up\s+to|max|within|upto)\s*[₹rs\.]*\s*(\d[\d,]*)",
-    re.IGNORECASE,
-)
-
-# "around 1000", "about 1500", "approximately 800"
-_BUDGET_APPROX_RE = re.compile(
-    r"(?:around|about|approximately)\s*[₹rs\.]*\s*(\d[\d,]*)",
-    re.IGNORECASE,
-)
-
-# ---------------------------------------------------------------------------
 # Price qualifier — vague adjectives with no literal INR number attached
 # (see IntentV1.price_qualifier docstring). Checked independently of
-# _BUDGET_EXACT_RE/_BUDGET_APPROX_RE — a query can carry both ("cheap lehenga
+# parse_budget — a query can carry both ("cheap lehenga
 # under 3000" keeps its exact budget_max_inr AND price_qualifier="cheap").
 # ---------------------------------------------------------------------------
 
@@ -897,26 +883,10 @@ def _extract_body_type(text_lower: str) -> tuple[str | None, list[str]]:
     return base, modifiers
 
 
-def _extract_budget(raw_query: str) -> int | None:
-    """Extract upper budget bound in INR.
-
-    Exact phrases (under/below/less than/up to/max/within) → exact value.
-    Approximate phrases (around/about/approximately) → value × 1.3 (30% buffer).
-    """
-    m = _BUDGET_EXACT_RE.search(raw_query)
-    if m:
-        return int(m.group(1).replace(",", ""))
-    m = _BUDGET_APPROX_RE.search(raw_query)
-    if m:
-        base = int(m.group(1).replace(",", ""))
-        return int(base * 1.3)
-    return None
-
-
 def _extract_price_qualifier(text_lower: str) -> str | None:
     """Return "cheap"/"expensive" for vague price adjectives, else None.
 
-    Unlike _extract_budget, this carries no INR number — see IntentV1.
+    Unlike parse_budget, this carries no INR number — see IntentV1.
     price_qualifier docstring for why a fixed threshold is not invented here.
     """
     if _PRICE_QUALIFIER_CHEAP_RE.search(text_lower):
@@ -999,7 +969,7 @@ def parse_intent(raw_query: str) -> IntentV1:
     gender = _extract_gender(text_lower)
     colour = _extract_colour(text_lower)
     occasion = _extract_occasion(text_lower)
-    budget_max_inr = _extract_budget(raw_query)
+    budget_max_inr = parse_budget(raw_query)
     store_filter = _extract_stores(text_lower)
     is_product = _is_product_query(text_lower, garment_type, occasion, store_filter)
     body_type, body_modifiers = _extract_body_type(text_lower)

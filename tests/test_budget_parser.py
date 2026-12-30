@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -101,6 +102,28 @@ def test_a_number_that_is_not_a_budget(query: str) -> None:
         ("saree above 2000 but under 5000", 5000),
         ("under 2000 plus size dresses", 2000),
         ("50% off sarees under 3000", 3000),
+        # written without spaces
+        ("saree under3k", 3000),
+        ("saree under₹3000", 3000),
+        ("budget-3000", 3000),
+        ("saree 3000rs", 3000),
+        # a lakh as L, only next to a budget word (3L is also a size)
+        ("lehenga under 1.5L", 150_000),
+        ("kurta 3L", None),
+        # more ways to say it
+        ("sarees from 2k to 5k", 5000),
+        ("minimum 2k maximum 5k", 5000),
+        ("total budget for 2 people 10000", 10000),
+        ("i have 5000 to spend", 5000),
+        ("saree under five thousand", 5000),
+        ("paanch hazaar tak ki saree", 5000),
+        ("a 5k saree", 5000),
+        # numbers that measure something else
+        ("around 1500 guests at the wedding", None),
+        ("22k gold zari saree", None),
+        ("2 lakh sequins lehenga", None),
+        ("my number is 9876543210", None),
+        ("wedding on 14-02-2027", None),
         # no amount
         ("budget friendly saree", None),
         ("red saree", None),
@@ -111,6 +134,13 @@ def test_a_number_that_is_not_a_budget(query: str) -> None:
 )
 def test_the_forms(query: str, want: int | None) -> None:
     assert parse_budget(query) == want
+
+
+def test_hostile_input_is_read_quickly() -> None:
+    start = time.perf_counter()
+    for text in ("5 - " * 500, "under " * 330, "9" * 2000, "not a " * 330 + "5k"):  # 2000 is the API's limit
+        parse_budget(text)
+    assert time.perf_counter() - start < 2.0
 
 
 def test_the_intent_carries_the_budget() -> None:

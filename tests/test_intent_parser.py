@@ -468,14 +468,14 @@ class TestBudgetExtraction:
             f"query={query!r}: expected budget={expected_max}, got {intent.budget_max_inr}"
         )
 
-    def test_approx_budget_30_pct_buffer(self) -> None:
-        """around / about → 30% buffer added."""
+    def test_an_approximate_budget_is_the_stated_amount(self) -> None:
+        """evals/budget/ACCEPTANCE.md: 30% used to be added, which allowed cards above the stated amount."""
         intent = parse_intent("around 1000")
-        assert intent.budget_max_inr == 1300
+        assert intent.budget_max_inr == 1000
 
     def test_approx_about(self) -> None:
         intent = parse_intent("about 2000 rupees")
-        assert intent.budget_max_inr == 2600
+        assert intent.budget_max_inr == 2000
 
     def test_budget_with_commas(self) -> None:
         intent = parse_intent("under ₹1,500")
