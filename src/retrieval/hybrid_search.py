@@ -734,10 +734,11 @@ class HybridRetriever:
         sparse_allowed_ids: np.ndarray | None = None
         type_filter_val = (filters or {}).get("product_type_name")
         type_mask: pd.Series | None = None
+        suit_mask: pd.Series | None = None
         if type_filter_val is not None and "product_type_name" in self.catalogue_df.columns:
             pt_col = self.catalogue_df["product_type_name"].str.lower()
             if type_filter_val.lower() in SUIT_TYPES:
-                type_mask = self._suit_mask(type_filter_val.lower())
+                type_mask = suit_mask = self._suit_mask(type_filter_val.lower())
             else:
                 type_mask = pt_col == type_filter_val.lower()
             if "prod_name" in self.catalogue_df.columns:
@@ -893,6 +894,9 @@ class HybridRetriever:
                     row.get("prod_name"), gender_filter.lower()
                 ):
                     continue
+
+            if suit_mask is not None and not suit_mask[article_id]:
+                continue  # belt-and-suspenders on the type mask above
 
             if remaining_filters:
                 price_min = remaining_filters.get("price_min")

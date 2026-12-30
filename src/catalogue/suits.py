@@ -17,6 +17,13 @@ _NOUN_RE = re.compile(
     r"(?<![\w-])(?:pant\s?)?suits?\b(?!\s(?:me|my|a|an|the|your|his|her|him|them|every|any|all)\b)",
     re.IGNORECASE,
 )
+# "White suits dark skin", "which colour suits ...", "does black suit fair skin": the verb again.
+_VERB_RE = re.compile(
+    r"\bsuits?\s(?:(?!for\b|in\b|with\b)\w+\s){0,2}(?:skin|complexion|tone|body|figure|face|height)\b"
+    r"|\b(?:colou?rs?|shades?)\s(?:\w+\s)?suits?\b(?!\s(?:for|under|in|with)\b)"
+    r"|\b(?:does|do|will|would|can)\s(?:(?!have\b|sell\b|get\b|you\b|i\b|we\b)\w+\s){1,3}suits?\b",
+    re.IGNORECASE,
+)
 # Not a suit to wear out, or a set another garment type already covers.
 _OTHER_SUIT_RE = re.compile(
     r"\b(?:night|track|jump|swim|play|body|sweat|cat|wet|bath|boiler|sleep|skirt|anarkali|sharara|palazzo)[\s-]?suits?\b",
@@ -36,6 +43,8 @@ _WESTERN_RE = re.compile(
 
 def suit_in_message(text: str) -> tuple[int, str, str | None] | None:
     """(position, kind, gender the kind implies) of the suit a message asks for."""
+    if _VERB_RE.search(text):
+        return None
     m = next(
         (m for m in _NOUN_RE.finditer(text) if not _OTHER_SUIT_RE.search(text[max(0, m.start() - 9) : m.end()])),
         None,
@@ -52,7 +61,7 @@ def suit_in_message(text: str) -> tuple[int, str, str | None] | None:
 def is_suit_row(kind: str, title: object, product_type: object, gender: object) -> bool:
     """Does this catalogue row answer a request for `kind` (one of SUIT_TYPES)?"""
     words = f"{title or ''} | {str(product_type or '').replace('_', ' ')}"
-    if _OTHER_SUIT_RE.search(words) or not re.search(r"\b(?:suits?|tuxedos?)\b", words, re.IGNORECASE):
+    if _OTHER_SUIT_RE.search(words) or re.search(r"\b(?:dog|pet|cat)s?\b", words, re.IGNORECASE) or not re.search(r"\b(?:suits?|tuxedos?)\b", words, re.IGNORECASE):
         return False
     if kind == "suit":
         return True

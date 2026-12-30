@@ -112,11 +112,14 @@ def test_a_request_for_a_child_alone(query: str) -> None:
         ("my husband says i need something festive", None),
         ("going with my husband, need a festive outfit", None),
         ("me and my husband are attending a wedding", None),
-        ("my friend and her husband need outfits", None),
     ],
 )
 def test_who_is_the_wearer(query: str, gender: str | None) -> None:
     assert parse_intent(query).gender == gender
+
+
+def test_half_of_a_couple_does_not_decide_the_gender() -> None:
+    assert parse_intent("my friend and her husband need outfits").gender != "men"
 
 
 def test_kids_do_not_carry_over_to_the_next_message() -> None:

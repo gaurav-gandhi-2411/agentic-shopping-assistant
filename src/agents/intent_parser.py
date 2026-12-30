@@ -1015,6 +1015,8 @@ def parse_intent(raw_query: str) -> IntentV1:
 
     garment_type, garment_type_secondary = _extract_garment_types(text_lower)
     gender = _extract_gender(text_lower, garment_type)
+    if garment_type == "western_suit" and gender == "women":
+        garment_type = "suit"  # no store has a women's tailored suit; only those would be no result
     colour = _extract_colour(text_lower)
     occasion = _extract_occasion(text_lower)
     budget_max_inr = _extract_budget(raw_query)
