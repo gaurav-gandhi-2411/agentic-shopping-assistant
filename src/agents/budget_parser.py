@@ -153,7 +153,7 @@ _NOT_A_BUDGET_RE = re.compile(
     rf"|\b(?:is|was|are|were)\s+(?:it|this|that|these|those|the\s+(?:price|cost)|the\s+(?:first|second|third|last)(?:\s+one)?){_LEAD_IN}"
     # "A saree that costs under 2000" describes what is wanted, so no "under" here.
     r"|\b(?:it|this|that|one|first|second|third|last)\s+(?:costs?|was|is\s+priced(?:\s+at)?)(?:\s+(?:only|just|still|really))*"
-    r"|\b(?:it|this|(?:this|that|first|second|third|last)\s+one)\s+(?:costs?|was|is\s+priced(?:\s+at)?)\s+(?:around|about)"
+    r"|(?<!as\slong\sas\s)\b(?:it|this|(?:this|that|first|second|third|last)\s+one)\s+(?:costs?|was|is\s+priced(?:\s+at)?)\s+(?:around|about)"
     r"|\b(?:have|had)\s+to\s+pay)\s*(?:₹|rs\.?|inr)?\s*$",
     re.IGNORECASE,
 )
@@ -164,6 +164,9 @@ _PRODUCTS_UNDER_RE = re.compile(
 _ASKS_RE = re.compile(
     r"\b(?:is|are|do|does|did|can(?!\s+i\s+get\b)|could|will|how|kya|hai|have|free|charges?|fees?)\b", re.IGNORECASE
 )
+# "It costs around 5000 max": nobody gives the price of a product they have seen as a maximum.
+_COSTS_BEFORE_RE = re.compile(r"\b(?:costs?|priced(?:\s+at)?)(?:\s+(?:around|about|only|just))*\s*(?:₹|rs\.?|inr)?\s*$", re.IGNORECASE)
+_LIMIT_AFTER_RE = re.compile(r"\s*(?:max(?:imum)?|tops|at\s+(?:the\s+)?most)\b(?!\s+(?:budget|limit|filter))", re.IGNORECASE)
 _PAY_BEFORE_RE = re.compile(r"\bpay\s*(?:₹|rs\.?|inr)?\s*$", re.IGNORECASE)
 _PAY_AFTER_RE = re.compile(r"\s*(?:now|online|later|upfront|(?:in\s+)?advance)\b", re.IGNORECASE)
 
@@ -171,7 +174,8 @@ _PAY_AFTER_RE = re.compile(r"\s*(?:now|online|later|upfront|(?:in\s+)?advance)\b
 def _about_something_else(text: str, start: int, end: int) -> bool:
     """Is the amount at ``text[start:end]`` about terms, a budget taken back, or a price that is already there?"""
     before, after = _clause(text, start, end)
-    if _NOT_A_BUDGET_RE.search(before) or (_PAY_BEFORE_RE.search(before) and _PAY_AFTER_RE.match(after)):
+    is_limit = _COSTS_BEFORE_RE.search(before) and _LIMIT_AFTER_RE.match(after)
+    if (_NOT_A_BUDGET_RE.search(before) and not is_limit) or (_PAY_BEFORE_RE.search(before) and _PAY_AFTER_RE.match(after)):
         return True
     if _OTHER_SCRIPT_RE.search(before + after):
         return False
