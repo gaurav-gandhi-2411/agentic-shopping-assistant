@@ -31,6 +31,7 @@ class AgentState(TypedDict):
     budget_total_inr: float | None  # sum of shown item prices for the base variant
     more_options: list[dict] | None  # alternate anchors under the budget (<=6); None = absent
     more_options_budget_inr: float | None  # the stated budget the row is "under"
+    budget_cap_inr: float | None  # the budget this turn's cards were chosen under (api/budget_guard.py)
     suppressed_slots: list[dict] | None  # [{"slot": ..., "reason": ...}] — see
                                           # composer.compose_outfit's docstring
 

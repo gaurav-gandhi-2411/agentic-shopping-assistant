@@ -578,7 +578,7 @@ def compose_outfit(
                     # Distinguish "all relevant anchors are over budget" (honest budget
                     # message below) from "none exist": re-run without the price pushdown.
                     _pre_budget_valid = _valid_anchors(
-                        retriever.search(anchor_query, top_k=_anchor_top_k, filters=anchor_filters)
+                        retriever.search(anchor_query, top_k=NEAREST_POOL, filters=anchor_filters)
                     )
         if not valid:
             if budget_inr is not None and _pre_budget_valid:
@@ -589,7 +589,12 @@ def compose_outfit(
                     f"No {gender} {occasion_slug.replace('_', ' ')} pieces within "
                     f"₹{budget_inr:,.0f} in our partner stores yet — try a higher budget."
                 )
-                return _empty_result(look_id, occasion_slug, gender, _no_budget_anchor_msg)
+                return {
+                    **_empty_result(look_id, occasion_slug, gender, _no_budget_anchor_msg),
+                    "nearest_over_budget": sorted(
+                        (c for c in _pre_budget_valid if c.get("price_inr")), key=lambda c: c["price_inr"]
+                    ),
+                }
             _no_anchor_msg = (
                 f"No {gender} items found in this catalogue for a "
                 f"{occasion_slug.replace('_', ' ')} look. "
@@ -2664,6 +2669,9 @@ def _row_to_item(article_id: str, row: pd.Series, facets: dict, role: str) -> di
         "gender": str(row.get("gender") or "unknown").lower(),
         "_role": role,
     }
+
+
+NEAREST_POOL = 80  # anchors looked at for the nearest options when none fits the budget
 
 
 def _empty_result(look_id: str, occasion_slug: str, gender: str, reason: str) -> dict:

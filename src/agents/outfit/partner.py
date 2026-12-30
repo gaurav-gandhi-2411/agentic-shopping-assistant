@@ -36,7 +36,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from src.agents.outfit.coherence import couple_harmony_palette
-from src.agents.outfit.composer import _anchor_matches_occasion, compose_outfit
+from src.agents.outfit.composer import NEAREST_POOL, _anchor_matches_occasion, compose_outfit
 from src.agents.outfit.occasions import ETHNIC_HEAVY, ETHNIC_ONLY, get_occasion
 from src.agents.outfit.slots import gender_allowed
 from src.catalogue.cleaning import has_gender_text_conflict
@@ -287,21 +287,27 @@ def compose_partner_look(
     # in-budget seed candidates before the budget gate below ever sees them.
     # No-op (top_k stays 15) when no budget is stated.
     _seed_top_k = 30 if budget_inr is not None else 15
-    candidates = retriever.search(seed_query, top_k=_seed_top_k, filters={"gender": partner_gender})
-    valid = [
-        c
-        for c in candidates
-        if _anchor_matches_occasion(c, occasion_slug, partner_gender)
-        and gender_allowed((c.get("gender") or "unknown").lower(), partner_gender)
-        # 2026-08-06 cross-gender leak fix: same catalogue gender-column
-        # unreliability composer.compose_outfit's own anchor selection now
-        # guards against (see has_gender_text_conflict's docstring) —
-        # applies here too since a partner-look ANCHOR is exactly the same
-        # kind of candidate.
-        and not has_gender_text_conflict(
-            c.get("prod_name") or c.get("display_name") or "", partner_gender
-        )
-    ]
+
+    def _valid_seeds(top_k: int, price: dict[str, float]) -> list[dict]:
+        return [
+            c
+            for c in retriever.search(
+                seed_query, top_k=top_k, filters={"gender": partner_gender, **price}
+            )
+            if _anchor_matches_occasion(c, occasion_slug, partner_gender)
+            and gender_allowed((c.get("gender") or "unknown").lower(), partner_gender)
+            # 2026-08-06 cross-gender leak fix: same catalogue gender-column
+            # unreliability composer.compose_outfit's own anchor selection now
+            # guards against (see has_gender_text_conflict's docstring) —
+            # applies here too since a partner-look ANCHOR is exactly the same
+            # kind of candidate.
+            and not has_gender_text_conflict(
+                c.get("prod_name") or c.get("display_name") or "", partner_gender
+            )
+        ]
+
+    # With a budget the limit is part of the search: a cheap seed can rank below thirty expensive ones.
+    valid = _valid_seeds(_seed_top_k, {} if budget_inr is None else {"price_max": budget_inr})
     # Budget gate (mirrors compose_outfit's occasion-driven anchor path, commit
     # 85078b1): reject over-budget seed candidates before any complement is
     # considered, so the companion look never boards a seed that already
@@ -309,6 +315,8 @@ def compose_partner_look(
     _pre_budget_valid = valid
     if budget_inr is not None:
         valid = [c for c in valid if (c.get("price_inr") or 0.0) <= budget_inr]
+        if not valid:  # which ones are there at any price?
+            _pre_budget_valid = _valid_seeds(NEAREST_POOL, {})
     if not valid:
         if budget_inr is not None and _pre_budget_valid:
             # Occasion/gender-valid candidates existed but ALL were over
@@ -324,7 +332,11 @@ def compose_partner_look(
                 f"No {partner_gender}'s items found in this catalogue for a "
                 f"{occasion_slug.replace('_', ' ')} companion look."
             )
-        return _empty_partner_result(occasion_slug, partner_gender, reason)
+        nearest = [c for c in _pre_budget_valid if c.get("price_inr")] if budget_inr is not None else []
+        return {
+            **_empty_partner_result(occasion_slug, partner_gender, reason),
+            "nearest_over_budget": sorted(nearest, key=lambda c: c["price_inr"]),
+        }
 
     # Prefer a candidate whose colour is IN the harmony palette; fall back to
     # the top-ranked candidate otherwise (still occasion/gender/budget-valid).

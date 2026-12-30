@@ -69,6 +69,9 @@ class ItemSummary(BaseModel):
     # sale. Owned items are still rendered ("Your item") but pdp_url is always
     # None, and build_cart_action excludes them from cart/link/total machinery.
     is_owned: bool = False
+    # True when the card costs more than the stated budget: an option shown because nothing fits, or a
+    # product the shopper chose. The page must show the label (evals/budget/ACCEPTANCE.md).
+    over_budget: bool = False
     # Cross-store fields (populated in unified mode; None for legacy per-brand responses)
     store: str | None = None          # store slug, e.g. "myntra", "snitch"
     store_display: str | None = None  # human-readable name, e.g. "Myntra", "Snitch"
@@ -105,6 +108,7 @@ class ItemSummary(BaseModel):
             outfit_slot=item.get("_slot") or None,
             slot_role=item.get("_role") or None,
             is_owned=is_owned,
+            over_budget=bool(item.get("_over_budget", False)),
             store=store,
             store_display=get_store_display_name(store),
             # Owned items are never for sale — never emit a buy link for them.

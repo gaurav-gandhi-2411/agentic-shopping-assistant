@@ -24,6 +24,7 @@ from api.auth import (
     get_current_user_id_ws,
     ws_offers_ticket_subprotocol,
 )
+from api.budget_guard import apply_budget_guard, catalogue_prices
 from api.demo.client_ip import get_client_ip
 from api.logging_config import conversation_id_var
 from api.rate_limit import get_rate_limiter
@@ -107,6 +108,7 @@ def _build_invoke_state(session: dict, user_message: str) -> dict:
         "outfit_variants": None,
         "more_options": None,
         "more_options_budget_inr": None,
+        "budget_cap_inr": None,
         # ConversationMemory for this conversation — accessed by LLMRouterBackend
         # via state["_memory"] so the compiled graph singleton is memory-agnostic.
         "_memory": session["_memory"],
@@ -296,6 +298,16 @@ def _partner_look_from_result(result: dict, brand: str) -> PartnerLook | None:
     )
 
 
+def _within_budget(result: dict, message: str) -> dict:
+    """Every card that is sent passes the budget guard (api/budget_guard.py)."""
+    try:
+        price_of = catalogue_prices(deps.get_catalogue_df())
+    except AssertionError:  # no catalogue loaded: the cards carry the only prices there are
+        cards = [*(result.get("retrieved_items") or []), *(result.get("more_options") or [])]
+        price_of = {str(c.get("article_id")): c.get("price_inr") for c in cards}.get
+    return apply_budget_guard(result, message, price_of)
+
+
 def _extract_routing(tool_calls: list[dict]) -> dict:
     for tc in tool_calls:
         if "router_decision" in tc:
@@ -393,6 +405,7 @@ def post_chat(
             logger.error("agent.invoke failed: %s", exc, exc_info=True)
             raise HTTPException(status_code=500, detail="Internal server error") from exc
 
+        result = _within_budget(result, body.message)
         _persist_result(session, result)
         if _is_anon:
             _DEMO_SESSIONS[conversation_id] = session
@@ -637,7 +650,7 @@ async def run_chat_turn(
     # Agent finished first — stop the cancel watcher.
     if cancel_task is not None:
         cancel_task.cancel()
-    result: dict = agent_task.result()
+    result: dict = _within_budget(agent_task.result(), message)
 
     # ------------------------------------------------------------------
     # 6. Emit intermediate events from the completed result

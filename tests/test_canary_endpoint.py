@@ -168,8 +168,8 @@ def test_header_token_also_accepted(client: TestClient, b: _Behaviour) -> None:
         (lambda b: setattr(b, "new_items", False), "cards"),
         (lambda b: setattr(b, "items", []), "cards"),
         (lambda b: setattr(b, "items", [_item(price_inr=0)]), "price"),
-        (lambda b: setattr(b, "items", [_item(price_inr=None)]), "price"),
-        (lambda b: setattr(b, "items", [_item(price_inr=float("nan"))]), "price"),
+        (lambda b: setattr(b, "items", [_item(price_inr=None)]), "cards"),  # q1 states a budget: no price, no card
+        (lambda b: setattr(b, "items", [_item(price_inr=float("nan"))]), "cards"),  # q1 states a budget: no price, no card
         (lambda b: setattr(b, "items", [_item(price_inr=-5)]), "price"),
         (lambda b: setattr(b, "items", [_item(article_id="")]), "price"),
     ],

@@ -45,6 +45,7 @@ from fastapi.responses import JSONResponse
 
 import api.deps as deps
 from api.auth import get_current_user_id_or_demo
+from api.budget_guard import apply_budget_guard, catalogue_prices
 from api.demo.client_ip import get_client_ip
 from api.schemas import ItemLink, ItemSummary, OutfitVariant
 from src.agents.intent_parser import parse_intent
@@ -408,6 +409,12 @@ async def post_style_from_image(
         brand_gender_default=gender,
         owned_anchor=True,
     )
+
+    variants = apply_budget_guard(
+        {"outfit_variants": variants, "new_items_this_turn": True},
+        message or "",
+        catalogue_prices(catalogue_df),
+    )["outfit_variants"]
 
     # ── Grounded rationale generation ─────────────────────────────────────────
     llm = deps.get_llm()

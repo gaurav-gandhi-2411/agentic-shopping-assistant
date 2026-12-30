@@ -48,6 +48,16 @@ def test_nothing_fits_shows_the_nearest_options_labelled() -> None:
     assert "₹1,500" in res["final_answer"]
 
 
+def test_a_product_within_the_budget_deep_in_the_list_comes_before_the_nearest_options() -> None:
+    nightwear = [
+        _row(i, STORES[i % 5], "women", f"Cotton night dress {i}", 800.0, "Pink") for i in range(25)
+    ]
+    rows = [*nightwear, _row(30, "libas", "women", "Silk Anarkali Kurta", 900.0, "Pink")]
+    items = _run(rows, "kurta for sangeet for women under 1k")["retrieved_items"]
+    assert [i["display_name"] for i in items] == ["Silk Anarkali Kurta"]
+    assert not items[0].get("_over_budget")
+
+
 def test_the_model_does_not_write_the_reply_when_nothing_fits(monkeypatch: pytest.MonkeyPatch) -> None:
     prompts: list[str] = []
     monkeypatch.setattr(_LLM, "generate", lambda self, prompt, system=None, **kw: prompts.append(prompt) or "x")
@@ -91,9 +101,10 @@ def test_a_partner_look_finds_an_affordable_seed_deep_in_the_list() -> None:
     many = [_item(f"m{i}", f"Silk Kurta Set {i}", "kurta", 9000 + i, gender="men") for i in range(40)]
     cheap = _item("cheap", "Cotton Kurta Set", "kurta", 1200, gender="men")
     stub = _Stub([*many, cheap], [], [])
+    frame = pd.DataFrame([{**cheap, "facets": {"product_type_name": "kurta", "colour_group_name": "Pink"}}])
     anchor = _item("a", "Pink Lehenga", "lehenga", 1000)
     look = compose_partner_look(
-        pd.DataFrame(), stub, anchor_item=anchor, occasion_slug="sangeet", partner_gender="men", budget_inr=2000
+        frame, stub, anchor_item=anchor, occasion_slug="sangeet", partner_gender="men", budget_inr=2000
     )
     assert look["seed_item"]["article_id"] == "cheap"
 
