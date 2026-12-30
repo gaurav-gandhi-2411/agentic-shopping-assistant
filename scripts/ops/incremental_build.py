@@ -288,7 +288,6 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         prev = st.read_state(args.state_in) if args.state_in else st.IndexState()
-        saved = drop_rule.read_evidence(args.evidence) if args.evidence else {}
     except (st.StateError, OSError, ValueError) as exc:
         print(f"refusing to build: {exc}", file=sys.stderr)
         return 2
@@ -298,6 +297,10 @@ def main(argv: list[str] | None = None) -> int:
         if reasons:
             print(f"refusing to build a publishable output: {'; '.join(reasons)}", file=sys.stderr)
             return 2
+    # Unreadable evidence never stops a build: without it a triggered store keeps its rows.
+    saved, damaged = drop_rule.read_evidence(args.evidence) if args.evidence else ({}, [])
+    if args.evidence:
+        damaged = sorted({*damaged, *drop_rule.restarted_in(args.evidence)})
     summary = json.loads(args.fetch_summary.read_text(encoding="utf-8"))
     feeds = load_feeds(summary, args.raw_dir, drop_rule.with_counts(saved, prev.store_meta))
     brands = load_brands([f.slug for f in feeds if f.status in (inc.OK, inc.PARTIAL)])
@@ -308,6 +311,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.require_publishable and (blockers := st.publish_blockers(res.state)):
         print(f"refusing: the new state is not publishable: {'; '.join(blockers)}", file=sys.stderr)
         return 2
+    res.report["evidence_restarted"] = damaged
+    if damaged:
+        res.report["warnings"].append(f"evidence unreadable, collected again: {', '.join(damaged)}")
     st.write_state(res.state, args.state_out)
     args.report_json.write_text(json.dumps(res.report, indent=1), encoding="utf-8")
     args.report_md.write_text(inc.to_markdown(res.report), encoding="utf-8")

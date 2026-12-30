@@ -215,7 +215,7 @@ def check(
     unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
     rows: list[dict[str, Any]] = []
     # of the current link, with any robots.txt it was the first to need
-    sent: dict[str, Any] = {"requests": 0, "final_url": ""}
+    sent: dict[str, Any] = {"requests": 0, "final_url": "", "stock": ""}
     # by site: the bare host and its www alias are one store
     room = {
         rf.site_key(urlsplit(i["url"]).hostname or ""): (left or {}).get(i["store"], UNFETCHED_CAP)
@@ -283,6 +283,8 @@ def check(
                 kind = dead.product_path_kind(urlsplit(url).path)
                 if hop and resp.status == 200 and kind != "product":
                     return f"{dead.REDIRECT_NON_PRODUCT}:{kind}"
+                if resp.status == 200:
+                    sent["stock"] = dead.page_stock(resp.body)
                 return str(resp.status)
             url, _why = rf.redirect_target(url, resp.headers.get("location"), site)
             if not url:
@@ -313,7 +315,7 @@ def check(
 
     for item in sample[:limit]:
         domain = item["url"].split("/")[2]
-        sent.update(requests=0, final_url="")
+        sent.update(requests=0, final_url="", stock="")
         status = BUDGET_USED
         if domain in stopped or item["store"] in skip_stores:
             status = "skipped_after_429"
@@ -325,12 +327,17 @@ def check(
     for row in rows:
         per_store.setdefault(row["store"], Counter())[row["status"]] += 1  # type: ignore[arg-type]
     carried = [r for r in rows if r.get("carried_over")]
+    sold_out = Counter(r["store"] for r in rows if r["stock"] == dead.SOLD_OUT)
     return {
         "n": len(rows),
         "carried_over_sampled": len(carried),
         "status_counts_carried_over": dict(Counter(r["status"] for r in carried)),
         "status_counts": dict(Counter(r["status"] for r in rows)),
         "per_store": {k: dict(v) for k, v in sorted(per_store.items())},
+        # live pages of products nobody can buy now: never dead, always reported on their own
+        "sold_out": sum(sold_out.values()),
+        "sold_out_per_store": dict(sorted(sold_out.items())),
+        "stock_unknown": sum(r["stock"] == dead.STOCK_UNKNOWN for r in rows),
         "dead": [r for r in rows if dead.outcome(r["status"]) == dead.DEAD],
         "dead_rate": dead.dead_rates(rows),
         "rows": rows,
@@ -401,6 +408,10 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     lines += [f"| {s} | {c} |" for s, c in report["per_store"].items()]
     print(f"dead-link sample: n={report['n']} {report['status_counts']}")
     print(f"dead rate of the judged links: {report['dead_rate']}")
+    print(
+        f"sold out (not dead): {report['sold_out']} {report['sold_out_per_store']}; "
+        f"pages that do not say: {report['stock_unknown']}"
+    )
     print(
         f"carried-over rows sampled: {report['carried_over_sampled']} "
         f"{report['status_counts_carried_over']}"

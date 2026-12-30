@@ -282,14 +282,17 @@ jobs:
           ls -la prev raw | head -n 20
 
       # Evidence decides what is dropped. It is the newest of a master run of this workflow, always: a run that
-      # could start without it could sample a store again until the sample passes. A failed lookup stops here.
+      # could start without it could sample a store again until the sample passes. A failed lookup or download stops here. A damaged
+      # artifact does not: the empty file makes the next step collect again and raise the alert.
       - name: Evidence of the earlier runs
         run: |
           id=$(python scripts/ops/evidence_source.py)
           if [ -z "$id" ]; then echo "no earlier evidence"; exit 0; fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > prev_evidence.zip
-          unzip -q prev_evidence.zip -d prev_evidence
-          [ -f prev_evidence/drop-evidence.json ] || { echo "::error::artifact $id has no drop evidence"; exit 1; }
+          if ! unzip -q prev_evidence.zip -d prev_evidence || [ ! -f prev_evidence/drop-evidence.json ]; then
+            echo "::warning::evidence artifact $id is unreadable: collected again for every store"
+            rm -rf prev_evidence && mkdir prev_evidence && : > prev_evidence/drop-evidence.json
+          fi
 
       - name: Seed artifact (master only)
         if: needs.seed.result == 'success'

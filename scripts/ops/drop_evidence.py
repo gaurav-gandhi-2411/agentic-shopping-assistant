@@ -39,6 +39,7 @@ from src.config.store_registry import STORE_REGISTRY  # noqa: E402
 from src.refresh import drop_rule  # noqa: E402
 from src.refresh import incremental as inc  # noqa: E402
 from src.refresh import state as st  # noqa: E402
+from src.refresh.dead_links import SOLD_OUT  # noqa: E402
 from src.refresh.delta import canonical_handle, handle_path  # noqa: E402
 
 GAP_S = 3.0  # the slow stores' gap, used for every store here
@@ -135,6 +136,7 @@ def collect(
         limit=len(asked),
     )
     answers = {(r["store"], r["article_id"]): r["status"] for r in report["rows"]}
+    sold_out = {(r["store"], r["article_id"]) for r in report["rows"] if r["stock"] == SOLD_OUT}
     stores = []
     for slug, (why, listed, pool) in judged.items():
         sample = out[slug]["sample"]
@@ -142,9 +144,11 @@ def collect(
         for x in sample["links"]:
             status = answers.get((slug, x["article_id"]), dl.BUDGET_USED)
             sent = status not in NOT_SENT
-            links.append(
-                {**x, "status": status, "tries": x["tries"] + 1, "at": at} if sent else x
-            )
+            if sent:
+                x = {**x, "status": status, "tries": x["tries"] + 1, "at": at}
+                if (slug, x["article_id"]) in sold_out:
+                    x["sold_out"] = True
+            links.append(x)
         sample = {**sample, "links": links}
         verdict = drop_rule.verdict(sample, pool, now())
         # A sample nobody was asked about yet has no age: the next run draws from its own candidates.
@@ -161,6 +165,7 @@ def collect(
                 "open": sum(drop_rule.is_open(x) for x in links),
                 "dead_needed": drop_rule.dead_needed(len(sample["candidates"])),
                 "statuses": dict(sorted(dl.Counter(x["status"] or "open" for x in links).items())),
+                "sold_out": sum(bool(x.get("sold_out")) for x in links),  # live pages, not dead
                 "verdict": verdict,
             }
         )
@@ -171,13 +176,13 @@ def to_markdown(report: dict[str, Any]) -> str:
     """One line per triggered store."""
     lines = [
         "| store | triggers | held | listed | last count | candidates | sampled | still open "
-        "| dead needed | answers | verdict |",
-        "|---|---|---|---|---|---|---|---|---|---|---|",
+        "| dead needed | answers | sold out (not dead) | verdict |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     lines += [
         f"| {s['store']} | {', '.join(s['triggers'])} | {s['held']} | {s['listed']} "
         f"| {s['previous_listed']} | {s['candidates']} | {s['sampled']} | {s['open']} "
-        f"| {s['dead_needed']} | {s['statuses']} | {s['verdict']} |"
+        f"| {s['dead_needed']} | {s['statuses']} | {s['sold_out']} | {s['verdict']} |"
         for s in report["stores"]
     ]
     return "\n".join(lines) if report["stores"] else "No store needs corroboration."
@@ -196,7 +201,7 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     try:
         fetch = json.loads(a.fetch_summary.read_text(encoding="utf-8"))
         rows = st.read_rows_light(a.base_state)
-        saved = drop_rule.read_evidence(a.evidence_in) if a.evidence_in else {}
+        saved, damaged = drop_rule.read_evidence(a.evidence_in) if a.evidence_in else ({}, [])
         evidence = drop_rule.with_counts(saved, st.read_store_meta(a.base_state))
         found, report = collect(
             fetch,
@@ -209,7 +214,9 @@ def main(argv: list[str] | None = None, *, get: Callable[..., Any] | None = None
     except (OSError, ValueError, KeyError, TypeError, st.StateError) as exc:
         print(f"bad input: {type(exc).__name__}: {str(exc)[:200]}", file=sys.stderr)
         return 2
-    drop_rule.write_evidence(found, a.evidence_out)
+    drop_rule.write_evidence(found, a.evidence_out, damaged)
+    if damaged:  # the builder raises the alert from the file; a run without a build has only this line
+        print(f"::warning::drop evidence unreadable, collected again: {', '.join(damaged)}")
     a.out.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
     print(to_markdown(report))
     return 0

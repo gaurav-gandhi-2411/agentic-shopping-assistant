@@ -1,6 +1,7 @@
 """Render the prod-alert issue for stores whose sitemap drop was REFUSED (large-drop rule).
 
-Input: the build report's ``sitemap_alerts`` (src/refresh/incremental.py ``alert_entry``). Pure
+Input: the build report's ``sitemap_alerts`` (src/refresh/incremental.py ``alert_entry``) and
+``evidence_restarted`` (saved drop evidence that could not be read). Pure
 text: no network and no ``gh`` call, so it is testable offline.
 
     python -X utf8 -m src.refresh.sitemap_alert --report out/report.json --out issue.json
@@ -50,23 +51,35 @@ def _children(children: list[dict[str, Any]]) -> str:
     )
 
 
-def render_alert_issue(alerts: list[dict[str, Any]], run_url: str = "") -> tuple[str, str] | None:
-    """``(title, markdown body)`` for the refusals, or None when there are none.
+def render_alert_issue(
+    alerts: list[dict[str, Any]], run_url: str = "", restarted: list[str] | None = None
+) -> tuple[str, str] | None:
+    """``(title, markdown body)`` for the refusals and for ``restarted``, the stores whose saved evidence could
+    not be read. None when there is neither.
 
     The title is constant so a workflow can find and update one open issue. Every row carries the
     numbers: listed, previous known (and whether it is the seeded served count), ratio, floor, and
     the child sitemap statuses.
     """
-    if not alerts:
+    if not alerts and not restarted:
         return None
-    lines = [
+    lines: list[str] = []
+    if restarted:
+        lines += [
+            f"The saved evidence for large drops could not be read: {', '.join(restarted)}. It is being collected "
+            "again. Until that is done, stores that need it keep their rows.",
+            "",
+        ]
+    if run_url:
+        lines += [f"Run: {run_url}", ""]
+    if not alerts:
+        return TITLE, "\n".join(lines) + "\n"
+    lines += [
         f"{len(alerts)} store(s) kept their rows because the sitemap drop was refused "
         "(docs/ops/first-gated-rollout.md, section 5.4: drop only from a complete sitemap; when many "
         "rows would go, only after a sample of them was dead).",
         "",
     ]
-    if run_url:
-        lines += [f"Run: {run_url}", ""]
     lines += [
         "| store | reason | listed | previous known | source | ratio | candidates | evidence | children |",
         "|---|---|---|---|---|---|---|---|---|",
@@ -91,7 +104,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--run-url", default="")
     a = ap.parse_args(argv)
     report = json.loads(a.report.read_text(encoding="utf-8"))
-    rendered = render_alert_issue(report.get("sitemap_alerts") or [], a.run_url)
+    restarted = report.get("evidence_restarted") or []
+    rendered = render_alert_issue(report.get("sitemap_alerts") or [], a.run_url, restarted)
     if rendered is None:
         return 0
     a.out.write_text(json.dumps({"title": rendered[0], "body": rendered[1]}), encoding="utf-8")

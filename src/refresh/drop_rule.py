@@ -122,6 +122,7 @@ def carry_sample(
 # --- the evidence file, kept between runs as an artifact ----------------------------------------------
 
 EVIDENCE_VERSION = 1
+EVERY_STORE = "every store"  # stands for all of them when the whole file is unreadable
 
 
 def _count(value: object) -> bool:
@@ -152,25 +153,40 @@ def _valid(entry: object) -> bool:
         return False
 
 
-def write_evidence(stores: dict[str, dict[str, Any]], path: Path) -> None:
-    """Write the evidence of every store."""
-    body = {"version": EVIDENCE_VERSION, "stores": stores}
+def write_evidence(
+    stores: dict[str, dict[str, Any]], path: Path, restarted: list[str] | None = None
+) -> None:
+    """Write the evidence of every store. ``restarted``: whose evidence this run could not read."""
+    body = {"version": EVIDENCE_VERSION, "stores": stores, "restarted": restarted or []}
     path.write_text(json.dumps(body, sort_keys=True), encoding="utf-8")
 
 
-def read_evidence(path: Path) -> dict[str, dict[str, Any]]:
-    """The evidence an earlier run wrote. ``ValueError`` for anything else: evidence decides what is
-    deleted, so a damaged file stops the run and is never read in part."""
-    body = json.loads(path.read_text(encoding="utf-8"))
+def _body(path: Path) -> dict[str, Any] | None:
+    """The file's content when it is an evidence file of this version, else None."""
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
     if not isinstance(body, dict) or body.get("version") != EVIDENCE_VERSION:
-        raise ValueError("not an evidence file of this version")
-    stores = body.get("stores")
-    if not isinstance(stores, dict):
-        raise ValueError("no stores in the evidence file")
-    bad = sorted(s for s, e in stores.items() if not _valid(e))
-    if bad:
-        raise ValueError(f"malformed evidence for {bad}")
-    return stores
+        return None
+    return body if isinstance(body.get("stores"), dict) else None
+
+
+def read_evidence(path: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """The evidence an earlier step or run wrote, and the stores whose entry is unreadable
+    (``[EVERY_STORE]`` for the whole file). It never raises (section 5.6, answer 3): what is unreadable is
+    left out as a whole, never read in part, and a triggered store without evidence keeps every row."""
+    body = _body(path)
+    if body is None:
+        return {}, [EVERY_STORE]
+    bad = sorted(s for s, e in body["stores"].items() if not _valid(e))
+    return {s: e for s, e in body["stores"].items() if s not in bad}, bad
+
+
+def restarted_in(path: Path) -> list[str]:
+    """Whose evidence the run that wrote this file had to start again."""
+    found = (_body(path) or {}).get("restarted")
+    return [str(s) for s in found] if isinstance(found, list) else []
 
 
 def with_counts(

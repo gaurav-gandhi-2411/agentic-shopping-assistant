@@ -54,6 +54,22 @@ def outcome(status: str) -> str:
     return LIVE if status == "200" else UNVERIFIABLE
 
 
+IN_STOCK, SOLD_OUT, STOCK_UNKNOWN = "in_stock", "sold_out", "unknown"
+_AVAILABILITY = re.compile(r"schema\.org\\?/(\w+)")
+_FOR_SALE = frozenset(
+    {"InStock", "InStoreOnly", "LimitedAvailability", "OnlineOnly", "PreOrder", "PreSale", "BackOrder"}
+)
+
+
+def page_stock(body: str) -> str:
+    """What a product page says about its stock in its structured data (schema.org ``availability``). In stock when
+    any variant is for sale. Reported only: a sold-out page is a live page, never a dead link."""
+    said = set(_AVAILABILITY.findall(body))
+    if said & _FOR_SALE:
+        return IN_STOCK
+    return SOLD_OUT if said & {"OutOfStock", "SoldOut"} else STOCK_UNKNOWN
+
+
 def dead_rates(rows: list[dict[str, Any]]) -> dict[str, float | None]:
     """Share of dead links among the judged ones (dead or live), two ways: ``raw``, and ``weighted`` by
     each store's share of the sampled population (``population``: the store's rows that could have

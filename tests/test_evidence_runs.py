@@ -194,7 +194,6 @@ def test_an_ordinary_run_does_not_reuse_the_listings_of_the_evidence() -> None:
 def test_a_damaged_evidence_artifact_does_not_stop_the_run(tmp_path: Path) -> None:
     """The real shell step, with a stand-in for ``gh``: the marker it leaves makes the next step start again."""
     import shutil
-    import subprocess
     import zipfile
 
     bash, unzip = shutil.which("bash"), shutil.which("unzip")

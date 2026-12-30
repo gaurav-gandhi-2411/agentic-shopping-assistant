@@ -310,8 +310,9 @@ def test_a_file_that_is_not_text_or_not_there_restarts_every_store(tmp_path: Pat
 
 @pytest.mark.parametrize("text", ["", '{"version": 1, "stores": {"libas": {"sample": 3}}}'])
 def test_the_run_goes_on_with_new_evidence_and_says_so(
-    tmp_path: Path, text: str, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, text: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(de, "GAP_S", 1e-6)  # no real waiting between the pretend requests
     st.write_state(_prev(SLUG, range(1, 101)), tmp_path / "base.npz")
     _listing(tmp_path, range(1, 41))
     (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")

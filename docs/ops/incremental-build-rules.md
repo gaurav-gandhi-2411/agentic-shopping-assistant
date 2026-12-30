@@ -292,7 +292,10 @@ Any change to them needs a dated amendment here, before the run it would affect.
   - The sample is collected by `scripts/ops/drop_evidence.py` between the fetch and the build, over as many
     runs as its links need, valid for 7 days from its oldest link. A sampled row that is listed again counts as not
     dead for good. The sample travels in the artifact `catalogue-refresh-evidence`; every run continues the newest
-    one of a master run (`scripts/ops/evidence_source.py`), nobody chooses it. The last listed count is saved with the crawl
+    one of a master run (`scripts/ops/evidence_source.py`), nobody chooses it. Evidence that cannot be read never stops
+    a run: it starts again for the store, or for every store when the whole file is unreadable, and the alert issue
+    names them (`evidence_restarted`). Every sample reports the sold-out pages it met as a count of
+    their own, from the page's schema.org `availability`; they are not dead. The last listed count is saved with the crawl
     positions (`previous_listed`) and moves after a fall only when a published build dropped the rows.
   - The comparisons are integer and strict, so exactly 0.8 x and exactly 20% do not trigger.
 - **Handle comparison (2026-12-27).** Both sides are compared as decoded text in Unicode NFC
