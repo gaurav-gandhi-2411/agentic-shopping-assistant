@@ -113,6 +113,11 @@ def test_an_ethnic_dress_is_for_women_unless_the_message_says_otherwise(query: s
     assert parse_intent(query).gender == gender
 
 
+def test_a_garment_in_another_part_of_the_message_does_not_make_a_suit_ethnic() -> None:
+    query = "mehendi ke liye light kurtas, wedding ke liye suit, all under 5k"
+    assert parse_intent(query).garment_type == "suit"
+
+
 @pytest.mark.parametrize(
     ("title", "product_type", "gender", "kinds"),
     [
