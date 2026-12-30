@@ -416,6 +416,13 @@ def test_an_amount_in_a_question_is_no_budget() -> None:
     assert cards and not any(c.get("_over_budget") for c in cards)
 
 
+def test_a_colour_with_a_budget_searches() -> None:
+    talk = Talk(_shop())
+    talk.say("kurta for women")
+    cards = _cards(talk.say("red ones under 1000"))
+    assert cards and {c["product_type"] for c in cards} == {"kurta"} and all(c["price_inr"] <= 1000 for c in cards)
+
+
 def test_a_plain_number_without_a_budget_is_no_budget() -> None:
     talk = Talk(_shop())
     talk.say("kurta for women")
