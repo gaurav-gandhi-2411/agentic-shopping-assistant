@@ -254,6 +254,7 @@ def test_ws_body_type_same_message_as_occasion_still_composes(
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index  # the stall sits in the LLM call; 272 rows yield no look to describe
 def test_ws_turn_timeout_surfaces_honest_error_not_hang(
     monkeypatch: pytest.MonkeyPatch, _unified_index
 ) -> None:
