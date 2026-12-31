@@ -165,9 +165,14 @@ class StubAgent:
     def _retrieve(self, query: str) -> list[dict[str, Any]]:
         import re
 
+        from src.agents.budget_parser import parse_budget
+
+        cap = parse_budget(query) or float("inf")  # the real agent offers nothing above a stated budget
         words = set(re.findall(r"[a-z]+", query.lower()))
         scored = []
         for it in self.catalogue:
+            if it["price_inr"] > cap:
+                continue
             tags = set(it["tags"].split()) | set(re.findall(r"[a-z]+", it["display_name"].lower()))
             score = len(words & tags)
             if score:

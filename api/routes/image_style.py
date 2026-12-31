@@ -45,9 +45,11 @@ from fastapi.responses import JSONResponse
 
 import api.deps as deps
 from api.auth import get_current_user_id_or_demo
+from api.budget_guard import apply_budget_guard, catalogue_prices
 from api.demo.client_ip import get_client_ip
 from api.schemas import ItemLink, ItemSummary, OutfitVariant
 from src.agents.intent_parser import parse_intent
+from src.agents.nearest import over_budget_reply
 from src.agents.outfit.cart_links import build_cart_action
 from src.agents.outfit.composer import compose_outfit_variants
 from src.agents.outfit.image_anchor import find_anchor_from_image
@@ -83,6 +85,7 @@ _ALLOWED_FORMATS: tuple[str, ...] = ("JPEG", "PNG", "WEBP", "HEIF")
 TOO_MANY_PIXELS: str = "too_many_pixels"
 TOO_NARROW: str = "too_narrow"
 
+_WIDER_BUDGETS = (2, 4, 8, 20, 100)  # tried in turn when nothing fits the stated budget
 _DEFAULT_OCCASION: str = "casual"
 
 
@@ -409,6 +412,31 @@ async def post_style_from_image(
         owned_anchor=True,
     )
 
+    # Nothing fits next to the shopper's garment: the nearest pieces, labelled, never the garment alone.
+    nearest: list[dict[str, Any]] = []
+    if budget_max_inr and not any(v.get("complements") for v in variants):
+        for factor in _WIDER_BUDGETS:
+            wider = compose_outfit_variants(
+                catalogue_df,
+                retriever,
+                seed_article_id=anchor_id,
+                occasion_slug=occasion,
+                gender=gender,
+                budget_inr=budget_max_inr * factor,
+                brand_gender_default=gender,
+                owned_anchor=True,
+            )[:1]
+            nearest = [c for v in wider for c in v.get("complements") or []]
+            if nearest:
+                variants = [{**wider[0], "complements": [{**c, "_over_budget": True} for c in nearest]}]
+                break
+
+    variants = apply_budget_guard(
+        {"outfit_variants": variants, "new_items_this_turn": True},
+        message or "",
+        catalogue_prices(catalogue_df),
+    )["outfit_variants"]
+
     # ── Grounded rationale generation ─────────────────────────────────────────
     llm = deps.get_llm()
     try:
@@ -420,6 +448,11 @@ async def post_style_from_image(
         for look in variants:
             if not look.get("outfit_rationale"):
                 look["outfit_rationale"] = template_rationale(look)
+
+    if nearest and budget_max_inr:  # a fixed text, so that the model cannot present them as a match
+        over = [c for c in variants[0]["complements"] if c.get("_over_budget")]
+        if over:
+            variants[0]["outfit_rationale"] = over_budget_reply(over, budget_max_inr, look=True)
 
     # ── Build response payload ────────────────────────────────────────────────
     outfit_variants = [_build_variant_response(v, brand) for v in variants]
@@ -454,7 +487,7 @@ async def post_style_from_image(
                 "look_gender": gender,
                 "budget_total_inr": base.get("budget_total_inr"),
                 "outfit_rationale": base.get("outfit_rationale"),
-                "filters": {"gender": gender},
+                "filters": {"gender": gender, **({"price_max": budget_max_inr} if budget_max_inr else {})},
                 "new_items_this_turn": True,
                 "anchor_article_id": anchor_id,
                 # "Owned anchor": image uploads are always owned by default — a

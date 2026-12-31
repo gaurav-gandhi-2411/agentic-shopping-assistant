@@ -3,14 +3,17 @@ import logging
 import os
 import re
 import statistics
+from dataclasses import replace
 
 import pandas as pd
 from langgraph.graph import END, START, StateGraph
 
 from src.agents import search_postprocess as _pp
+from src.agents.budget_parser import replacement
 from src.agents.grounded_render import add_id_rules, ground_reply, grounded_rendering_enabled
 from src.agents.grounding import grounded_fallback_reply, validate_response
 from src.agents.intent_parser import _OCCASION_MAP as _INTENT_OCCASION_MAP
+from src.agents.nearest import nearest_above, over_budget_reply
 from src.agents.outfit.body_type import (
     body_type_ack_message,
     body_type_clarify_message,
@@ -365,6 +368,69 @@ def _reconstruct_budget_from_history(messages: list[dict]) -> int | None:
     return None
 
 
+_WIDE_POOL = 80  # how deep the search looks once nothing within the budget is left
+
+
+def _session_budget(state: AgentState, stated: int | None = None) -> float | None:
+    """The budget in force: the one in this message, else the last one of the conversation. The saved limit comes
+    first because every step that gets a budget saves it, and "cheaper" lowers it."""
+    return (
+        stated
+        or (state.get("filters") or {}).get("price_max")
+        or _reconstruct_budget_from_history(state.get("messages", []))
+    )
+
+
+def _last_product_request(messages: list[dict]) -> str:
+    """The newest earlier message that asked for a product, for a follow-up that only names an amount."""
+    from src.agents.intent_parser import parse_intent
+
+    asked = (m.get("content", "") for m in reversed(messages[:-1]) if m.get("role") == "user")
+    return next((text for text in asked if parse_intent(text).is_product_query), "")
+
+
+def _nearest_over_budget(items: list[dict], cap: float, limit: int) -> list[dict]:
+    """The nearest options above the budget, labelled (evals/budget/ACCEPTANCE.md, condition 4)."""
+    above = sorted((it for it in items if (it.get("price_inr") or 0) > cap), key=lambda it: it["price_inr"])
+    picked, _ = _pp.select_results(above, limit)
+    return [{**it, "_over_budget": True} for it in picked]
+
+
+def _over_budget_turn(state: AgentState, looks: list[dict], cap: float, *, streaming: bool) -> dict | None:
+    """The outfit step's answer when no look fits the budget: the nearest pieces as plain cards.
+    None when no piece matches at any price."""
+    pool = [it for look in looks for it in look.get("nearest_over_budget") or []]
+    items = [
+        {k: v for k, v in it.items() if k not in ("_role", "_slot")}
+        for it in _nearest_over_budget(pool, cap, 5)
+    ]
+    if not items:
+        return None
+    answer = over_budget_reply(items, cap, look=True)
+    return {
+        "retrieved_items": items,
+        "new_items_this_turn": True,
+        "tool_calls": state.get("tool_calls", []) + [{"outfit": {"nearest_over_budget": True}}],
+        "current_plan": (
+            json.dumps({"action": "pending_answer", "text": answer})
+            if streaming
+            else state.get("current_plan")
+        ),
+        "final_answer": None if streaming else answer,
+        "messages": [] if streaming else [{"role": "assistant", "content": answer}],
+    }
+
+
+def _mark_chosen(update: dict, article_id: str) -> None:
+    """Mark the product the shopper picked for a look: it stays, labelled when it is over budget."""
+    looks = update.get("outfit_variants") or []
+    cards = [*(update.get("retrieved_items") or [])]
+    cards += [c for v in looks for c in [v.get("seed_item"), *(v.get("complements") or [])] if c]
+    for card in cards:
+        if card.get("article_id") == article_id:
+            card["_chosen"] = True
+
+
 def _resolve_session_gender(state: AgentState) -> str | None:
     """Reconstruct "men"/"women" gender context from accumulated session filters."""
     filters = state.get("filters") or {}
@@ -445,6 +511,11 @@ def _compose_couple_from_scratch(
     # together (both real dicts, or both None on exception), but a guard on
     # primary_look alone doesn't prove that to the type checker.
     if primary_look is None or partner_look is None or primary_look.get("seed_item") is None:
+        nearest = budget_inr and _over_budget_turn(
+            state, [primary_look or {}], budget_inr, streaming=streaming_mode
+        )
+        if nearest:
+            return nearest
         answer = (
             f"I couldn't find enough items in this catalogue to style a "
             f"{occasion_slug.replace('_', ' ')} couple look yet — try a different occasion."
@@ -730,11 +801,15 @@ def _gibberish_check_applies(is_first_search: bool, raw_query: str) -> bool:
     being short) from ever reaching _is_unrecognized_query's own heuristic,
     while true nonsense ("asdkfjhqwoiuerlkj", which extracts nothing) still does.
     """
-    if is_first_search:
-        return True
     from src.agents.intent_parser import parse_intent as _gib_parse_intent
 
     intent = _gib_parse_intent(raw_query)
+    # "sangeet ke liye kuch dikhao 5000 ke andar": most words are Hindi, but an amount with an occasion or an item
+    # is a clear request.
+    if intent.budget_max_inr and (intent.garment_type or intent.occasion):
+        return False
+    if is_first_search:
+        return True
     return not (
         intent.garment_type
         or intent.occasion
@@ -1697,6 +1772,8 @@ def build_graph(
 
         raw_q = state["user_query"]
         intent = parse_intent(raw_q)
+        if intent.budget_max_inr is None and _session_budget(state) is not None:
+            intent = replace(intent, budget_max_inr=replacement(raw_q))
 
         # Budget carry-forward for the OUTFIT-composition fast-path branches below
         # (style-anchor, partner-look, swap-slot, look-refinement, occasion-outfit).
@@ -1706,11 +1783,8 @@ def build_graph(
         # hardcoded budget_inr=None (or used only this turn's intent.budget_max_inr) —
         # a genuine "kurta under 3000" (turn 1) followed by "style this for a
         # sangeet" (turn 2) silently dropped the budget for the outfit path. Mirrors
-        # the same state["filters"]["price_max"] fallback used at session_context
-        # construction time.
-        _inherited_budget_inr = intent.budget_max_inr
-        if _inherited_budget_inr is None:
-            _inherited_budget_inr = (state.get("filters") or {}).get("price_max")
+        # the fallbacks used at session_context construction time.
+        _inherited_budget_inr = _session_budget(state, intent.budget_max_inr)
 
         # P3: body-type carry-forward for the same OUTFIT-composition fast-path
         # branches, same rationale as budget above — this turn's own mention wins,
@@ -1958,6 +2032,34 @@ def build_graph(
                 "tool_calls": state.get("tool_calls", []) + [{"router_decision": _occ_plan}],
             }
 
+        # An amount and nothing else ("under 2000", "my budget is 3000") after cards were shown: the last request
+        # again, within that budget. It used to be answered without any card.
+        _budget_followup = bool(intent.budget_max_inr and _prior_items_exist)
+        _budget_only = (
+            _budget_followup
+            and not (intent.garment_type or intent.occasion or intent.colour or intent.gender)
+            and not intent.is_product_query
+        )
+        _look_seed = next((it for it in state.get("retrieved_items", []) if it.get("_role") == "seed"), None)
+        if _budget_only and _look_seed:
+            _look_gender = (_look_seed.get("gender") or "").lower()
+            if _look_gender not in ("men", "women"):
+                _look_gender = _resolve_session_gender(state) or _brand_cfg.gender_default
+            _budget_plan = {
+                "action": "outfit",
+                # The shopper's own garment stays; any other first piece may be replaced by one that fits.
+                "article_id": _look_seed["article_id"] if state.get("anchor_is_owned") else None,
+                "occasion": _reconstruct_occasion_from_history(state.get("messages", [])) or "casual",
+                "gender": _look_gender,
+                "budget_inr": intent.budget_max_inr,
+                "body_type": _inherited_body_type,
+                "body_modifiers": _inherited_body_modifiers,
+            }
+            return {
+                "current_plan": json.dumps(_budget_plan),
+                "tool_calls": state.get("tool_calls", []) + [{"router_decision": _budget_plan}],
+            }
+
         # Remaining ambiguous outfit intent (prior items + outfit verb + no explicit
         # new garment, but no named anchor and no occasion signal) — keep the LLM
         # router for this complex multi-param case.
@@ -2050,9 +2152,7 @@ def build_graph(
         # deriving one from the composed look's item prices — see
         # _reconstruct_budget_from_history's docstring for why the item-price
         # signal is deliberately rejected.
-        _ctx_budget_max_inr = _prior_filters.get("price_max")
-        if _ctx_budget_max_inr is None:
-            _ctx_budget_max_inr = _reconstruct_budget_from_history(state.get("messages", []))
+        _ctx_budget_max_inr = _session_budget(state)
 
         session_context = {
             "garment_type": _ctx_garment,
@@ -2100,7 +2200,7 @@ def build_graph(
         # gibberish through the SAME deterministic search → out_of_catalogue →
         # honest-clarify path search_node's own guard already uses, rather than
         # building a second canned-message mechanism here.
-        if not merged_intent.is_product_query:
+        if not merged_intent.is_product_query and not _budget_followup:
             if _is_unrecognized_query(raw_q, retriever):
                 logger.info(
                     "[router/intent] conversational-but-gibberish → search | query=%r",
@@ -2173,6 +2273,8 @@ def build_graph(
             "query": merged_intent.raw_query,
             "filters": _plan_filters,
         }
+        if _budget_only and (_asked_before := _last_product_request(state.get("messages", []))):
+            plan["repeated_request"] = f"under {intent.budget_max_inr} {_asked_before}"
         # Multi-garment "X and Y" query (see IntentV1.garment_type_secondary
         # docstring, intent_parser.py) — search_node issues a second
         # retrieval call for this type and merges the pools. None for every
@@ -2401,7 +2503,8 @@ def build_graph(
 
     def search_node(state: AgentState) -> dict:
         plan = json.loads(state.get("current_plan") or "{}")
-        raw_query = state["user_query"]
+        # An amount alone ("under 2k") says nothing to search for: the router put the last request in the plan.
+        raw_query = plan.get("repeated_request") or state["user_query"]
         # Always retrieve against the original user message so garment-type terms
         # like "dress" can never be dropped by LLM query reformulation.
         # plan.get("query") is preserved only for structured-param extraction below.
@@ -2619,7 +2722,10 @@ def build_graph(
         refinement = _is_refinement_search(query, prior_items, merged)
         # The Women / Men refine control re-runs the previous query with a gender added: a fresh
         # search of the same request, so what the shopper already saw must stay eligible.
-        if refinement and _pp.is_gender_refine_rerun(raw_query, state.get("messages", [])):
+        # The same holds for the last request repeated within a new budget.
+        if plan.get("repeated_request") or (
+            refinement and _pp.is_gender_refine_rerun(raw_query, state.get("messages", []))
+        ):
             refinement = False
 
         # For refinement turns (e.g. "in blue"): augment the raw query with the
@@ -2652,6 +2758,9 @@ def build_graph(
         from src.agents.intent_parser import parse_intent as _qualifier_parse_intent
 
         _qualifier_intent = _qualifier_parse_intent(raw_query)
+        # The budget stated in this message wins over a price limit from the model or an earlier turn.
+        if _qualifier_intent.budget_max_inr:
+            merged = {**merged, "price_max": _qualifier_intent.budget_max_inr}
         if _qualifier_intent.price_qualifier or (
             _qualifier_intent.formality_softener in FORMALITY_SOFTENER_VALUES
         ):
@@ -2808,6 +2917,13 @@ def build_graph(
         gender_value = merged.get("index_group_name", "") if gender_filter_applied else ""
 
         # Filter retry logic: different behaviour for gender vs other filters.
+        # With a budget the retries keep the limit, the gender and the product type: a search that drops them
+        # returns cards that are filtered out again, or other products than the ones asked for.
+        _kept = (
+            {k: merged[k] for k in ("price_max", "gender", "product_type_name") if k in merged}
+            if merged.get("price_max")
+            else {}
+        )
         effective_filters = merged
         if not result["items"] and merged:
             if gender_filter_applied:
@@ -2816,7 +2932,7 @@ def build_graph(
                 # keeping gender filter in place so the message stays accurate.
                 other_filters = {k: v for k, v in merged.items() if k != "index_group_name"}
                 if other_filters:
-                    gender_only = {"index_group_name": gender_value}
+                    gender_only = {"index_group_name": gender_value, **_kept}
                     retry = search_catalogue(query, gender_only, retriever, 20)
                     result = retry
                     effective_filters = gender_only
@@ -2831,9 +2947,9 @@ def build_graph(
                 _tried: list = [merged]
                 for _fb_filters in [
                     {k: v for k, v in merged.items() if k != "colour_group_name"},
-                    {k: v for k, v in merged.items()
-                     if k in ("product_type_name", "index_group_name")},
-                    {},
+                    {**{k: v for k, v in merged.items()
+                        if k in ("product_type_name", "index_group_name")}, **_kept},
+                    _kept,
                 ]:
                     if _fb_filters in _tried:
                         continue
@@ -2961,7 +3077,7 @@ def build_graph(
             state.get("messages", [])
         )
 
-        def _result_gates(items_out: list[dict]) -> list[dict]:
+        def _result_gates(items_out: list[dict], *, refill: bool = True) -> list[dict]:
             """The post-rerank result gates (beach per-type cap, attribute/theme/accessory/
             loungewear strips, occasion register + merchandise/athletic/haldi gates), unchanged,
             as one function so the selection below can re-run it after backfilling cards a gate
@@ -2981,7 +3097,7 @@ def build_graph(
                 # types. The refill pool goes through the same post-processing as the selection
                 # (dedupe, store cap, budget) and skips cards a gate already dropped; it used to
                 # be the raw `candidates` pool, which bypassed all of those (4 cards from one store).
-                if len(diverse) < top_k:
+                if refill and len(diverse) < top_k:
                     seen_diverse = {it["article_id"] for it in diverse}
                     _refill = [
                         it for it in _ranked
@@ -3259,7 +3375,37 @@ def build_graph(
             }))
             items_out = _pp_guarded
 
+        # Nothing left within the budget: look deeper within it first, then show the cheapest matching
+        # products above it, labelled, and say so.
+        _nearest = False
+        if not items_out and _pp_cap is not None:
+            def _gated(filters: dict, *, cheapest_first: bool) -> list[dict]:
+                pool = [
+                    it for it in search_catalogue(query, filters, retriever, _WIDE_POOL)["items"]
+                    if not _is_material(it)
+                    and (it.get("colour") or "").lower() not in (excluded_colours or [])
+                ]
+                if cheapest_first:
+                    pool = sorted((it for it in pool if it.get("price_inr")), key=lambda it: it["price_inr"])
+                else:
+                    pool = _pp.enforce_budget(pool, _pp_cap)
+                return _result_gates(pool, refill=False)
+
+            items_out, _ = _pp.select_results(_gated(merged, cheapest_first=False), top_k, price_max=_pp_cap)
+            for _asked in () if items_out else (merged, _kept):
+                _base = {k: v for k, v in _asked.items() if k != "price_max"}
+
+                def _in_band(band: dict, base: dict = _base) -> list[dict]:
+                    return _gated({**base, **band}, cheapest_first=True)
+
+                items_out = _nearest_over_budget(nearest_above(_in_band, _pp_cap, top_k), _pp_cap, top_k)
+                if items_out:
+                    _nearest = True
+                    break
+
         search_meta: dict = {"query": query, "filters": merged}
+        if _nearest:
+            search_meta["nearest_over_budget"] = True
         if few_gender_results:
             search_meta["few_gender_results"] = True
             search_meta["gender_group"] = merged.get("index_group_name", "")
@@ -3271,7 +3417,7 @@ def build_graph(
         # react without recomputing anything from raw items.
         if not items_out:
             search_meta["zero_confidence"] = True
-        elif _is_low_confidence_result(items_out):
+        elif not _nearest and _is_low_confidence_result(items_out):
             search_meta["low_confidence"] = True
         update: dict = {
             "retrieved_items": items_out,
@@ -3280,6 +3426,7 @@ def build_graph(
             "tool_calls": state.get("tool_calls", []) + [{"search": search_meta}],
         }
         update["filters"] = effective_filters
+        update["budget_cap_inr"] = _pp_cap
         update["suggestion_chips"] = _chip_colours
         # One-tap Women / Men refine: only when the query fixed no gender and the candidates
         # hold both (additive response field; never on refinement turns such as "in blue").
@@ -3321,6 +3468,7 @@ def build_graph(
         return {
             "retrieved_items": new_items,
             "new_items_this_turn": True,
+            "budget_cap_inr": _session_budget(state),
             "iteration": state.get("iteration", 0) + 1,
             "tool_calls": state.get("tool_calls", []) + [
                 {"compare": {"article_ids": article_ids}}
@@ -3521,6 +3669,12 @@ def build_graph(
                 _partner_result = None
 
             if _partner_result is None or _partner_result.get("seed_item") is None:
+                _partner_budget = plan.get("budget_inr")
+                _nearest = _partner_budget and _over_budget_turn(
+                    state, [_partner_result or {}], _partner_budget, streaming=streaming_mode
+                )
+                if _nearest:
+                    return _nearest
                 answer = (
                     f"I couldn't find a {_partner_gender}'s "
                     f"{_partner_occasion.replace('_', ' ')} look in this catalogue to "
@@ -3616,8 +3770,11 @@ def build_graph(
         article_id = plan.get("article_id") or plan.get("article_id", "")
 
         # Fallback: use first retrieved item when the LLM didn't extract an explicit ID.
+        # Not when it is over the budget: the shopper did not pick it for this look.
         if not article_id and state.get("retrieved_items"):
-            article_id = state["retrieved_items"][0]["article_id"]
+            _first = state["retrieved_items"][0]
+            if not plan.get("budget_inr") or _pp.within_budget(_first, plan["budget_inr"]):
+                article_id = _first["article_id"]
 
         occasion_slug = plan.get("occasion") or "casual"
         # Gender resolution (Phase B Part 1): explicit text > session context >
@@ -3791,6 +3948,11 @@ def build_graph(
             formality_override=_formality_override,
         )
         if probe.get("seed_item") is None:
+            _nearest = budget_inr and _over_budget_turn(
+                state, [probe], budget_inr, streaming=streaming_mode
+            )
+            if _nearest:
+                return _nearest
             answer = (
                 "To build an outfit, tell me the occasion and your budget — "
                 "e.g. 'sangeet look under ₹5000' — or click 'Style this' on a specific item."
@@ -3985,6 +4147,18 @@ def build_graph(
             update["messages"] = [{"role": "assistant", "content": answer}]
         return update
 
+    def outfit_step(state: AgentState) -> dict:
+        """outfit_node, plus what the budget guard needs: the budget, and the products the shopper chose."""
+        update = outfit_node(state)
+        plan = json.loads(state.get("current_plan") or "{}")
+        if plan.get("budget_inr"):
+            if plan.get("article_id"):
+                _mark_chosen(update, plan["article_id"])
+            update["budget_cap_inr"] = plan["budget_inr"]
+            # Saved for the messages that follow, like the limit of a search.
+            update["filters"] = {**(state.get("filters") or {}), "price_max": plan["budget_inr"]}
+        return update
+
     def respond_node(state: AgentState) -> dict:
         # Out-of-catalogue shortcut: skip LLM, return a canned concise message.
         if state.get("out_of_catalogue"):
@@ -4070,6 +4244,23 @@ def build_graph(
                 "Try describing the item, occasion, or budget a little differently "
                 "and I'll take another look."
             )
+            if streaming_mode:
+                return {
+                    "current_plan": json.dumps({"action": "pending_answer", "text": answer}),
+                    "final_answer": None,
+                    "messages": [],
+                }
+            return {
+                "final_answer": answer,
+                "messages": [{"role": "assistant", "content": answer}],
+            }
+
+        # Nothing fits the budget and the cards are the nearest options above it: a fixed reply, so the
+        # model cannot present them as a match.
+        if items and any(
+            tc.get("search", {}).get("nearest_over_budget") for tc in state.get("tool_calls", [])
+        ):
+            answer = over_budget_reply(items, state.get("budget_cap_inr") or 0)
             if streaming_mode:
                 return {
                     "current_plan": json.dumps({"action": "pending_answer", "text": answer}),
@@ -4239,7 +4430,7 @@ def build_graph(
     builder.add_node("compare", compare_node)
     builder.add_node("filter", filter_node)
     builder.add_node("clarify", clarify_node)
-    builder.add_node("outfit", outfit_node)
+    builder.add_node("outfit", outfit_step)
     builder.add_node("respond", respond_node)
 
     builder.add_edge(START, "router")

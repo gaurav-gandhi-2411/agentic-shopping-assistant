@@ -200,3 +200,32 @@ def test_item_detail_null_colour_returns_200_not_500(client: TestClient) -> None
     assert body["colour"] == ""
     assert body["department"] == ""
     assert body["product_type"] == "footwear"
+
+
+def test_similar_items_keep_the_budget_of_the_card(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """"More like this" passes the budget the card was chosen under (evals/budget/ACCEPTANCE.md, condition 3)."""
+    frame = _catalogue_df()
+    frame.loc["444"] = {**frame.loc["222"].to_dict(), "article_id": "444", "price_inr": None}
+    monkeypatch.setattr(deps, "_catalogue_df", frame)
+    monkeypatch.setattr(deps, "_retriever", _MockRetriever([("333", 0.9), ("444", 0.9), ("222", 0.8)]))
+    headers = {"Authorization": f"Bearer {create_demo_token(anon_id='anon:test-user', brand='hm')}"}
+
+    def ids(query: str) -> list[str]:
+        return [i["article_id"] for i in client.get(f"/catalogue/111/similar{query}", headers=headers).json()]
+
+    assert ids("?price_max=1300") == ["222"]  # neither the dearer one nor the one without a price
+    assert ids("?price_max=1299") == ["222"] and ids("?price_max=1298") == []
+    assert set(ids("")) == {"222", "333", "444"}
+    assert client.get("/catalogue/111/similar?price_max=0", headers=headers).status_code == 422
+
+
+def test_similar_items_with_a_budget_look_deeper(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[int] = []
+    retriever = _MockRetriever([("222", 0.8)])
+    retriever.dense.index.ntotal = 5000
+    monkeypatch.setattr(retriever.dense, "search_by_id", lambda a, top_k: asked.append(top_k) or [("222", 0.8)])
+    monkeypatch.setattr(deps, "_retriever", retriever)
+    headers = {"Authorization": f"Bearer {create_demo_token(anon_id='anon:test-user', brand='hm')}"}
+    client.get("/catalogue/111/similar", headers=headers)
+    client.get("/catalogue/111/similar?price_max=1300", headers=headers)
+    assert asked == [20, 1000]

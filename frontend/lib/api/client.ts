@@ -84,8 +84,10 @@ export const api = {
   },
 
   catalogue: {
-    similar: (articleId: string): Promise<ItemSummary[]> =>
-      request(`/catalogue/${encodeURIComponent(articleId)}/similar`),
+    similar: (articleId: string, budget?: number | null): Promise<ItemSummary[]> =>
+      request(
+        `/catalogue/${encodeURIComponent(articleId)}/similar${budget ? `?price_max=${budget}` : ""}`,
+      ),
   },
 
   feedback: {

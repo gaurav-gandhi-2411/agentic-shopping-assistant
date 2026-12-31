@@ -832,3 +832,37 @@ def test_clip_encoder_real_model_encodes_image() -> None:
     # L2-normalised → norm ≈ 1.0 (sentence-transformers guarantees this)
     norm = float(np.linalg.norm(vec))
     assert abs(norm - 1.0) < 1e-4, f"Vector not unit-normalised: norm={norm}"
+
+
+def test_a_photo_look_that_nothing_fits_shows_the_nearest_pieces_labelled(client: TestClient) -> None:
+    """evals/budget/ACCEPTANCE.md, condition 4: never the shopper's own garment alone."""
+    tried: list[int] = []
+
+    def compose(*args: Any, budget_inr: int | None = None, **kw: Any) -> list[dict]:
+        tried.append(budget_inr or 0)
+        look = _mock_variants()[0]
+        look["seed_item"]["_owned"] = True
+        if (budget_inr or 0) >= 400:
+            look["complements"] = [{**look["seed_item"], "article_id": "222", "price_inr": 350.0, "_role": "complement", "_owned": False}]
+        return [look]
+
+    frame = deps.get_catalogue_df()
+    price = float(frame.set_index("article_id").loc["222", "price_inr"]) if "222" in set(frame["article_id"]) else None
+    with (
+        _mock_brand_index_exists(True), _mock_anchor_patch(["111"]), _mock_rationale(),
+        patch("api.routes.image_style.compose_outfit_variants", side_effect=compose),
+    ):  # fmt: skip
+        resp = client.post(
+            "/style/from-image", data={"message": "sangeet look under 100", "conversation_id": "budget-photo"},
+            files={"file": ("photo.jpg", _make_valid_jpeg_bytes(), "image/jpeg")},
+        )  # fmt: skip
+    data = resp.json()
+    assert resp.status_code == 200 and tried == [100, 200, 400]
+    (piece,) = [i for i in data["items"] if not i["is_owned"]]
+    assert piece["over_budget"] is True and price is not None
+    assert "₹100" in data["outfit_rationale"] and "look within" in data["outfit_rationale"] and "over budget" in data["outfit_rationale"]
+    assert data["outfit_variants"][0]["rationale"] == data["outfit_rationale"]
+    from api.routes.chat import _DEMO_SESSIONS
+
+    saved = _DEMO_SESSIONS.get("budget-photo") or deps.get_session_store().get("budget-photo", "dev") or {}
+    assert saved["filters"]["price_max"] == 100  # the messages that follow keep it

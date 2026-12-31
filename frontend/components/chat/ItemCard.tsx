@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { useBrandConfig } from "@/hooks/useBrandConfig"
 import { getStoreDisplayName } from "@/lib/stores"
 import { formatProductType } from "@/lib/displayFormat"
+import { OverBudgetTag } from "./OverBudgetTag"
 
 interface Props {
   item: ItemSummary
@@ -77,6 +78,7 @@ export function ItemCard({ item, onSend }: Props) {
             ₹{item.price_inr.toLocaleString("en-IN")}
           </p>
         )}
+        {item.over_budget && <OverBudgetTag />}
 
         <div className="flex items-center gap-1.5 flex-wrap mt-auto pt-1.5">
           {onSend && (
@@ -110,7 +112,7 @@ export function ItemCard({ item, onSend }: Props) {
 
       {/* Similar items panel */}
       {showSimilar && (
-        <SimilarItemsPanel articleId={item.article_id} onSend={onSend} />
+        <SimilarItemsPanel articleId={item.article_id} budget={item.budget_inr} onSend={onSend} />
       )}
 
       {/* Cross-store price matches — only rendered when matches exist */}
@@ -123,14 +125,16 @@ export function ItemCard({ item, onSend }: Props) {
 
 function SimilarItemsPanel({
   articleId,
+  budget,
   onSend,
 }: {
   articleId: string
+  budget?: number | null
   onSend?: (text: string) => void
 }) {
   const { data, isLoading, isError } = useQuery<ItemSummary[]>({
-    queryKey: ["similar", articleId],
-    queryFn: () => api.catalogue.similar(articleId),
+    queryKey: ["similar", articleId, budget ?? null],
+    queryFn: () => api.catalogue.similar(articleId, budget),
     staleTime: 5 * 60_000,
   })
 
