@@ -41,9 +41,16 @@ def test_policy_has_exactly_one_delete_rule_with_olderthan(policy) -> None:
     assert deletes[0]["condition"]["olderThan"]
 
 
-def test_policy_keeps_newest_two(policy) -> None:
+def test_policy_keeps_only_the_newest_besides_the_pins(policy) -> None:
+    """Live and prev are kept by tag; the newest one covers an image that is being deployed, not tagged yet."""
     keeps = [r for r in policy if r["action"]["type"] == "Keep" and "mostRecentVersions" in r]
-    assert [r["mostRecentVersions"]["keepCount"] for r in keeps] == [2]
+    assert [r["mostRecentVersions"]["keepCount"] for r in keeps] == [1]
+
+
+def test_untagged_images_go_within_the_hour_not_the_next_day(policy) -> None:
+    """With a day, each image of a busy day (0.76 GB) stayed until the next one."""
+    (delete,) = [r for r in policy if r["action"]["type"] == "Delete"]
+    assert delete["condition"] == {"tagState": "any", "olderThan": "1h"}
 
 
 def test_policy_pins_live_and_prev_tags(policy) -> None:
