@@ -29,7 +29,8 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
   pull request and one on master, because master cannot read a pull request's cache.
 - **The limit.** `scripts/ci/egress.py` adds up the downloads recorded this UTC month and stops the job before a
   download that would pass **5 GiB** (about $0.60). A record is an artifact whose name holds the byte count; it is
-  written before the download starts, so a cancelled run counts too. If the records cannot be read, nothing is
+  written before the download starts, so a cancelled run counts too. A free metadata check comes first: while the bucket
+  refuses (billing closed) nothing is recorded. If the records cannot be read, nothing is
   downloaded. Above the limit every working `eval` fails until the month ends, even with a cached index, so that it is
   noticed. The catalogue refresh uses the same record and limit. Two runs that start in the same minute can each pass the check; the next one then stops.
 

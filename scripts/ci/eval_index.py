@@ -2,6 +2,7 @@
 
     python scripts/ci/eval_index.py inputs [--base REV]  digest of the eval inputs, and whether any changed
     python scripts/ci/eval_index.py pin                  cache key and bytes still missing under data/processed
+    python scripts/ci/eval_index.py probe                exit 1 unless the bucket answers and holds the pinned files
     python scripts/ci/eval_index.py download             fetch the missing files (billed), verified against the pin
     python scripts/ci/eval_index.py check                exit 1 unless every file matches the pin
 
@@ -82,14 +83,28 @@ def missing(pin: dict[str, Any], data: Path) -> list[dict[str, Any]]:
         return [f for f, b in zip(pin["files"], pool.map(bad, pin["files"]), strict=True) if b]
 
 
+def _bucket(pin: dict[str, Any]) -> Any:
+    # lazy: a cache hit needs neither the package nor credentials
+    from google.cloud import storage
+
+    return storage.Client().bucket(pin["bucket"])
+
+
+def probe(pin: dict[str, Any], bucket: Any = None) -> list[str]:
+    """Keys the bucket no longer holds as pinned, from metadata only. Raises when the bucket does not answer."""
+    bucket = bucket or _bucket(pin)
+    return [
+        f["key"]
+        for f in pin["files"]
+        if (blob := bucket.get_blob(f["key"], generation=int(f["generation"]))) is None or blob.size != f["size"]
+    ]
+
+
 def download(pin: dict[str, Any], data: Path, bucket: Any = None) -> int:
     """Fetch the missing files at their pinned generation; returns the bytes downloaded."""
     files = missing(pin, data)
-    if files and bucket is None:
-        # lazy: a cache hit needs neither the package nor credentials
-        from google.cloud import storage
-
-        bucket = storage.Client().bucket(pin["bucket"])
+    if files:
+        bucket = bucket or _bucket(pin)
     for f in files:
         target = data / f["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -113,7 +128,7 @@ def _output(**values: object) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("what", choices=("inputs", "pin", "download", "check"))
+    ap.add_argument("what", choices=("inputs", "pin", "probe", "download", "check"))
     ap.add_argument("--base", default="", help="compare the inputs with this revision (pull requests)")
     a = ap.parse_args(argv)
     if a.what == "inputs":
@@ -122,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
         _output(digest=inputs_digest(), changed="true" if changed else "false")
         return 0
     pin = load_pin()
+    if a.what == "probe":
+        for key in (gone := probe(pin)):
+            print(f"::error::{key} in the bucket is not the file in evals/index_pin.json: update the pin")
+        return 1 if gone else 0
     if a.what == "download":
         download(pin, DATA)
         return 0

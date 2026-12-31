@@ -59,6 +59,10 @@ def test_a_download_needs_a_cache_miss_and_room_in_the_budget(ci: dict[str, Any]
     steps = _steps(ci, "eval")
     restore, plan = "Restore the index from the Actions cache", "Bucket download budget of the month"
     record, load = "Record the download before it starts", "Download the pinned index (cache miss only)"
+    # a bucket that refuses must fail before the record, or failed runs would use up the month's limit
+    probe = "Check that the bucket answers and holds the pinned files"
+    assert order.index(plan) < order.index(probe) == order.index(record) - 1
+    assert steps[probe]["if"] == steps[record]["if"] == steps[load]["if"]
     save, check = "Save the index to the Actions cache", "Check the index against its pin"
     assert [order.index(n) for n in (restore, plan, record, load, check, save)] == sorted(
         order.index(n) for n in (restore, plan, record, load, check, save)
@@ -321,6 +325,14 @@ class FakeBucket:
                 Path(name).write_bytes(data)
 
         return Blob()
+
+
+def test_probe_reads_metadata_and_names_a_replaced_file() -> None:
+    class Meta:
+        def get_blob(self, key: str, generation: int) -> Any:
+            return None if key == "k/u/b" else type("Blob", (), {"size": 3})()
+
+    assert ei.probe(_pin(("u/a", b"one"), ("u/b", b"two"), ("u/c", b"four")), Meta()) == ["k/u/b", "k/u/c"]
 
 
 def test_download_fetches_only_what_is_missing_at_the_pinned_generation(tmp_path: Path) -> None:
