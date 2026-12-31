@@ -5,9 +5,9 @@
     "condition": {"tagState": "any", "olderThan": "1h"}
   },
   {
-    "name": "keep-newest",
+    "name": "keep-newest-2",
     "action": {"type": "Keep"},
-    "mostRecentVersions": {"keepCount": 1}
+    "mostRecentVersions": {"keepCount": 2}
   },
   {
     "name": "keep-live-and-prev",

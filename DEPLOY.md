@@ -1017,7 +1017,7 @@ a revision: it removes only the `c-<sha7>` traffic TAG (`gcloud run services upd
 --remove-tags`, `deploy.yml:243-250` after a pre-shift failure and `286-293` after success), and
 `scripts/ops/` has no revision command (grep for `revisions delete` and `revisions list`: none).
 The only cleanup is for IMAGES: the Artifact Registry policy `scripts/ops/ar_cleanup_policy.json`
-(keep tags `live` and `prev` and the newest image, delete the rest after 1 hour; see `docs/ops/storage-hygiene.md`),
+(keep newest 2, keep tags `live` and `prev`, delete the rest after 1 hour; see `docs/ops/storage-hygiene.md`),
 pinned by `deploy.yml:333-338`. A keep-5 step would: `gcloud run revisions list --service
 asa-stylist-api --region asia-south1 --project stylemaitri-prod-260813 --format=json` (needs
 `run.revisions.list`), exclude every revision in `status.traffic` (serving, tagged) and the
@@ -1028,7 +1028,7 @@ the others run `gcloud run revisions delete <REV> --region ... --project ... --q
 believe the role includes `run.revisions.delete` and `run.revisions.list`, but this was NOT
 verified (no cloud call allowed here). Check with `gcloud iam roles describe roles/run.developer
 --format="value(includedPermissions)" --account=<owner>` and look for `run.revisions.delete`.
-Interplay to decide first: the image policy keeps only the newest image plus `live`/`prev`, so
+Interplay to decide first: the image policy keeps only the newest 2 images plus `live`/`prev`, so
 a revision kept by a keep-5 step can point at an image the registry has already deleted (it could
 no longer start new instances); index-only rollouts reuse the same image, code deploys do not.
 
@@ -1197,7 +1197,7 @@ refuses a decrease), so a half-rescued build cannot crash retention. (e) Exit co
 and opens/updates one `prod-alert` issue above 500 revisions (Cloud Run's cap is 1000; logic in `scripts/ops/revision_alert.py`);
 it needs `run.revisions.list` on the deployer (role `run.developer` on the service: UNVERIFIED) and fails visibly, never as
 "0 revisions", if it is missing. `scripts/ops/prune_revisions.py` prints the delete commands (`docs/ops/storage-hygiene.md`). The image policy
-(`ar_cleanup_policy.json`: newest + tags `live`/`prev`) is
+(`ar_cleanup_policy.json`: newest 2 + tags `live`/`prev`) is
 independent: a kept revision can point at an image the registry already deleted (it could not start new instances).
 Rollouts reuse the serving image, so after a rollout `prev` points at the same image as `live` and the image before
 that loses its tag; only `live` and the immediate rollback revision are guaranteed.
@@ -1540,7 +1540,7 @@ bash scripts/ops/setup_deploy_iam.sh             # creates SA, bindings, pool+pr
 ```
 
 The script is idempotent. It activates nothing destructive: the Artifact Registry cleanup policy
-(`scripts/ops/ar_cleanup_policy.json`: keep images tagged `live` or `prev` and the newest one,
+(`scripts/ops/ar_cleanup_policy.json`: keep newest 2, ALSO keep images tagged `live` or `prev`,
 delete the rest after 1 hour) is applied with `--dry-run`; the command to switch it on is
 printed at the end.
 

@@ -400,9 +400,9 @@ fi
 
 echo "== 7. Artifact Registry cleanup policy: DRY RUN (deletes nothing)"
 # --dry-run only LOGS what would be deleted (Cloud Audit Logs); review that before step 8.
-# keepCount 1 = the newest version (an image being deployed, not tagged yet).
-# keepCount alone cannot pin the serving digest: a pushed image that fails its
-# gate (never serves) would be the newest one instead of the serving image. So a
+# keepCount 2 = newest two versions (serving image + one rollback target, all the workflow's
+# rollback needs). keepCount alone cannot pin the serving digest: a pushed image that fails its
+# gate (never serves) plus a second push could push the serving image out of the newest two. So a
 # second Keep rule pins tags live/prev, which the deploy workflow moves to the serving and previous
 # images after each fully successful deploy. Older than 1 hour and not in either keep set is
 # deleted. Docker images referenced by a parent manifest are never deleted by a policy

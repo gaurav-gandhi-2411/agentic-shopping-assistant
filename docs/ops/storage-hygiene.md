@@ -1,22 +1,27 @@
 # Image and storage hygiene: prepared, not run
 
 Prepared on 2026-12-31 while Google billing was closed. **Nothing below has been run.** GG runs it, after billing is back
-and only if GG decides so. Figures are estimates from list prices. Replace `OWNER` with the owner account.
+and only if GG decides so. Figures are estimates from list prices. Replace `OWNER` with the owner account. Run the commands
+from a checkout that contains this file, otherwise the old policy is applied.
+
+**Cannot be undone:** deleting images (section 1, step 4), revisions (section 2) and secret versions (section 4).
 
 ## 1. Container images
 
 **What was reported as 19.5 GB was a misreading.** That number averaged the registry's size readings, which jump while
 images are pushed and deleted (up to 47.9 GB for minutes). Between the jumps the readings settle at 2.3 GB, and at
-3.8 to 5.4 GB on days with several deploys. The cleanup policy is live (audit log: dry run off), and it does delete.
+about 2.8 to 5.4 GB on days with several deploys. The cleanup policy is live (audit log: dry run off), and the
+falling size says that it deletes.
 
 **Why more than two images remain:** the policy deleted only images older than 1 day, so every image of a busy day
 stayed until the next day (31 deploys in December, about 0.76 GB each). It also kept the newest two *and* the tags `live` and
 `prev`; after failed deploys those are up to four different images. The resting 2.3 GB equals three images, one more than
 expected. Which one it is cannot be seen while billing is closed; the first command shows it.
 
-**Corrected policy** (`scripts/ops/ar_cleanup_policy.json`): keep the images tagged `live` and `prev`, keep the newest one
-(it protects an image that is being deployed and has no tag yet), delete everything else after 1 hour. Expected: two
-images, about 1.5 GB, about $0.09 a month above the free 0.5 GiB.
+**Corrected policy** (`scripts/ops/ar_cleanup_policy.json`): the same two keep rules, but everything else goes after 1 hour
+instead of 1 day. Expected: two images, about 1.5 GB, about $0.09 a month above the free 0.5 GiB; three or four for a while after
+failed deploys. Keeping only the newest one would save about 7 cents and was rejected: after an index-only rollout `live` and
+`prev` are the same image, and the previous code image would then be deleted.
 
 ```bash
 # 1. what is there now; live and prev must both be listed
@@ -24,26 +29,31 @@ gcloud artifacts docker images list asia-south1-docker.pkg.dev/stylemaitri-prod-
 # 2. the digests of the serving revision; the image tagged live must be the same
 gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.traffic)" --account=OWNER
 gcloud run revisions describe REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
-# 3. apply; only when 1 and 2 agree
+# 3. rehearsal: deletes nothing, writes to the audit log what it would delete; look there a day later
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --project=stylemaitri-prod-260813 --policy=scripts/ops/ar_cleanup_policy.json --dry-run --account=OWNER
+# 4. apply; only when 1 and 2 agree and 3 lists neither live nor prev. DELETES IMAGES FOR GOOD
 gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --project=stylemaitri-prod-260813 --policy=scripts/ops/ar_cleanup_policy.json --no-dry-run --account=OWNER
-# 4. a day later: command 1 again; two images, three at most
+# 5. a day later: command 1 again; normally two images
 ```
 
-If command 1 shows an image that is neither tagged nor the newest, or a second package, the policy did not cause it:
-the keep-newest rule may count per package. Delete it by digest only after comparing it with `live` and `prev`.
+The rehearsal in step 3 switches the live policy off until step 4 is run.
+
+If command 1 shows an image that is neither tagged nor one of the two newest, or a second package, the policy did not cause it:
+the newest-two rule may count per package. Delete it by digest only after comparing it with `live` and `prev`.
 
 ## 2. Cloud Run revisions
 
 41 revisions exist. A revision that serves nothing costs nothing; the limit is tidiness, and it removes rollback targets
 that no longer work: most pin an image the registry has already deleted.
 
-Keep the serving revision, every tagged one and the five newest. No workflow deletes a revision (decision in DEPLOY.md),
-so a script prints the commands and GG runs them:
+Keep the serving revision, the one to roll back to, every tagged one and the five newest besides those. No workflow deletes a revision (decision in DEPLOY.md),
+so a script prints the commands and GG runs them. **A deleted revision cannot be restored.** `--rollback` names the revision that
+served before the current one: 00170-nod as long as 00173-pac serves.
 
 ```bash
 gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format=json --account=OWNER > service.json
 gcloud run revisions list --service=asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format=json --account=OWNER > revs.json
-python scripts/ops/prune_revisions.py --service-json service.json --revisions-json revs.json --keep 5 --region asia-south1 --project stylemaitri-prod-260813 --account OWNER
+python scripts/ops/prune_revisions.py --service-json service.json --revisions-json revs.json --rollback asa-stylist-api-00170-nod --keep 5 --region asia-south1 --project stylemaitri-prod-260813 --account OWNER
 ```
 
 Revisions and the image each one pins (first 12 characters of the digest), newest first, read on 2026-12-31:
@@ -104,7 +114,8 @@ gcloud run services describe asa-stylist-api --region=asia-south1 --project=styl
 gcloud secrets versions list SECRET --project=stylemaitri-prod-260813 --filter="state!=DESTROYED" --account=OWNER
 ```
 
-A version is unused when it is not the newest enabled one and no kept revision names its number. Disable it first, check that
+A version is unused when it is not the newest enabled one and no kept revision names its number (run `gcloud run revisions describe REVISION` with the
+same flags and format for each kept one). Disable it first, check that
 the site answers for a day, then destroy it:
 
 ```bash
@@ -112,8 +123,9 @@ gcloud secrets versions disable NUMBER --secret=SECRET --project=stylemaitri-pro
 gcloud secrets versions destroy NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=OWNER
 ```
 
-The second command also prints ordinary settings; run it on a private screen. `asa-gemini-api-key` may be unused
-altogether: delete it only when no kept revision refers to it.
+The two `describe` commands also print the service's ordinary settings; run them on a private screen.
+`asa-gemini-api-key` may be unused altogether. Deleting a whole secret cannot be undone either: only when no kept revision
+refers to it.
 
 ## 5. Getting the image under 0.5 GB: proposal, not built
 
@@ -130,7 +142,7 @@ Contents of the 0.80 GB (compressed):
 | A. Drop what the service never imports (streamlit, pytest, fastparquet, langchain-ollama) | about 0.77 GB (31 MB less) | small: split the requirements file; CI needs pytest from its own file | low |
 | B. Only the CLIP image model from the bucket, loaded at the first photo | about 0.55 GB (rough) | medium | medium: the first photo search waits; misses the target alone |
 | C. All models from the bucket at startup | about 0.33 GB | medium: download, checksum, tests, a fallback | medium to high: slower cold start, files use instance memory, a missing file stops the start |
-| D. Models in a fixed base layer | 0.80 GB, but both images share 476 MB, so 1.1 GB together instead of 1.6 | medium: a separate, rarely built image that the policy must keep | low to medium |
+| D. Models in a fixed base layer | 0.80 GB, but both images share 476 MB, so 1.1 GB together instead of 1.5 to 1.6 | medium: a separate, rarely built image that the policy must keep | low to medium |
 
 Only C, or A with C (about 0.30 GB), gets under 0.5 GB. **Recommendation: do A when convenient and leave the rest.** With two images the
 registry costs about $0.09 a month; A with C would save about 8 cents a month and make every cold start slower.

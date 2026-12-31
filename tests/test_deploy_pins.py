@@ -41,10 +41,11 @@ def test_policy_has_exactly_one_delete_rule_with_olderthan(policy) -> None:
     assert deletes[0]["condition"]["olderThan"]
 
 
-def test_policy_keeps_only_the_newest_besides_the_pins(policy) -> None:
-    """Live and prev are kept by tag; the newest one covers an image that is being deployed, not tagged yet."""
+def test_policy_keeps_newest_two(policy) -> None:
+    """Two, not one: after an index rollout live and prev are the same image, and a failed pin step leaves the
+    serving image without a tag. The second newest is then the only copy to roll back to."""
     keeps = [r for r in policy if r["action"]["type"] == "Keep" and "mostRecentVersions" in r]
-    assert [r["mostRecentVersions"]["keepCount"] for r in keeps] == [1]
+    assert [r["mostRecentVersions"]["keepCount"] for r in keeps] == [2]
 
 
 def test_untagged_images_go_within_the_hour_not_the_next_day(policy) -> None:
