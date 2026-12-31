@@ -72,7 +72,14 @@ def test_a_download_needs_a_cache_miss_and_room_in_the_budget(ci: dict[str, Any]
     assert steps[restore]["with"]["key"] == steps[save]["with"]["key"]
     assert "steps.pin.outputs.key" in steps[restore]["with"]["key"]
     assert "restore-keys" not in steps[restore]["with"]  # an older index is never "good enough"
-    assert "continue-on-error" not in json.dumps(steps[plan])
+    assert "steps.budget.outputs.need_bytes" in steps[plan]["env"]["NEED"] and '--need "$NEED"' in steps[plan]["run"]
+    assert steps[probe]["run"] == "python scripts/ci/eval_index.py probe"
+
+
+def test_no_eval_step_may_fail_quietly(ci: dict[str, Any]) -> None:
+    for step in ci["jobs"]["eval"]["steps"]:
+        assert "continue-on-error" not in step and "|| true" not in step.get("run", ""), step.get("name")
+    assert "continue-on-error" not in ci["jobs"]["eval"]
 
 
 def test_every_step_after_the_decision_obeys_it(ci: dict[str, Any]) -> None:
@@ -85,7 +92,8 @@ def test_every_step_after_the_decision_obeys_it(ci: dict[str, Any]) -> None:
 
 def test_the_eval_job_runs_every_index_test_on_the_real_index(ci: dict[str, Any]) -> None:
     run = _steps(ci, "eval")["Index tests and statistical checks on the real index"]["run"]
-    assert "(requires_index or eval_statistical) and not requires_ollama" in run
+    # requires_full_index is named too: backend skips those, so a test that lost its other mark would run nowhere
+    assert "(requires_index or requires_full_index or eval_statistical) and not requires_ollama" in run
 
 
 def test_superseded_runs_are_cancelled(ci: dict[str, Any]) -> None:
@@ -204,7 +212,9 @@ def test_a_change_without_eval_inputs_does_not_run_the_eval(repo: Path, name: st
 
 @pytest.mark.parametrize(
     "name",
-    ["src/a.py", "evals/index_pin.json", "tests/test_x.py", "config.yaml", "new_folder/f.bin", ".github/workflows/ci.yml"],
+    ["src/a.py", "evals/index_pin.json", "tests/test_x.py", "config.yaml", "new_folder/f.bin", ".github/workflows/ci.yml",
+     "api/main.py", "brands/x/brand.yaml", "scripts/eval_gate.py", "eval/run.py", "Dockerfile", "requirements.txt",
+     "requirements-export.txt", "pyproject.toml"],
 )
 def test_any_other_change_runs_it_unknown_paths_included(repo: Path, name: str) -> None:
     before = ei.inputs_digest(repo)
@@ -230,6 +240,18 @@ def test_removing_or_renaming_an_input_counts_as_a_change(repo: Path) -> None:
     _git(repo, "commit", "-qm", "mv")
     assert ei.inputs_digest(repo) != before
     assert "src/a.py" in ei.changed_inputs(repo, "HEAD^1")
+
+
+def test_every_tracked_code_file_is_an_eval_input() -> None:
+    """Checked on the repository itself, so a new entry in the exclusion list cannot hide product code."""
+    code = {".py", ".yaml", ".yml", ".toml", ".txt", ".json", ".jsonl", ".ini", ".sql"}
+    skipped = {"docs", "reports", "frontend", "ops", ".github"}
+    files = [p for p in ROOT.rglob("*") if p.suffix in code and p.is_file()] if not (ROOT / ".git").exists() else [
+        ROOT / n for n in subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True)
+        .stdout.decode("utf-8").split("\0") if n and Path(n).suffix in code]  # fmt: skip
+    names = [p.relative_to(ROOT).as_posix() for p in files]
+    assert len(names) > 300
+    assert [n for n in names if n.split("/")[0] not in skipped and not ei.is_input(n)] == []
 
 
 # --- the pin -------------------------------------------------------------------------------------------
@@ -289,9 +311,16 @@ class FakeBucket:
 def test_probe_reads_metadata_and_names_a_replaced_file() -> None:
     class Meta:
         def get_blob(self, key: str, generation: int) -> Any:
+            assert generation == 7  # the pinned one, not whatever is newest
             return None if key == "k/u/b" else type("Blob", (), {"size": 3})()
 
     assert ei.probe(_pin(("u/a", b"one"), ("u/b", b"two"), ("u/c", b"four")), Meta()) == ["k/u/b", "k/u/c"]
+
+
+@pytest.mark.parametrize(("gone", "code"), [([], 0), (["k/u/b"], 1)])
+def test_the_probe_command_fails_when_a_file_is_gone(monkeypatch: pytest.MonkeyPatch, gone: list[str], code: int) -> None:
+    monkeypatch.setattr(ei, "probe", lambda pin: gone)
+    assert ei.main(["probe"]) == code
 
 
 def test_download_fetches_only_what_is_missing_at_the_pinned_generation(tmp_path: Path) -> None:
@@ -360,6 +389,14 @@ def test_an_unreadable_ledger_stops_the_download(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(egress, "month_total", broken)
     assert egress.main(["plan", "--need", "1"]) == 1
+
+
+@pytest.mark.parametrize(("code", "out"), [(1, ""), (1, '{"artifacts": []}'), (0, ""), (0, "{}"), (0, "<html>")])
+def test_no_answer_from_github_is_not_an_empty_ledger(monkeypatch: pytest.MonkeyPatch, code: int, out: str) -> None:
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(egress.subprocess, "run", lambda cmd, **_: subprocess.CompletedProcess(cmd, code, out, "x"))
+    with pytest.raises(egress.LedgerError):
+        egress.github_page(1)
 
 
 # --- the fixture index -------------------------------------------------------------------------------------
