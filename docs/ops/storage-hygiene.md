@@ -4,7 +4,8 @@ Prepared on 2026-12-31 while Google billing was closed. **Nothing below has been
 and only if GG decides so. Figures are estimates from list prices. Replace `OWNER` with the owner account. Run the commands
 from a checkout that contains this file, otherwise the old policy is applied.
 
-**Cannot be undone:** deleting images (section 1, step 4), revisions (section 2) and secret versions (section 4).
+**Cannot be undone:** deleting images (section 1, step 3, or by digest), revisions (section 2), secret versions and whole
+secrets (section 4).
 
 ## 1. Container images
 
@@ -29,14 +30,12 @@ gcloud artifacts docker images list asia-south1-docker.pkg.dev/stylemaitri-prod-
 # 2. the digests of the serving revision; the image tagged live must be the same
 gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.traffic)" --account=OWNER
 gcloud run revisions describe REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
-# 3. rehearsal: deletes nothing, writes to the audit log what it would delete; look there a day later
-gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --project=stylemaitri-prod-260813 --policy=scripts/ops/ar_cleanup_policy.json --dry-run --account=OWNER
-# 4. apply; only when 1 and 2 agree and 3 lists neither live nor prev. DELETES IMAGES FOR GOOD
+# 3. apply; only when the image tagged live has the digest from 2 and an image tagged prev exists. DELETES IMAGES FOR GOOD
 gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --project=stylemaitri-prod-260813 --policy=scripts/ops/ar_cleanup_policy.json --no-dry-run --account=OWNER
-# 5. a day later: command 1 again; normally two images
+# 4. a day later: command 1 again; normally two images
 ```
 
-The rehearsal in step 3 switches the live policy off until step 4 is run.
+There is no rehearsal step on purpose: the keep rules are the ones already live, and a dry run would switch the live policy off.
 
 If command 1 shows an image that is neither tagged nor one of the two newest, or a second package, the policy did not cause it:
 the newest-two rule may count per package. Delete it by digest only after comparing it with `live` and `prev`.
@@ -114,11 +113,12 @@ gcloud run services describe asa-stylist-api --region=asia-south1 --project=styl
 gcloud secrets versions list SECRET --project=stylemaitri-prod-260813 --filter="state!=DESTROYED" --account=OWNER
 ```
 
-A version is unused when it is not the newest enabled one and no kept revision names its number (run `gcloud run revisions describe REVISION` with the
-same flags and format for each kept one). Disable it first, check that
+A version is unused when it is not the newest enabled one and no kept revision names its number (first command below). Disable it first, check that
 the site answers for a day, then destroy it:
 
 ```bash
+# for each kept revision; it must print the settings. EMPTY OUTPUT MEANS THE CHECK FAILED, not that nothing is used
+gcloud run revisions describe REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="yaml(spec.containers[0].env)" --account=OWNER
 gcloud secrets versions disable NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=OWNER
 gcloud secrets versions destroy NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=OWNER
 ```
