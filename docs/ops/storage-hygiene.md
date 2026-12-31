@@ -4,7 +4,7 @@ Prepared on 2026-12-31 while Google billing was closed. **Nothing below has been
 and only if GG decides so. Figures are estimates from list prices. Replace `OWNER` with the owner account. Run the commands
 from a checkout that contains this file, otherwise the old policy is applied.
 
-**Cannot be undone:** deleting images (section 1, step 3, or by digest), revisions (section 2), secret versions and whole
+**Cannot be undone:** deleting images (section 1), revisions (section 2), secret versions and whole
 secrets (section 4).
 
 ## 1. Container images
@@ -27,13 +27,22 @@ failed deploys. Keeping only the newest one would save about 7 cents and was rej
 ```bash
 # 1. what is there now; live and prev must both be listed
 gcloud artifacts docker images list asia-south1-docker.pkg.dev/stylemaitri-prod-260813/cloud-run-source-deploy --include-tags --sort-by=~CREATE_TIME --account=OWNER
-# 2. the digests of the serving revision; the image tagged live must be the same
+# 2. which revision serves now
 gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.traffic)" --account=OWNER
-gcloud run revisions describe REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
-# 3. apply; only when the image tagged live has the digest from 2 and an image tagged prev exists. DELETES IMAGES FOR GOOD
-gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --project=stylemaitri-prod-260813 --policy=scripts/ops/ar_cleanup_policy.json --no-dry-run --account=OWNER
-# 4. a day later: command 1 again; normally two images
+# 3. its image digest: must equal the image tagged live
+gcloud run revisions describe SERVING_REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
+# 4. the digest of the revision to roll back to (00170-nod as long as 00173-pac serves): must equal the image tagged prev
+gcloud run revisions describe ROLLBACK_REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
 ```
+
+**Stop here and compare.** Go on only when both digests match their tags. If one does not, or a command fails or prints nothing, change nothing.
+Then run this on its own. It asks no question and **deletes images for good**:
+
+```bash
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --project=stylemaitri-prod-260813 --policy=scripts/ops/ar_cleanup_policy.json --no-dry-run --account=OWNER
+```
+
+A day later run command 1 again; normally two images are left.
 
 There is no rehearsal step on purpose: the keep rules are the ones already live, and a dry run would switch the live policy off.
 
@@ -113,17 +122,35 @@ gcloud run services describe asa-stylist-api --region=asia-south1 --project=styl
 gcloud secrets versions list SECRET --project=stylemaitri-prod-260813 --filter="state!=DESTROYED" --account=OWNER
 ```
 
-A version is unused when it is not the newest enabled one and no kept revision names its number (first command below). Disable it first, check that
-the site answers for a day, then destroy it:
+A setting that reads a secret shows it under `secretKeyRef`: `name` is the secret, `key` is the version. `key: latest` means the version
+created last (DEPLOY.md: all five are set that way). Never touch that one. An older version is unused when no kept revision has its
+number as `key`. Check each kept revision:
 
 ```bash
-# for each kept revision; it must print the settings. EMPTY OUTPUT MEANS THE CHECK FAILED, not that nothing is used
 gcloud run revisions describe REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="yaml(spec.containers[0].env)" --account=OWNER
+```
+
+It must print the list of settings. Nothing, `null` or an error means the check failed, **not** that nothing is used. This looks at one service only; list
+the others, and check them the same way if there are any:
+
+```bash
+gcloud run services list --project=stylemaitri-prod-260813 --account=OWNER
+gcloud run jobs list --project=stylemaitri-prod-260813 --account=OWNER
+```
+
+Then disable the version. This can be undone with `enable`:
+
+```bash
 gcloud secrets versions disable NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=OWNER
+```
+
+Only after the site has answered normally for a day, including one new start of the service, destroy it. **This cannot be undone:**
+
+```bash
 gcloud secrets versions destroy NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=OWNER
 ```
 
-The two `describe` commands also print the service's ordinary settings; run them on a private screen.
+The `describe` commands also print the service's ordinary settings; run them on a private screen.
 `asa-gemini-api-key` may be unused altogether. Deleting a whole secret cannot be undone either: only when no kept revision
 refers to it.
 
