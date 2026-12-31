@@ -68,7 +68,9 @@ Catalogue refresh, if it ran daily (30 runs a month, builds of about 0.4 GB):
 | Cache lost once a week | 4 to 5 | about 2 | $0.24 |
 | Without the cache | 30 | 11 to 14 | $1.30 to $1.70 |
 
-A build stays in the cache for 7 days after its last use, so daily runs hold about 7 builds, 2.5 to 3 GB of the 10 GB.
+A build stays in the cache for 7 days after its last use, so daily runs hold about 7 builds, 2.5 to 3.4 GB.
+With today's 7.5 GB that passes 10 GB, and GitHub then removes the entries that were read least recently. Deleting the stale
+3.7 GB pip cache first avoids it.
 A run that does not publish restores the same build again and adds nothing.
 
-The first run after this change is a cache miss and downloads 0.53 GiB.
+The first CI run after this change is a cache miss and downloads 0.53 GiB.

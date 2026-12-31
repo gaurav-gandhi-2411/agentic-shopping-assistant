@@ -135,6 +135,7 @@ def test_the_published_build_is_cached_where_the_next_seed_looks_for_it() -> Non
     seed = {s.get("name"): s for s in _refresh_job("seed")}
     keep, save = publish["Keep the published build for the next run"], publish["Save it to the Actions cache"]
     assert keep["if"] == "steps.run.outputs.published == 'true'"  # never a refused or dry-run build
+    assert keep["continue-on-error"] is True and save["continue-on-error"] is True  # it is published already
     assert save["with"]["path"] == seed["Restore the previous build from the Actions cache"]["with"]["path"]
     assert save["with"]["key"] == "refresh-build-${{ steps.run.outputs.build_id }}"
     assert '"seed-cache/$BUILD_ID/$F"' in keep["run"]
