@@ -352,7 +352,7 @@ jobs:
         if: steps.go.outputs.run == 'true' && steps.index.outputs.ready == 'true'
         run: |
           cp data/processed/unified/* data/processed/
-          pytest -m "(requires_index or eval_statistical) and not requires_ollama" -v
+          pytest -m "(requires_index or requires_full_index or eval_statistical) and not requires_ollama" -v
 
       - name: Report bytes downloaded from the bucket
         if: always() && steps.go.outputs.run == 'true'
