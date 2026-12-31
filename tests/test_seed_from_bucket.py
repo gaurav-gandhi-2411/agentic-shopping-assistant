@@ -5,6 +5,8 @@ Hermetic: a LocalBuildStore under ``tmp_path`` holding a tiny build (real FAISS 
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -315,3 +317,113 @@ def test_read_key_refuses_traversal_and_missing_keys(tmp_path: Path) -> None:
             store.read_key(bad, 10**9)
     with pytest.raises(rs.StoreError, match="not found"):
         store.read_key("unified/nothing.bin", 10**9)
+
+
+# --- the work dir is a cache: every byte read from the bucket is billed (docs/ops/ci-index-cost.md) ---------
+
+
+class _Counting(rs.ReadOnlyStore):
+    """Records what is really read, not what the plan says."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(rs.LocalBuildStore(root))
+        self.read: dict[str, int] = {}
+
+    def read_object(self, build_id: str, name: str, max_bytes: int) -> bytes:
+        data = super().read_object(build_id, name, max_bytes)
+        self.read[name] = len(data)
+        return data
+
+    def read_key(self, key: str, max_bytes: int) -> bytes:
+        data = super().read_key(key, max_bytes)
+        self.read[key] = len(data)
+        return data
+
+
+def _bytes_read(store: _Counting) -> int:
+    return sum(n for name, n in store.read.items() if name != "build_manifest.json")
+
+
+def test_plan_names_the_build_and_the_bytes_the_seed_then_reads(tmp_path: Path) -> None:
+    root = tmp_path / "bucket"
+    _publish(root)
+    store = _Counting(root)
+    planned = sfb.plan(store, tmp_path / "dl")
+    assert set(store.read) == {"build_manifest.json"}
+    assert planned["key"] == f"refresh-build-{BUILD_ID}" and planned["save"] == "true"
+    sfb.seed_with_fallback(store, tmp_path / "dl")
+    assert int(planned["need_bytes"]) == _bytes_read(store) > 0
+
+
+def test_a_second_seed_reads_no_index_file(tmp_path: Path) -> None:
+    root = tmp_path / "bucket"
+    _publish(root)
+    _, first = sfb.seed_with_fallback(_store(root), tmp_path / "dl")
+    store = _Counting(root)
+    assert sfb.plan(store, tmp_path / "dl")["save"] == "false"
+    _, again = sfb.seed_with_fallback(store, tmp_path / "dl")
+    assert not set(store.read) & set(sfb.NEEDED)
+    assert [r.article_id for r in again.rows] == [r.article_id for r in first.rows]
+
+
+def test_an_altered_cached_file_is_read_again_not_used(tmp_path: Path) -> None:
+    root = tmp_path / "bucket"
+    _publish(root)
+    sfb.seed_with_fallback(_store(root), tmp_path / "dl")
+    victim = tmp_path / "dl" / BUILD_ID / "dense.faiss"
+    good = victim.read_bytes()
+    victim.write_bytes(good[:-4] + b"\0\0\0\0")
+    store = _Counting(root)
+    assert sfb.plan(store, tmp_path / "dl")["save"] == "true"
+    sfb.seed_with_fallback(store, tmp_path / "dl")
+    assert set(store.read) & set(sfb.NEEDED) == {"dense.faiss"} and victim.read_bytes() == good
+
+
+def _pin_to(root: Path, target: Path, generation: str = "local") -> None:
+    files = []
+    for key in PROD_OBJECTS.values():
+        data = root.joinpath(*key.split("/")).read_bytes()
+        files.append({"key": key, "generation": generation, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+    target.write_text(json.dumps({"files": files}), encoding="utf-8")
+
+
+def test_the_legacy_layout_is_reused_while_the_bucket_holds_the_pinned_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "bucket"
+    _legacy(root)
+    monkeypatch.setattr(sfb, "PIN_FILE", tmp_path / "pin.json")
+    _pin_to(root, tmp_path / "pin.json")
+    store = _Counting(root)
+    planned = sfb.plan(store, tmp_path / "dl")
+    assert store.read == {} and planned["key"].startswith("refresh-build-legacy-served-")
+    sfb.seed_with_fallback(store, tmp_path / "dl")
+    assert int(planned["need_bytes"]) == _bytes_read(store)
+    store = _Counting(root)
+    assert sfb.plan(store, tmp_path / "dl")["need_bytes"] == "0"
+    sfb.seed_with_fallback(store, tmp_path / "dl")
+    assert store.read == {}
+    # another generation in the bucket: the cached copy is no longer what prod serves
+    _pin_to(root, tmp_path / "pin.json", generation="older")
+    assert sfb.plan(store, tmp_path / "dl")["save"] == "false"
+    sfb.seed_with_fallback(store, tmp_path / "dl")
+    assert set(store.read) == set(PROD_OBJECTS.values())
+
+
+def test_plan_on_the_command_line_writes_the_step_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "bucket"
+    _publish(root)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
+    assert sfb.main(["--local-store", str(root), "--work-dir", str(tmp_path / "dl"), "--plan"]) == 0
+    assert (tmp_path / "out.txt").read_text(encoding="utf-8").startswith(f"key=refresh-build-{BUILD_ID}\n")
+    assert not (tmp_path / "dl").exists()
+
+
+def test_the_real_store_reads_metadata_only_for_a_stat() -> None:
+    client = MagicMock()
+    blob = client.bucket.return_value.get_blob.return_value
+    blob.generation, blob.size = 17, 5
+    assert rs.GcsBuildStore("b", client).stat_key("unified/unified/dense.faiss") == ("17", 5)
+    blob.download_as_bytes.assert_not_called()

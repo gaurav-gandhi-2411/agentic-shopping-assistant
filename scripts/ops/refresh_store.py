@@ -53,6 +53,10 @@ class BuildStore(Protocol):
         layout, outside ``builds/``); READ-ONLY, refuses anything larger than ``max_bytes``."""
         ...
 
+    def stat_key(self, key: str) -> tuple[str, int]:
+        """``(generation, size_bytes)`` of such an object, from its metadata: downloads nothing."""
+        ...
+
     def create_build(self, src_dir: Path, build_id: str) -> None:
         """Publish every file of ``src_dir`` under ``builds/<id>/``, create-only, manifest last."""
         ...
@@ -155,6 +159,13 @@ class LocalBuildStore:
             raise StoreError(f"{key} exceeds {max_bytes} bytes")
         return path.read_bytes()
 
+    def stat_key(self, key: str) -> tuple[str, int]:
+        _check_key(key)
+        path = self.root.joinpath(*key.split("/"))
+        if not path.is_file():
+            raise StoreError(f"{key} not found")
+        return "local", path.stat().st_size  # a directory has no generations
+
     def create_build(self, src_dir: Path, build_id: str) -> None:
         d = self._dir(build_id)
         if self.list_objects(build_id):
@@ -239,6 +250,13 @@ class GcsBuildStore:
             raise StoreError(f"{key} exceeds {max_bytes} bytes")
         return bytes(blob.download_as_bytes())
 
+    def stat_key(self, key: str) -> tuple[str, int]:
+        _check_key(key)
+        blob = self._bkt().get_blob(key)
+        if blob is None:
+            raise StoreError(f"{key} not found")
+        return str(blob.generation), int(blob.size or 0)
+
     def create_build(self, src_dir: Path, build_id: str) -> None:
         _check_id(build_id)
         if self.list_objects(build_id):
@@ -301,6 +319,9 @@ class ReadOnlyStore:
 
     def read_key(self, key: str, max_bytes: int) -> bytes:
         return self._inner.read_key(key, max_bytes)
+
+    def stat_key(self, key: str) -> tuple[str, int]:
+        return self._inner.stat_key(key)
 
     def create_build(self, src_dir: Path, build_id: str) -> None:
         raise StoreError("read-only store (dry run): create_build refused")

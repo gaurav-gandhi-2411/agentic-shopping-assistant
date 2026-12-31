@@ -31,7 +31,15 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
   download that would pass **5 GiB** (about $0.60). A record is an artifact whose name holds the byte count; it is
   written before the download starts, so a cancelled run counts too. If the records cannot be read, nothing is
   downloaded. Above the limit every working `eval` fails until the month ends, even with a cached index, so that it is
-  noticed. The catalogue refresh does not use this record yet; that is a separate change. Two runs that start in the same minute can each pass the check; the next one then stops.
+  noticed. The catalogue refresh uses the same record and limit. Two runs that start in the same minute can each pass the check; the next one then stops.
+
+## Catalogue refresh
+
+The refresh starts from the previous build (about 0.4 GB). The publish job leaves the build it published in the
+Actions cache under `refresh-build-<build id>`, and the next run's seed job finds it there. The seed job always asks
+the bucket which build is newest and checks every cached file against that build's manifest, so an old or altered copy
+is never used. Only a miss reads the files from the bucket, within the same 5 GiB limit and with the same record. The
+crawl positions, a small file, are read from the bucket on every run. Uploads to the bucket are unchanged.
 
 ## The Actions cache
 
@@ -51,5 +59,16 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
 | Steady work, same index | 0 to 1 | 0 to 0.5 | $0 to $0.06 |
 | One new pinned index | 2 | 1.1 | $0.13 |
 | Cache lost with several branches open | up to 9, then the limit stops it | 5 | $0.60 |
+
+Catalogue refresh, if it ran daily (30 runs a month, builds of about 0.4 GB):
+
+| Case | Files read | GiB | Cost |
+|---|---|---|---|
+| Every run publishes, or nothing newer appears | first run only, plus crawl positions | about 0.5 | $0.06 |
+| Cache lost once a week | 4 to 5 | about 2 | $0.24 |
+| Without the cache | 30 | 11 to 14 | $1.30 to $1.70 |
+
+A build stays in the cache for 7 days after its last use, so daily runs hold about 7 builds, 2.5 to 3 GB of the 10 GB.
+A run that does not publish restores the same build again and adds nothing.
 
 The first run after this change is a cache miss and downloads 0.53 GiB.

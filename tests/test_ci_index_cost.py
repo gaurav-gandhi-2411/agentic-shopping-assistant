@@ -102,6 +102,46 @@ def test_a_run_over_the_limit_does_not_leave_a_green_mark(ci: dict[str, Any]) ->
     assert [s.get("name") for s in steps].index("Report bytes downloaded from the bucket") < len(steps) - 1
 
 
+def _refresh_job(name: str) -> list[dict[str, Any]]:
+    wf = yaml.safe_load((ROOT / ".github/workflows/catalogue-refresh.yml").read_text(encoding="utf-8"))
+    steps: list[dict[str, Any]] = wf["jobs"][name]["steps"]
+    return steps
+
+
+def test_the_refresh_reads_the_bucket_only_after_the_cache_the_budget_and_the_record() -> None:
+    steps = _refresh_job("seed")
+    names = [s.get("name") or s["uses"] for s in steps]
+    wanted = [
+        "Name the previous build (metadata only)",
+        "Restore the previous build from the Actions cache",
+        "What the cache left out",
+        "Bucket download budget of the month",
+        "Record the download before it starts",
+        "Seed the previous state from the newest build, else the served legacy layout (read-only)",
+        "Save the previous build to the Actions cache",
+        "Report bytes downloaded from the bucket",
+    ]
+    assert [n for n in names if n in wanted] == wanted
+    by = dict(zip(names, steps, strict=True))
+    assert "restore-keys" not in by[wanted[1]]["with"]
+    assert by[wanted[4]]["if"] == "steps.budget.outputs.need_bytes != '0'"
+    assert not any("continue-on-error" in by[n] for n in wanted[2:6])
+    readers = [n for n, s in by.items() if "seed_from_bucket.py" in s.get("run", "") and "--plan" not in s["run"]]
+    assert readers == [wanted[5]]
+
+
+def test_the_published_build_is_cached_where_the_next_seed_looks_for_it() -> None:
+    publish = {s.get("name"): s for s in _refresh_job("publish")}
+    seed = {s.get("name"): s for s in _refresh_job("seed")}
+    keep, save = publish["Keep the published build for the next run"], publish["Save it to the Actions cache"]
+    assert keep["if"] == "steps.run.outputs.published == 'true'"  # never a refused or dry-run build
+    assert save["with"]["path"] == seed["Restore the previous build from the Actions cache"]["with"]["path"]
+    assert save["with"]["key"] == "refresh-build-${{ steps.run.outputs.build_id }}"
+    assert '"seed-cache/$BUILD_ID/$F"' in keep["run"]
+    for name in ("catalogue.parquet", "dense.faiss", "dense_article_ids.npy", "clip.faiss", "clip_article_ids.npy"):
+        assert name in keep["run"]
+
+
 # requires_ollama tests never run in CI.
 _OTHER_JOBS = ("requires_index", "eval_statistical", "requires_ollama")
 # Passes the path only as a string that must be refused; reads nothing.

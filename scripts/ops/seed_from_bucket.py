@@ -24,6 +24,11 @@ the state, for the public stores that have rows, so the run resumes where the la
 it is missing, unreadable or belongs to another catalogue it is ignored with a warning: the rows are
 seeded all the same and every store starts with its sitemap, as after a legacy seed.
 
+COST: every byte read here is billed (docs/ops/ci-index-cost.md). ``--work-dir`` is therefore also a cache:
+a file already there is used, not read again, when its sha256 is the one in the build's manifest (legacy
+layout: the one in ``evals/index_pin.json``, and only while the bucket still holds the pinned generations).
+``--plan`` reads metadata only and prints the cache key and the bytes a seed would download.
+
 The source used and each file's size/sha256 are printed and written to ``seed_source.json`` next to
 ``--out``.
 
@@ -36,6 +41,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import sys
 from collections import Counter
 from pathlib import Path
@@ -61,6 +67,7 @@ NEEDED = (
     "clip_article_ids.npy",
 )
 MAX_FILE_BYTES = 2 * 1024**3  # a runner holds one file at a time; refuse anything absurd
+PIN_FILE = _HERE.parents[1] / "evals" / "index_pin.json"
 SOURCE_FILE = "seed_source.json"  # written next to --out
 LEGACY_SOURCE = "legacy-served"
 # What prod serves today. INDEX_STORE_URI=gs://<bucket>/unified/ is a PREFIX: the loader
@@ -91,23 +98,50 @@ def newest_build_with_manifest(store: rs.BuildStore) -> str:
     raise NoManifestedBuildError("the bucket holds no build with a manifest")
 
 
+def _holds(path: Path, size: int, sha256: str) -> bool:
+    """Whether ``path`` is exactly the wanted file."""
+    if not path.is_file() or path.stat().st_size != size:
+        return False
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest() == sha256
+
+
+def legacy_pin(store: rs.BuildStore) -> dict[str, dict[str, Any]]:
+    """name -> pinned size and sha256 of the legacy files, or ``{}`` when the bucket holds other ones."""
+    pinned = {f["key"]: f for f in json.loads(PIN_FILE.read_text(encoding="utf-8"))["files"]}
+    try:
+        same = all(
+            key in pinned and store.stat_key(key) == (pinned[key]["generation"], pinned[key]["size"])
+            for key in LEGACY_KEYS.values()
+        )
+    except rs.StoreError:
+        same = False  # the read below names the missing file
+    return {name: pinned[key] for name, key in LEGACY_KEYS.items()} if same else {}
+
+
 def download_legacy_files(store: rs.BuildStore, dest: Path) -> dict[str, Path]:
-    """Copy the five served legacy objects into ``dest`` (read-only); returns name -> path."""
+    """The five served legacy objects in ``dest`` (read-only); returns name -> path."""
     dest.mkdir(parents=True, exist_ok=True)
+    pin = legacy_pin(store)
     out: dict[str, Path] = {}
     for name, key in LEGACY_KEYS.items():
+        if name in pin and _holds(dest / name, pin[name]["size"], pin[name]["sha256"]):
+            out[name] = dest / name
+            continue
         try:
             data = store.read_key(key, MAX_FILE_BYTES)
         except rs.StoreError as exc:
             raise SeedFromBucketError(f"cannot read legacy {key}: {str(exc)[:200]}") from exc
+        if name in pin and hashlib.sha256(data).hexdigest() != pin[name]["sha256"]:
+            raise SeedFromBucketError(f"legacy {key} does not match evals/index_pin.json")
         path = dest / name
         path.write_bytes(data)
         out[name] = path
     return out
 
 
-def download_build_files(store: rs.BuildStore, build_id: str, dest: Path) -> dict[str, Path]:
-    """Copy the files a seed needs into ``dest``, verified against the manifest; returns name -> path."""
+def _wanted_files(store: rs.BuildStore, build_id: str) -> dict[str, Any]:
+    """name -> manifest entry of the files a seed needs."""
     try:
         manifest = BuildManifest.model_validate_json(
             store.read_object(build_id, MANIFEST_NAME, 8 * 1024 * 1024)
@@ -118,12 +152,20 @@ def download_build_files(store: rs.BuildStore, build_id: str, dest: Path) -> dic
     missing = [n for n in NEEDED if n not in listed]
     if missing:
         raise SeedFromBucketError(f"build {build_id} lacks {', '.join(missing)} (cannot seed)")
+    for name in NEEDED:
+        if listed[name].size_bytes > MAX_FILE_BYTES:
+            raise SeedFromBucketError(f"{name} is {listed[name].size_bytes} bytes: refused")
+    return {name: listed[name] for name in NEEDED}
+
+
+def download_build_files(store: rs.BuildStore, build_id: str, dest: Path) -> dict[str, Path]:
+    """The files a seed needs in ``dest``, verified against the manifest; returns name -> path."""
     dest.mkdir(parents=True, exist_ok=True)
     out: dict[str, Path] = {}
-    for name in NEEDED:
-        entry = listed[name]
-        if entry.size_bytes > MAX_FILE_BYTES:
-            raise SeedFromBucketError(f"{name} is {entry.size_bytes} bytes: refused")
+    for name, entry in _wanted_files(store, build_id).items():
+        if _holds(dest / name, entry.size_bytes, entry.sha256):
+            out[name] = dest / name
+            continue
         try:
             data = store.read_object(build_id, name, MAX_FILE_BYTES)
         except rs.StoreError as exc:
@@ -134,6 +176,32 @@ def download_build_files(store: rs.BuildStore, build_id: str, dest: Path) -> dic
         path.write_bytes(data)
         out[name] = path
     return out
+
+
+def plan(store: rs.BuildStore, work_dir: Path) -> dict[str, str]:
+    """What the next seed would download, from metadata and the manifest only.
+
+    ``key``: the cache key of the source; ``need_bytes``: bytes still to read (the manifest itself, some KB,
+    is not counted); ``save``: whether the files to read are worth caching under that key.
+    """
+    crawl = 0
+    try:
+        build_id = newest_build_with_manifest(store)
+    except NoManifestedBuildError:
+        pin = legacy_pin(store)
+        dest, key = work_dir / LEGACY_SOURCE, f"refresh-build-{LEGACY_SOURCE}"
+        if not pin:  # other files than the pinned ones: nothing to verify a cached copy against
+            total = sum(store.stat_key(k)[1] for k in LEGACY_KEYS.values())
+            return {"key": f"{key}-unpinned", "need_bytes": str(total), "save": "false"}
+        want = {n: (f["size"], f["sha256"]) for n, f in pin.items()}
+        digest = hashlib.sha256("".join(sorted(s for _, s in want.values())).encode()).hexdigest()
+        key = f"{key}-{digest[:16]}"
+    else:
+        dest, key = work_dir / build_id, f"refresh-build-{build_id}"
+        want = {n: (e.size_bytes, e.sha256) for n, e in _wanted_files(store, build_id).items()}
+        crawl = store.list_objects(build_id).get(st.CRAWL_STATE_FILE, 0)  # read on every run
+    left = sum(size for n, (size, sha) in want.items() if not _holds(dest / n, size, sha))
+    return {"key": key, "need_bytes": str(left + crawl), "save": "true" if left else "false"}
 
 
 def served_rows_only(state: st.IndexState) -> tuple[st.IndexState, dict[str, int]]:
@@ -252,13 +320,22 @@ def main(argv: list[str] | None = None) -> int:
     where.add_argument("--bucket")
     where.add_argument("--local-store", type=Path)
     ap.add_argument("--work-dir", required=True, type=Path)
-    ap.add_argument("--out", required=True, type=Path)
+    what = ap.add_mutually_exclusive_group(required=True)
+    what.add_argument("--out", type=Path)
+    what.add_argument("--plan", action="store_true", help="metadata only: cache key and bytes to read")
     a = ap.parse_args(argv)
     inner: rs.BuildStore = (
         rs.GcsBuildStore(a.bucket) if a.bucket else rs.LocalBuildStore(a.local_store)
     )
     store = rs.ReadOnlyStore(inner)
     try:
+        if a.plan:
+            lines = "".join(f"{k}={v}\n" for k, v in plan(store, a.work_dir).items())
+            print(lines, end="")
+            if target := os.environ.get("GITHUB_OUTPUT"):
+                with Path(target).open("a", encoding="utf-8") as f:
+                    f.write(lines)
+            return 0
         record, state = seed_with_fallback(store, a.work_dir)
     except (SeedFromBucketError, rs.StoreError) as exc:
         print(f"refusing to seed: {exc}", file=sys.stderr)

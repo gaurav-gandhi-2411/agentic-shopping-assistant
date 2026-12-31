@@ -115,6 +115,7 @@ jobs:
     permissions:
       contents: read
       id-token: write   # WIF auth as the publisher SA (read use only: seed_from_bucket has no write path)
+      actions: read     # the ledger of bucket downloads (artifact names)
     steps:
       - uses: actions/checkout@v7
         with:
@@ -143,12 +144,58 @@ jobs:
           echo "::error::Could not authenticate as ${PUBLISHER_SA}. That service account does not exist yet or its WIF binding is missing; GG must create it (see DEPLOY.md, 'One-time setup'). This workflow never falls back to another identity."
           exit 1
 
+      # COST: the previous build is about 0.4 GB and every download to a runner is billed. The publish job of the
+      # last run left it in the Actions cache; the bucket is read only when it is not there, within the monthly
+      # limit shared with CI (docs/ops/ci-index-cost.md).
+      - name: Name the previous build (metadata only)
+        id: want
+        run: python -X utf8 -I scripts/ops/seed_from_bucket.py --bucket "$BUCKET" --work-dir seed-cache --plan
+
+      - name: Restore the previous build from the Actions cache
+        uses: actions/cache/restore@v6
+        with:
+          path: seed-cache
+          key: ${{ steps.want.outputs.key }}
+
+      - name: What the cache left out
+        id: budget
+        run: python -X utf8 -I scripts/ops/seed_from_bucket.py --bucket "$BUCKET" --work-dir seed-cache --plan
+
+      - name: Bucket download budget of the month
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEED: ${{ steps.budget.outputs.need_bytes }}
+        run: python scripts/ci/egress.py plan --need "$NEED"
+
+      - name: Record the download before it starts
+        if: steps.budget.outputs.need_bytes != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bucket-egress-${{ steps.budget.outputs.need_bytes }}-${{ github.run_id }}-${{ github.run_attempt }}-seed
+          path: evals/index_pin.json
+          retention-days: 40   # longer than the month it is counted in
+
       - name: Seed the previous state from the newest build, else the served legacy layout (read-only)
+        id: seeding
         run: |
           python -X utf8 -I scripts/ops/seed_from_bucket.py --bucket "$BUCKET" \
-            --work-dir "$RUNNER_TEMP/seed_dl" --out seed/index-state.npz
+            --work-dir seed-cache --out seed/index-state.npz
           # which source seeded the run (builds/<id> or the legacy served layout) and each file's size
           { echo "## Seed source"; echo '```json'; cat seed/seed_source.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the previous build to the Actions cache
+        if: steps.budget.outputs.save == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: seed-cache
+          key: ${{ steps.want.outputs.key }}
+
+      - name: Report bytes downloaded from the bucket
+        if: always() && steps.budget.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BYTES: ${{ steps.seeding.outcome != 'skipped' && steps.budget.outputs.need_bytes || '0' }}
+        run: python scripts/ci/egress.py report --bytes "$BYTES"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -605,6 +652,28 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$RC"
+
+      # The next run starts from this build: hand it over through the Actions cache instead of the bucket.
+      # Losing it only costs a download, so a failure here must not fail a build that is already published.
+      - name: Keep the published build for the next run
+        id: keep
+        if: steps.run.outputs.published == 'true'
+        continue-on-error: true
+        env:
+          BUILD_ID: ${{ steps.run.outputs.build_id }}
+        run: |
+          mkdir -p "seed-cache/$BUILD_ID"
+          for F in catalogue.parquet dense.faiss dense_article_ids.npy clip.faiss clip_article_ids.npy; do
+            cp "build/$F" "seed-cache/$BUILD_ID/$F"
+          done
+
+      - name: Save it to the Actions cache
+        if: steps.keep.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v6
+        with:
+          path: seed-cache
+          key: refresh-build-${{ steps.run.outputs.build_id }}
 
       - uses: actions/upload-artifact@v4
         if: always()

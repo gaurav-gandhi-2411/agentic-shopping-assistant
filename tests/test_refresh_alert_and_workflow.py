@@ -197,7 +197,7 @@ def test_workflow_has_no_default_permissions_and_least_privilege_per_job(wf: dic
     jobs = wf["jobs"]
     assert jobs["build"]["permissions"] == {"contents": "read", "actions": "read"}  # no cloud identity
     assert jobs["publish"]["permissions"] == {"contents": "read", "id-token": "write"}
-    assert jobs["seed"]["permissions"] == {"contents": "read", "id-token": "write"}
+    assert jobs["seed"]["permissions"] == {"contents": "read", "id-token": "write", "actions": "read"}
     assert jobs["alert"]["permissions"] == {"contents": "read", "issues": "write"}
     holders = [n for n, j in jobs.items() if "issues" in (j.get("permissions") or {})]
     assert holders == ["rollout", "alert"]  # rollout only forwards it to the revision-count job
