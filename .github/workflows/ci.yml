@@ -349,6 +349,14 @@ jobs:
           cp data/processed/unified/* data/processed/
           pytest -m "(requires_index or eval_statistical) and not requires_ollama" -v
 
+      - name: Report bytes downloaded from the bucket
+        if: always() && steps.go.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BYTES: ${{ steps.load.outcome != 'skipped' && steps.budget.outputs.need_bytes || '0' }}
+        run: python scripts/ci/egress.py report --bytes "${BYTES:-0}"
+
+      # Last on purpose: a run that failed above, the monthly limit included, must not count as green on a re-run.
       - name: Remember that these inputs are green
         if: steps.go.outputs.run == 'true' && steps.index.outputs.ready == 'true'
         run: mkdir -p eval-ok && date -u > eval-ok/at
@@ -359,10 +367,3 @@ jobs:
         with:
           path: eval-ok
           key: eval-ok-${{ steps.inputs.outputs.digest }}
-
-      - name: Report bytes downloaded from the bucket
-        if: always() && steps.go.outputs.run == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BYTES: ${{ steps.load.outcome != 'skipped' && steps.budget.outputs.need_bytes || '0' }}
-        run: python scripts/ci/egress.py report --bytes "${BYTES:-0}"

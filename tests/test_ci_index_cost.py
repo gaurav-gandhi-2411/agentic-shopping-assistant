@@ -95,6 +95,13 @@ def test_bytes_are_reported_on_every_eval_run_even_a_failed_one(ci: dict[str, An
     assert "egress.py report" in step["run"]
 
 
+def test_a_run_over_the_limit_does_not_leave_a_green_mark(ci: dict[str, Any]) -> None:
+    """Otherwise re-running the failed job would find the mark, skip everything and pass."""
+    steps = ci["jobs"]["eval"]["steps"]
+    assert steps[-1]["name"] == "Save the green mark" and "always()" not in steps[-1]["if"]
+    assert [s.get("name") for s in steps].index("Report bytes downloaded from the bucket") < len(steps) - 1
+
+
 # requires_ollama tests never run in CI.
 _OTHER_JOBS = ("requires_index", "eval_statistical", "requires_ollama")
 # Passes the path only as a string that must be refused; reads nothing.
@@ -109,6 +116,7 @@ def _unmarked_index_tests(source: str) -> list[str]:
     def reads(node: ast.AST, names: set[str]) -> bool:
         return any(
             (isinstance(n, ast.Constant) and n.value in paths)
+            or (isinstance(n, ast.BinOp) and "'data' / 'processed'" in (s := ast.unparse(n)) and "tmp" not in s)
             or (isinstance(n, ast.Name) and n.id in names)
             or (isinstance(n, ast.arg) and n.arg in names)
             for n in ast.walk(node)
@@ -150,6 +158,11 @@ def test_the_mark_guard_follows_fixtures() -> None:
     src = 'D = Path("data/processed")\n@pytest.fixture\ndef grid():\n    return D\ndef test_a(grid): pass\ndef test_b(): pass\n'
     assert _unmarked_index_tests(src) == ["test_a"]
     assert _unmarked_index_tests(src.replace("def test_a", "@pytest.mark.requires_index\ndef test_a")) == []
+
+
+def test_the_mark_guard_sees_a_path_built_from_parts() -> None:
+    src = 'D = ROOT / "data" / "processed" / "unified"\ndef test_a():\n    D.stat()\ndef test_b(tmp_path):\n    tmp_path / "data" / "processed"\n'
+    assert _unmarked_index_tests(src) == ["test_a"]
 
 
 # --- when the eval runs --------------------------------------------------------------------------------
