@@ -1,0 +1,53 @@
+# What CI may download from the index bucket
+
+**Rule (GG, 2026-12-31): state the expected cloud cost of a workflow change, or of repeated CI runs, before
+proposing it. Cost is a blocking check.**
+
+## Why
+
+The index bucket is in Mumbai. Google bills each GiB that leaves it for a GitHub runner at about $0.12; its free
+allowance covers US regions only. Traffic to Cloud Run in Mumbai is free. Until this change each CI run fetched the
+index twice: 340 MB in `backend` and 570 MB in `eval`. In December 2026 that was 229 + 199 + 179 download steps,
+about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to runners, an estimated $22.
+
+## How it works now
+
+| Job | Index | Bucket |
+|---|---|---|
+| `backend` | fixture index: 272 committed fixture rows, built in seconds by `scripts/ci/fixture_index.py` | never, it has no cloud identity |
+| `eval` | the real index named in `evals/index_pin.json`, from the Actions cache | only when the cache does not have it |
+
+- **Tests.** Index tests carry `requires_index`. Those whose result depends on the real catalogue also carry
+  `requires_full_index` and are skipped on the fixture. `eval` runs every index test on the real index, so none
+  is lost.
+- **When `eval` does its work.** Not when a pull request changes only `docs/`, `reports/`, `frontend/`, `ops/`,
+  other workflows or `*.md`; and not when the same inputs were green before (a digest of all other files). An
+  "Update branch" that brings in only such files therefore skips it, and any other one finds the index in the cache.
+  The job itself always runs and always decides, so the required check cannot pass by accident.
+- **The pin.** The cache key is the build id plus a digest of the pinned checksums. To evaluate a newer index, change
+  `evals/index_pin.json` (key, generation, size, sha256 of each file). That costs two downloads: one in the
+  pull request and one on master, because master cannot read a pull request's cache.
+- **The limit.** `scripts/ci/egress.py` adds up the downloads recorded this UTC month and stops the job before a
+  download that would pass **5 GiB** (about $0.60). A record is an artifact whose name holds the byte count; it is
+  written before the download starts, so a cancelled run counts too. If the records cannot be read, nothing is
+  downloaded. Two runs that start in the same minute can each pass the check; the next one then stops.
+
+## The Actions cache
+
+- The seven files are 570 MB, at most 0.53 GiB of the repository's 10 GB. On 2026-12-31 the repository used 7.5 GB, of
+  which 3.7 GB is one stale pip cache of pull request 158.
+- GitHub removes an entry that nobody read for 7 days, and the least recently read entries when the repository passes
+  10 GB. Every working `eval` reads the index, so it stays while CI is in use.
+- A pull request reads master's entry and its own. If master has none, each open pull request downloads its own
+  copy. After a quiet week, let one master run finish before updating several branches.
+- Anyone who can open a pull request can read master's cache. The index holds public product data only.
+
+## Expected downloads per month (estimate)
+
+| Case | Downloads | GiB | Cost |
+|---|---|---|---|
+| Steady work, same index | 0 to 1 | 0 to 0.5 | $0 to $0.06 |
+| One new pinned index | 2 | 1.1 | $0.13 |
+| Cache lost with several branches open | up to 9, then the limit stops it | 5 | $0.60 |
+
+The first run after this change is a cache miss and downloads 0.53 GiB.

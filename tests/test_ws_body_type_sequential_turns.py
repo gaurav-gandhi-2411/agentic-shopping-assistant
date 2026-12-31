@@ -182,6 +182,7 @@ def _run_ws_turn(
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_ws_body_type_ack_then_occasion_completes_with_look(
     monkeypatch: pytest.MonkeyPatch, _unified_index
 ) -> None:
@@ -227,6 +228,7 @@ def test_ws_body_type_ack_then_occasion_completes_with_look(
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_ws_body_type_same_message_as_occasion_still_composes(
     monkeypatch: pytest.MonkeyPatch, _unified_index
 ) -> None:

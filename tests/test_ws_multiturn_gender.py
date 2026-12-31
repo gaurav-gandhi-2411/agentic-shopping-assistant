@@ -155,6 +155,7 @@ def _run_ws_turn(
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_ws_colour_refinement_inherits_most_recent_turn_gender(
     demo_client: TestClient,
 ) -> None:
@@ -232,6 +233,7 @@ def test_ws_colour_refinement_inherits_most_recent_turn_gender(
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_ws_colour_refinement_forced_fallback_preserves_gender_and_type(
     demo_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

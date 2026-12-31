@@ -1,0 +1,56 @@
+{
+ "_doc": "The index the eval job uses: the layout served since 2026-08-13 (no build id of its own). See docs/ops/ci-index-cost.md.",
+ "build_id": "legacy-20260813",
+ "bucket": "asa-demo-indices-stylemaitri-prod",
+ "files": [
+  {
+   "key": "unified/clip/unified/clip.faiss",
+   "path": "clip/unified/clip.faiss",
+   "generation": "1786636502217367",
+   "size": 230246445,
+   "sha256": "e4c2c97e310726c92cc1024ef0204080c69e2eafe88d7586fb813b013a87d410"
+  },
+  {
+   "key": "unified/clip/unified/clip_article_ids.npy",
+   "path": "clip/unified/clip_article_ids.npy",
+   "generation": "1786636462863913",
+   "size": 16189328,
+   "sha256": "c9f5ebc321988033a76fe2c861e9a2c2fbca7f837e6917c7592f8cc53bdc0f2d"
+  },
+  {
+   "key": "unified/unified/bm25.pkl",
+   "path": "unified/bm25.pkl",
+   "generation": "1786636515100054",
+   "size": 84540163,
+   "sha256": "bbc3054d080dfb0c24723747f7add3f4b211f187aca14e232728d4c5f18e5983"
+  },
+  {
+   "key": "unified/unified/bm25_article_ids.npy",
+   "path": "unified/bm25_article_ids.npy",
+   "generation": "1786636389744404",
+   "size": 1946469,
+   "sha256": "4afb92e2e6b52c6a710633abdfa0f499d990b3b8cdb22776a73404a1cf66a240"
+  },
+  {
+   "key": "unified/unified/catalogue.parquet",
+   "path": "unified/catalogue.parquet",
+   "generation": "1786636504519565",
+   "size": 48626518,
+   "sha256": "f5608c387f79f9e5e5038fe8e73d4f90e3d640fa63be88196cf89b377a0824f1"
+  },
+  {
+   "key": "unified/unified/dense.faiss",
+   "path": "unified/dense.faiss",
+   "generation": "1786636508147982",
+   "size": 172684845,
+   "sha256": "44b75e9615646cf6178ca78e685f225d27a138ddb1947a866ef03ebe0ff71df1"
+  },
+  {
+   "key": "unified/unified/dense_article_ids.npy",
+   "path": "unified/dense_article_ids.npy",
+   "generation": "1786636458162306",
+   "size": 16189328,
+   "sha256": "c9f5ebc321988033a76fe2c861e9a2c2fbca7f837e6917c7592f8cc53bdc0f2d"
+  }
+ ]
+}

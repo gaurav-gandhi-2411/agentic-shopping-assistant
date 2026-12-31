@@ -39,6 +39,7 @@ def _pipeline_items(query: str, gender: str) -> list[dict]:
 
 @pytest.mark.requires_index
 class TestRetrievePipelineLoungewearExclusion:
+    @pytest.mark.requires_full_index
     def test_black_dress_no_occasion_excludes_nightdress(self) -> None:
         """The exact live-reproduced miss: "black dress for my wife" (no
         occasion keyword) must never surface a night dress/kaftan sleepwear
@@ -54,6 +55,7 @@ class TestRetrievePipelineLoungewearExclusion:
             f"{[it.get('prod_name') for it in leaked]}"
         )
 
+    @pytest.mark.requires_full_index
     def test_explicit_night_dress_query_still_returns_night_dresses(self) -> None:
         """The exemption: a query that ITSELF asks for a night dress must
         still be able to return night dresses — the unconditional strip must

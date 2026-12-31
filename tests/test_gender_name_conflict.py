@@ -113,6 +113,7 @@ def test_conflict_is_enforced_in_the_slot_gate_for_every_slot() -> None:
 _INDEX_DIR = Path(os.environ.get("OUTFIT_SNAPSHOT_INDEX_DIR", "data/processed/unified"))
 
 
+@pytest.mark.requires_index
 def test_real_rows_with_leading_gender_word_all_conflict() -> None:
     if not (_INDEX_DIR / "catalogue.parquet").exists():
         pytest.skip(f"no built unified index at {_INDEX_DIR}")

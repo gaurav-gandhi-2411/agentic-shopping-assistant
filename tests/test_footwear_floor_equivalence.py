@@ -126,6 +126,7 @@ def test_only_a_prefix_of_rows_is_classified_when_the_cheapest_passes(
 _INDEX_DIR = Path(os.environ.get("OUTFIT_SNAPSHOT_INDEX_DIR", "data/processed/unified"))
 
 
+@pytest.mark.requires_index
 def test_real_index_floors_identical_to_original_for_every_occasion() -> None:
     if not (_INDEX_DIR / "catalogue.parquet").exists():
         pytest.skip(f"no built unified index at {_INDEX_DIR}")

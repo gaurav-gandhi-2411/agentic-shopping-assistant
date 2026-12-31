@@ -356,11 +356,15 @@ def _grid() -> list[dict]:
     return grid.run_grid(retriever, df)
 
 
+@pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_grid_never_exceeds_the_budget(_grid: list[dict]) -> None:
     assert len(_grid) == 36
     assert [r for r in _grid if r["total"] is not None and r["total"] > r["budget"]] == []
 
 
+@pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_grid_cells_with_three_cards(_grid: list[dict], capsys: pytest.CaptureFixture[str]) -> None:
     """The count is build-dependent (CI downloads a different index than the recorded one), so it
     is printed past pytest's capture into the CI log on every run, and the floor below is the
@@ -382,6 +386,8 @@ def test_grid_cells_with_three_cards(_grid: list[dict], capsys: pytest.CaptureFi
 _GRID_FLOOR_CELLS_GE3 = 29
 
 
+@pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_sangeet_3000_women_has_three_cards(_grid: list[dict]) -> None:
     cell = next(
         r
