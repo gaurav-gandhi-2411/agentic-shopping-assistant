@@ -11,6 +11,7 @@ on:
   push:
     branches:
       - master
+  workflow_dispatch:   # on master: fills its index cache again (0.53 GiB, about $0.06, only if the cache is empty)
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -159,12 +160,19 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     needs: backend
+    if: ${{ !cancelled() }}   # a skipped job counts as a passed required check: run, and fail below
     permissions:
       contents: read
       id-token: write   # required for WIF auth (google-github-actions/auth)
       actions: read     # the ledger of bucket downloads (artifact names)
 
     steps:
+      - name: The backend job must have passed
+        if: needs.backend.result != 'success'
+        run: |
+          echo "::error title=Eval did not run::the backend job did not pass"
+          exit 1
+
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2   # HEAD^1 of a pull request's merge commit is the base branch
@@ -194,8 +202,16 @@ jobs:
         env:
           CHANGED: ${{ steps.inputs.outputs.changed }}
           SEEN: ${{ steps.seen.outputs.cache-hit }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        # The mark does not count for a run started by hand (that run fills the cache), nor for Dependabot and fork
+        # pull requests (code of an earlier commit could have saved it).
         run: |
           case "$CHANGED" in true|false) ;; *) echo "::error::no decision about the eval inputs"; exit 1 ;; esac
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$PR_AUTHOR" = "dependabot[bot]" ]; then SEEN=ignored; fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_HEAD_REPO" != "$THIS_REPO" ]; then SEEN=ignored; fi
           RUN=true
           if [ "$CHANGED" = "false" ] || [ "$SEEN" = "true" ]; then RUN=false; fi
           echo "run=$RUN" >> "$GITHUB_OUTPUT"

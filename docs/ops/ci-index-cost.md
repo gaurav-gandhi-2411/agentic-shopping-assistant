@@ -23,10 +23,16 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
 - **When `eval` does its work.** Not when a pull request changes only `docs/`, `reports/`, `frontend/`, `ops/`,
   other workflows or `*.md`; and not when the same inputs were green before (a digest of all other files). An
   "Update branch" that brings in only such files therefore skips it, and any other one finds the index in the cache.
-  The job itself always runs and always decides, so the required check cannot pass by accident.
+  The job itself always runs and decides; if `backend` failed, it fails too (a skipped job would count as passed). In these
+  two cases, and only these, it is green without running a check. The second rests on an earlier green run of the same files; the first
+  only shows that the pull request changes nothing that eval reads, not that master itself was green.
 - **Dependabot and fork pull requests.** They get no secrets, so they cannot download. With the index in master's cache
   they run every check. Without it `eval` fails: "index not cached; a maintainer must re-run after master's cache is
-  warm". It never shows green for checks it did not run.
+  warm". A green mark does not count for them: code of an earlier commit could have saved it.
+- **Warming master's cache.** Start the CI workflow by hand on master (Actions > CI > Run workflow), when no other CI
+  run on master is going, because it would cancel that one. It costs one download if the cache is empty and nothing if it is
+  not. It does not deploy. Then re-run the failed pull request. If the pin on master changed since that run, or if the pull request changes
+  the pin itself, a re-run does not help: update the branch, or let a maintainer take the change over into a branch of this repository.
 - **The pin.** The cache key is the build id plus a digest of the pinned checksums. To evaluate a newer index, change
   `evals/index_pin.json` (key, generation, size, sha256 of each file). That costs two downloads: one in the
   pull request and one on master, because master cannot read a pull request's cache.

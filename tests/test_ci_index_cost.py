@@ -84,6 +84,15 @@ def test_no_eval_step_may_fail_quietly(ci: dict[str, Any]) -> None:
     assert "continue-on-error" not in ci["jobs"]["eval"]
 
 
+def _run_step(ci: dict[str, Any], name: str, cwd: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    if not bash or "system32" in bash.lower():
+        pytest.skip("no POSIX shell")
+    (cwd / "step.sh").write_text(_steps(ci, "eval")[name]["run"], encoding="utf-8", newline="\n")
+    full = {**os.environ, "GITHUB_OUTPUT": "out", "GITHUB_STEP_SUMMARY": "sum", **env}
+    return subprocess.run([bash, "-e", "step.sh"], cwd=cwd, env=full, capture_output=True, text=True, check=False)
+
+
 NOT_CACHED = "index not cached; a maintainer must re-run after master's cache is warm"
 _GATE = "Without a cached index the bucket is needed (fail closed)"
 
@@ -102,15 +111,43 @@ def test_without_index_and_secrets_the_eval_job_fails(
     ci: dict[str, Any], tmp_path: Path, event: str, author: str, head: str, secret: str, code: int
 ) -> None:
     """A required check that skipped its work must not be green, whoever opened the pull request."""
-    bash = shutil.which("bash")
-    if not bash or "system32" in bash.lower():
-        pytest.skip("no POSIX shell")
-    (tmp_path / "gate.sh").write_text(_steps(ci, "eval")[_GATE]["run"], encoding="utf-8", newline="\n")
-    env = {**os.environ, "EVENT_NAME": event, "PR_AUTHOR": author, "PR_HEAD_REPO": head, "THIS_REPO": "o/r",
-           "WIF_PROVIDER": secret, "WIF_SERVICE_ACCOUNT": secret, "GITHUB_OUTPUT": "out", "GITHUB_STEP_SUMMARY": "sum"}  # fmt: skip
-    done = subprocess.run([bash, "-e", "gate.sh"], cwd=tmp_path, env=env, capture_output=True, text=True, check=False)
+    done = _run_step(ci, _GATE, tmp_path, EVENT_NAME=event, PR_AUTHOR=author, PR_HEAD_REPO=head, THIS_REPO="o/r",
+                     WIF_PROVIDER=secret, WIF_SERVICE_ACCOUNT=secret)  # fmt: skip
     assert done.returncode == code
     assert (NOT_CACHED in done.stdout) == (event == "pull_request" and author != "owner")
+
+
+def test_a_failed_backend_fails_eval_instead_of_skipping_it(ci: dict[str, Any]) -> None:
+    """GitHub counts a skipped job as a passed required check."""
+    job = ci["jobs"]["eval"]
+    assert job["needs"] == "backend" and job["if"] == "${{ !cancelled() }}"
+    first = job["steps"][0]
+    assert first["if"] == "needs.backend.result != 'success'" and "exit 1" in first["run"]
+
+
+@pytest.mark.parametrize(
+    ("event", "author", "head", "changed", "seen", "run"),
+    [
+        ("push", "", "", "true", "", "true"),
+        ("push", "", "", "true", "true", "false"),
+        ("pull_request", "owner", "o/r", "true", "true", "false"),
+        ("pull_request", "owner", "o/r", "false", "", "false"),
+        ("pull_request", "someone", "fork/r", "true", "true", "true"),  # its own code could have saved the mark
+        ("pull_request", "dependabot[bot]", "o/r", "true", "true", "true"),
+        ("workflow_dispatch", "", "", "true", "true", "true"),  # how a maintainer warms master's cache
+    ],
+)
+def test_who_may_skip_on_an_earlier_green_mark(
+    ci: dict[str, Any], tmp_path: Path, event: str, author: str, head: str, changed: str, seen: str, run: str
+) -> None:
+    done = _run_step(ci, "Were these eval inputs already checked?", tmp_path, EVENT_NAME=event, PR_AUTHOR=author,
+                     PR_HEAD_REPO=head, THIS_REPO="o/r", CHANGED=changed, SEEN=seen)  # fmt: skip
+    assert done.returncode == 0
+    assert (tmp_path / "out").read_text(encoding="utf-8").strip() == f"run={run}"
+
+
+def test_a_maintainer_can_warm_the_cache_by_hand(ci: dict[str, Any]) -> None:
+    assert set(ci["on"]) == {"pull_request", "push", "workflow_dispatch"}
 
 
 def test_no_working_eval_run_can_skip_its_checks(ci: dict[str, Any]) -> None:
