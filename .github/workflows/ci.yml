@@ -267,6 +267,18 @@ jobs:
           NEED: ${{ steps.wif.outputs.available == 'true' && steps.budget.outputs.need_bytes || '0' }}
         run: python scripts/ci/egress.py plan --need "$NEED"
 
+      - name: Authenticate to GCP (read-only, index bucket only)
+        uses: google-github-actions/auth@v3
+        if: steps.go.outputs.run == 'true' && steps.budget.outputs.need_bytes != '0' && steps.wif.outputs.available == 'true'
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      # Free metadata reads: a closed account or a replaced index stops here, before a download is recorded.
+      - name: Check that the bucket answers and holds the pinned files
+        if: steps.go.outputs.run == 'true' && steps.budget.outputs.need_bytes != '0' && steps.wif.outputs.available == 'true'
+        run: python scripts/ci/eval_index.py probe
+
       - name: Record the download before it starts
         if: steps.go.outputs.run == 'true' && steps.budget.outputs.need_bytes != '0' && steps.wif.outputs.available == 'true'
         uses: actions/upload-artifact@v4
@@ -274,13 +286,6 @@ jobs:
           name: bucket-egress-${{ steps.budget.outputs.need_bytes }}-${{ github.run_id }}-${{ github.run_attempt }}-eval
           path: evals/index_pin.json
           retention-days: 40   # longer than the month it is counted in
-
-      - name: Authenticate to GCP (read-only, index bucket only)
-        uses: google-github-actions/auth@v3
-        if: steps.go.outputs.run == 'true' && steps.budget.outputs.need_bytes != '0' && steps.wif.outputs.available == 'true'
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
 
       - name: Download the pinned index (cache miss only)
         id: load
