@@ -148,6 +148,9 @@ def test_who_may_skip_on_an_earlier_green_mark(
 
 def test_a_maintainer_can_warm_the_cache_by_hand(ci: dict[str, Any]) -> None:
     assert set(ci["on"]) == {"pull_request", "push", "workflow_dispatch"}
+    assert "github.event_name" in ci["concurrency"]["group"]  # it must not cancel a push run on master
+    deploy = yaml.safe_load((ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8"))
+    assert "github.event.workflow_run.event == 'push'" in deploy["jobs"]["deploy"]["if"]  # and it must not deploy
 
 
 def test_no_working_eval_run_can_skip_its_checks(ci: dict[str, Any]) -> None:

@@ -14,7 +14,8 @@ on:
   workflow_dispatch:   # on master: fills its index cache again (0.53 GiB, about $0.06, only if the cache is empty)
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The event is part of the name: a run started by hand must not cancel a push run, whose success starts the deploy.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 # Least privilege by default; only the jobs that do WIF auth add id-token: write.
