@@ -467,6 +467,9 @@ class TestAdultJewelleryIsNotKids:
             "Scintillare By Sukkhi Genuine Leather Black Bracelet for Men & Boys|Pack of 5",
             "Scintillare by Sukkhi Gold Plated Necklace for Women|Birthday Gift for Girls And Women",
             "Sukkhi Jewellery Set for Haldi with Maangtikka for Women & Girls|Bridal/Baby Shower",
+            # "suits" as a verb after the title proper, "tops" as an earring type
+            "Sukkhi Choker Jewellery Set For Women & Girls|Best Suits for All Festive Occasions",
+            "Scintillare By Sukkhi Black & White Studs Tops Combo Earring for Women & Girls|Pair of 2",
         ],
     )
     def test_adult_jewellery_is_shown(self, name: str) -> None:
@@ -486,6 +489,8 @@ class TestAdultJewelleryIsNotKids:
             "Black Printed Stole For Girl & Women",  # no jewellery
             "Cap For Boys/Girls/Mens/Women",
             "Matching Dress for Women & Girls",
+            "Girls Top with Necklace for Women & Girls",
+            "Girls Suit with Earrings for Women & Girls",
             "Girls Bangle, a gift from women artisans",  # women are not who it is for
             "Bitiya by Bhama Girls Green Net Embellished Lehenga Choli",
         ],
