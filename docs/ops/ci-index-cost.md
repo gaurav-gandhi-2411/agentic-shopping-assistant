@@ -24,6 +24,9 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
   other workflows or `*.md`; and not when the same inputs were green before (a digest of all other files). An
   "Update branch" that brings in only such files therefore skips it, and any other one finds the index in the cache.
   The job itself always runs and always decides, so the required check cannot pass by accident.
+- **Dependabot and fork pull requests.** They get no secrets, so they cannot download. With the index in master's cache
+  they run every check. Without it `eval` fails: "index not cached; a maintainer must re-run after master's cache is
+  warm". It never shows green for checks it did not run.
 - **The pin.** The cache key is the build id plus a digest of the pinned checksums. To evaluate a newer index, change
   `evals/index_pin.json` (key, generation, size, sha256 of each file). That costs two downloads: one in the
   pull request and one on master, because master cannot read a pull request's cache.
@@ -43,7 +46,8 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
   of documentation-only changes also loses it.
 - A pull request reads master's entry and its own. If master has none, each open pull request downloads its own
   copy. After a quiet week, let one master run finish before updating several branches.
-- Anyone who can open a pull request can read master's cache. The index holds public product data only.
+- Anyone who can open a pull request can read master's cache. The index holds product data from public shop pages,
+  including rows of four stores that the site does not show.
 
 ## Expected downloads per month (estimate)
 
