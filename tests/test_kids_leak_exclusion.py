@@ -447,3 +447,54 @@ class _RealIndexMockLLM:
 
     def chat_stream(self, messages: list[dict], **kwargs):
         yield self._next()
+
+
+# ---------------------------------------------------------------------------
+# G. Jewellery sold to adults and young people alike (2026-12-31). Sukkhi titles its adult range
+#    "... for Women & Girls" / "... for Men & Boys"; the bare girls/boys marker hid 648 such rows.
+# ---------------------------------------------------------------------------
+
+
+class TestAdultJewelleryIsNotKids:
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Pissara by Sukkhi Fabulous 925 Sterling Silver Hoop Earrings For Women & Girls|with Certificate",
+            "Pissara by Sukkhi 925 Sterling Silver Pendant Set For Women And Girls|with Certificate",
+            "Scintillare By Sukkhi 18k Gold Plated Hoop Jewellery for Women&Girls|Anti Tarnish",
+            "Scintillare By Sukkhi Teardrop Earring for Women Girls|Pair of 2",
+            "Scintillare By Sukkhi Natural Stones Couple Love Bracelet for Women/Girls/Men/Boys|Pack of 2",
+            "Scintillare By Sukkhi Genuine Leather Black Bracelet for Men & Boys|Pack of 5",
+            "Scintillare by Sukkhi Gold Plated Necklace for Women|Birthday Gift for Girls And Women",
+            "Sukkhi Jewellery Set for Haldi with Maangtikka for Women & Girls|Bridal/Baby Shower",
+        ],
+    )
+    def test_adult_jewellery_is_shown(self, name: str) -> None:
+        assert is_kids_item(name) is False
+        assert is_kids_item(name, "A gift for every occasion.") is False
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Silver Earrings for Girls",  # no adult named
+            "Boys Kada Bracelet",
+            "Kids Bracelet for Women & Girls",  # a child word that is not girls/boys
+            "Children Necklace for Women & Girls",
+            "Junior Pendant for Women & Girls",
+            "Girls Lehenga Choli with Necklace for Women & Girls",  # a garment
+            "Girls Kurta Set with Earrings for Women and Girls",
+            "Black Printed Stole For Girl & Women",  # no jewellery
+            "Cap For Boys/Girls/Mens/Women",
+            "Matching Dress for Women & Girls",
+            "Girls Bangle, a gift from women artisans",  # women are not who it is for
+            "Bitiya by Bhama Girls Green Net Embellished Lehenga Choli",
+        ],
+    )
+    def test_everything_else_stays_hidden(self, name: str) -> None:
+        assert is_kids_item(name) is True
+
+    def test_a_description_that_names_children_keeps_it_hidden(self) -> None:
+        name = "Crown Style Necklace for Women & Girls"
+        assert is_kids_item(name, "Pretend Play: a fun accessory for kids and teens.") is True
+        assert is_kids_item(name, "Made for a child's birthday.") is True
+        assert is_kids_item(name, "Kids dress jewellery set") is True
