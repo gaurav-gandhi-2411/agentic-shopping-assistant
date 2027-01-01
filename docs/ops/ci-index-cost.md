@@ -67,8 +67,10 @@ Upload the files to the dataset from a local copy that matches the served index,
 - **A new token** makes a new entry: the name holds a fingerprint of the token, next to the build id and a digest of the
   pinned checksums. Delete the old entry then. After a leak of the token the old entry must be deleted at once.
 - **Damaged entry.** It counts as a miss in each run, as an entry cannot be overwritten. Delete it; the next run saves a new one.
-- **Not covered: artifacts.** The catalogue refresh uploads its crawl state and its build unencrypted, and both are made from the
-  index. Anyone with a GitHub account can download the artifacts of a public repository until they expire.
+- **Artifacts.** Anyone with a GitHub account can download the artifacts of a public repository. The catalogue refresh therefore
+  uploads its seed, crawl state and build only encrypted (`scripts/ci/seal.py`, a second key derived from `HF_TOKEN`). After
+  a change of the token an earlier run can no longer be continued with `prev_run_id`. Not encrypted: what a run read
+  from the public shop pages, link samples and reports.
 - The seven files are 570 MB, at most 0.53 GiB of the repository's 10 GB.
 - GitHub removes an entry that nobody read for 7 days, and the least recently read entries when the repository passes
   10 GB. The next run then downloads from Hugging Face again, at no cost.

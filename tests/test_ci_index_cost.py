@@ -76,26 +76,18 @@ def test_a_download_needs_a_cache_miss_and_the_token(ci: dict[str, Any]) -> None
     assert steps["No bucket download this month"]["run"] == "python scripts/ci/egress.py plan --need 0"
 
 
-# What the refresh still uploads unencrypted: crawl state and build, both made from the index (docs/ops/ci-index-cost.md).
-_OPEN_ARTIFACTS = {"seed/index-state.npz", "out/index-state.npz", "build"}
-
-
 def test_the_index_is_cached_only_encrypted() -> None:
-    """Anyone who can open a pull request can read a cache of master. Every cached path is on this list, or it fails."""
+    """Anyone who can open a pull request can read a cache of master. Every cached path is on this list, or it fails.
+    Artifacts: tests/test_seal_artifacts.py."""
     assert ei.SEALED.relative_to(ROOT).as_posix() == "data/processed/index-cache"
     cached: list[str] = []
-    uploaded: set[str] = set()
     for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
         for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values():
             for step in job.get("steps", []):
-                lines = str(step.get("with", {}).get("path", "")).splitlines()
                 if "actions/cache" in step.get("uses", ""):
-                    cached += lines
-                elif "upload-artifact" in step.get("uses", ""):
-                    uploaded |= {line.rstrip("/") for line in lines}
+                    cached += str(step["with"]["path"]).splitlines()
     assert cached.count("data/processed/index-cache") == 4
     assert set(cached) <= {"data/processed/index-cache", "~/.cache/pip", "eval-ok", "onnx_models", "${{ runner.temp }}/canary-state"}
-    assert {u for u in uploaded if "index" in u or u.startswith(("build", "data", "*", "."))} == _OPEN_ARTIFACTS
 
 
 def test_nothing_from_the_pull_request_is_installed_before_the_token_is_used(ci: dict[str, Any]) -> None:
