@@ -406,6 +406,17 @@ def test_the_download_asks_for_the_pinned_commit_with_the_token(monkeypatch: pyt
     assert seen == {"repo": "o/ds", "key": "k/u/a", "repo_type": "dataset", "revision": "c" * 40, "token": "t", "local_dir": tmp_path}
 
 
+def test_a_refused_token_gives_a_clear_message_without_details(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    def refuse(*_: Any, **kw: Any) -> str:
+        raise RuntimeError(f"401 for {kw['token']}")
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", type("M", (), {"hf_hub_download": staticmethod(refuse)}))
+    monkeypatch.setenv("HF_TOKEN", "private-value")
+    with pytest.raises(SystemExit, match="is HF_TOKEN valid") as stop:
+        ei.fetch_from_hf(_pin(), "k/u/a", tmp_path)
+    assert "private-value" not in str(stop.value)
+
+
 def test_without_the_token_nothing_is_tried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.delenv("HF_TOKEN", raising=False)
     monkeypatch.setitem(sys.modules, "huggingface_hub", None)  # an import would fail: it must stop before

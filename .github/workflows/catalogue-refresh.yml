@@ -604,7 +604,8 @@ jobs:
         id: run
         env:
           DO_PUBLISH: ${{ inputs.publish }}
-          HF_TOKEN: ${{ secrets.HF_TOKEN }}   # previous build's manifest, for the count gates
+          # previous build's manifest, for the count gates; a branch run compares with nothing
+          HF_TOKEN: ${{ github.ref == 'refs/heads/master' && secrets.HF_TOKEN || '' }}
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_REF: ${{ github.ref }}
         run: |

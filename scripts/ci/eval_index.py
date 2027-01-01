@@ -93,11 +93,15 @@ def fetch_from_hf(pin: dict[str, Any], key: str, folder: Path) -> Path:
         hf_hub_download,  # lazy: a cache hit needs neither the package nor the token
     )
 
-    return Path(
-        hf_hub_download(
+    try:
+        path = hf_hub_download(
             pin["repo"], key, repo_type="dataset", revision=pin["revision"], token=token, local_dir=folder
         )
-    )
+    except Exception as exc:  # noqa: BLE001 - hub errors vary; print the kind only
+        raise SystemExit(
+            f"::error::Hugging Face did not give {key} ({type(exc).__name__}): is HF_TOKEN valid, and may it read the dataset?"
+        ) from None
+    return Path(path)
 
 
 def download(

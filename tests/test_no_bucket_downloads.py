@@ -41,7 +41,7 @@ _STORAGE_VERBS = {"cp", "mv", "cat", "rsync", "objects", "buckets", "ls"}
 _GCLOUD = re.compile(r"\bgcloud(?:\.cmd)?((?:\s+--?[\w-]+(?:=\S+)?)*)\s+([a-z][\w-]*)")
 _GCLOUD_OK = {"run", "auth"}
 _ACTIONS_OK = {"google-github-actions/auth", "google-github-actions/setup-gcloud"}
-_DOWNLOAD = re.compile(r"^(?:download_(?:to_|as_|blob_|many|chunks)\w*|transfer_manager|BlobReader|media_link)$")
+_DOWNLOAD = re.compile(r"^(?:download_(?:to_|as_|blob_|many|chunks)\w*|transfer_manager|BlobReader|media_link|GcsFileSystem|GCSFileSystem)$")
 
 
 def _shell(text: str) -> str:
@@ -68,11 +68,21 @@ def _strings(node: Any) -> list[str]:
     return [str(node)]
 
 
+def _inputs(node: Any) -> list[Any]:
+    """Every ``with:`` block."""
+    if isinstance(node, dict):
+        return [v for k, v in node.items() if k == "with"] + [i for v in node.values() for i in _inputs(v)]
+    return [i for v in node for i in _inputs(v)] if isinstance(node, list) else []
+
+
 def workflow_problems(text: str) -> list[str]:
     values = _strings(yaml.safe_load(text))
     found = [p for v in values for p in command_problems(_shell(v))]
     uses = [v.split("@")[0] for v in values if v.startswith("google-github-actions/")]
-    return found + [u for u in uses if u not in _ACTIONS_OK]
+    found += [u for u in uses if u not in _ACTIONS_OK]
+    # any other action that is handed the bucket
+    given = [s for v in _inputs(yaml.safe_load(text)) for s in _strings(v)]
+    return found + [f"action input {s}" for s in given if "asa-demo-indices" in s or "env.BUCKET" in s]
 
 
 def python_problems(source: str, may_hold_client: bool = False) -> list[str]:
@@ -89,6 +99,7 @@ def python_problems(source: str, may_hold_client: bool = False) -> list[str]:
         if isinstance(n, ast.Attribute | ast.Name):
             name = n.attr if isinstance(n, ast.Attribute) else n.id
             found += [name] if _DOWNLOAD.match(name) else []
+            found += ["the store's raw bucket"] if name == "_bkt" and not may_hold_client else []
         elif isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs:
             found += text_problems(n.value) + ([n.value] if _DOWNLOAD.match(n.value) else [])
         elif isinstance(n, ast.Import | ast.ImportFrom):
@@ -103,7 +114,7 @@ def python_problems(source: str, may_hold_client: bool = False) -> list[str]:
             found.append(f"sets {_SWITCH}")
         elif isinstance(n, ast.Dict) and any(isinstance(k, ast.Constant) and k.value == _SWITCH for k in n.keys):
             found.append(f"sets {_SWITCH}")
-        elif isinstance(n, ast.Call) and ast.unparse(n.func).endswith(("setdefault", "putenv", "setenv", "dict")):
+        elif isinstance(n, ast.Call) and ast.unparse(n.func).endswith(("setdefault", "putenv", "setenv", "dict", "environ.update")):
             named = [a.value for a in n.args if isinstance(a, ast.Constant)] + [k.arg for k in n.keywords]
             found += [f"sets {_SWITCH}"] if _SWITCH in named else []
     return found
@@ -123,6 +134,8 @@ def problems(root: Path) -> dict[str, list[str]]:
                 out[name] = python_problems(p.read_text(encoding="utf-8"), name in STORAGE_CLIENT)
             elif p.suffix in {".sh", ".ps1", ".js", ".mjs"}:
                 out[name] = command_problems(_shell(p.read_text(encoding="utf-8")))
+    for p in [*root.glob("Dockerfile*"), *root.glob("*.sh")]:
+        out[p.name] = command_problems(_shell(p.read_text(encoding="utf-8")))
     return {k: v for k, v in out.items() if v}
 
 
@@ -212,6 +225,11 @@ _JOB = "jobs:\n  a:\n    steps:\n"
         ("scripts/a.py", "os.system('gcloud --quiet storage cp a b')\n"),
         ("scripts/a.sh", "INDEX_STORE_URI=x python a.py\n"),
         ("scripts/a.sh", "gcloud artifacts files download x\n"),
+        ("scripts/a.py", "from pyarrow.fs import GcsFileSystem\nGcsFileSystem().open_input_stream('b/x')\n"),
+        ("scripts/a.py", "rs.GcsBuildStore(b)._bkt().blob('x').open('rb')\n"),
+        ("scripts/a.py", "os.environ.update(INDEX_STORE_URI=u)\n"),
+        (".github/workflows/a.yml", _JOB + "      - uses: some/download@v1\n        with: {bucket: '${{ env.BUCKET }}'}\n"),
+        ("Dockerfile", "RUN gsutil cp a b\n"),
         ("scripts/a.sh", "gcloud storage rsync a b\n"),
         ("src/deep/er/a.py", "import gcsfs\n"),
         ("scripts/ops/refresh_store.py", "from google.cloud import storage\ndef f(b):\n    b.download_as_bytes()\n"),
@@ -219,7 +237,7 @@ _JOB = "jobs:\n  a:\n    steps:\n"
 )
 def test_the_guard_finds_a_planted_download(tmp_path: Path, name: str, text: str) -> None:
     target = tmp_path / name
-    target.parent.mkdir(parents=True)
+    target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(text, encoding="utf-8")
     assert list(problems(tmp_path)) == [name]
 
