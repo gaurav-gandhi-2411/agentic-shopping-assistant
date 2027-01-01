@@ -246,8 +246,9 @@ jobs:
           echo "### Eval did not run: $WHY" >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
-      # Every step that gets the token runs before requirements.txt is installed: a dependency that a pull request
-      # brings in never runs next to it. Hence the two exact versions here.
+      # Every step that gets the token runs before requirements.txt is installed, so a dependency that a pull request
+      # brings in does not find it in its environment. Hence the two exact versions here. That is no full protection:
+      # code in a later step can become root on the runner. The token can only read this one dataset.
       - name: Install what opens the index
         if: steps.go.outputs.run == 'true'
         run: pip install cryptography==48.0.0 huggingface_hub==1.11.0

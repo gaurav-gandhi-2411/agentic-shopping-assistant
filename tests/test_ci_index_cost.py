@@ -76,18 +76,34 @@ def test_a_download_needs_a_cache_miss_and_the_token(ci: dict[str, Any]) -> None
     assert steps["No bucket download this month"]["run"] == "python scripts/ci/egress.py plan --need 0"
 
 
-def test_no_workflow_caches_or_uploads_the_index_unencrypted() -> None:
-    """Anyone who can open a pull request can read a cache of master, and anyone with an account an artifact."""
+# What the refresh still uploads unencrypted: crawl state and build, both made from the index (docs/ops/ci-index-cost.md).
+_OPEN_ARTIFACTS = {"seed/index-state.npz", "out/index-state.npz", "build"}
+
+
+def test_the_index_is_cached_only_encrypted() -> None:
+    """Anyone who can open a pull request can read a cache of master. Every cached path is on this list, or it fails."""
     assert ei.SEALED.relative_to(ROOT).as_posix() == "data/processed/index-cache"
-    seen = 0
+    cached: list[str] = []
+    uploaded: set[str] = set()
     for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
         for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values():
             for step in job.get("steps", []):
-                if "actions/cache" in step.get("uses", "") or "upload-artifact" in step.get("uses", ""):
-                    for line in str(step["with"]["path"]).split():
-                        assert line.startswith("data/processed/index-cache") or not line.startswith(("data", ".", "/")), (path.name, line)
-                        seen += line == "data/processed/index-cache"
-    assert seen == 4
+                lines = str(step.get("with", {}).get("path", "")).splitlines()
+                if "actions/cache" in step.get("uses", ""):
+                    cached += lines
+                elif "upload-artifact" in step.get("uses", ""):
+                    uploaded |= {line.rstrip("/") for line in lines}
+    assert cached.count("data/processed/index-cache") == 4
+    assert set(cached) <= {"data/processed/index-cache", "~/.cache/pip", "eval-ok", "onnx_models", "${{ runner.temp }}/canary-state"}
+    assert {u for u in uploaded if "index" in u or u.startswith(("build", "data", "*", "."))} == _OPEN_ARTIFACTS
+
+
+def test_nothing_from_the_pull_request_is_installed_before_the_token_is_used(ci: dict[str, Any]) -> None:
+    eval_job = ci["jobs"]["eval"]
+    assert json.dumps(eval_job).count("secrets.HF_TOKEN") == 5  # five steps, never the whole job
+    assert "env" not in eval_job and "HF_TOKEN" not in json.dumps(ci.get("env", {}))
+    packages = _steps(ci, "eval")["Install what opens the index"]["run"].removeprefix("pip install ").split()
+    assert packages and all("==" in p for p in packages)
 
 
 def test_no_eval_step_may_fail_quietly(ci: dict[str, Any]) -> None:

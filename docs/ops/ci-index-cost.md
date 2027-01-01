@@ -50,7 +50,8 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
   eval reads, `eval` fails: "a fork pull request cannot read the private index". A maintainer takes the change over into a branch of
   this repository.
 - **The token and new dependencies.** In `eval` each step that gets the token runs before `requirements.txt` is installed, so a
-  package that a pull request brings in never runs next to it.
+  package that a pull request brings in does not find it in its environment. This is no full protection: such a package can
+  become root on the runner, and it can read the decrypted index. Hence a token that can only read this one dataset.
 - **Filling master's cache by hand.** Start the CI workflow on master (Actions > CI > Run workflow). It does not deploy. It is only
   faster, never necessary: without the entry a run downloads from Hugging Face.
 
@@ -65,6 +66,9 @@ Upload the files to the dataset from a local copy that matches the served index,
   `scripts/ci/eval_index.py`). The key is derived from `HF_TOKEN`. A wrong key, or a damaged file, counts as a cache miss.
 - **A new token** makes a new entry: the name holds a fingerprint of the token, next to the build id and a digest of the
   pinned checksums. Delete the old entry then. After a leak of the token the old entry must be deleted at once.
+- **Damaged entry.** It counts as a miss in each run, as an entry cannot be overwritten. Delete it; the next run saves a new one.
+- **Not covered: artifacts.** The catalogue refresh uploads its crawl state and its build unencrypted, and both are made from the
+  index. Anyone with a GitHub account can download the artifacts of a public repository until they expire.
 - The seven files are 570 MB, at most 0.53 GiB of the repository's 10 GB.
 - GitHub removes an entry that nobody read for 7 days, and the least recently read entries when the repository passes
   10 GB. The next run then downloads from Hugging Face again, at no cost.
