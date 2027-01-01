@@ -121,6 +121,7 @@ def _next_turn_state(prior_result: dict, query: str, memory) -> dict:
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_cheaper_options_caps_price_below_prior_turn(
     _unified_index: tuple[HybridRetriever, pd.DataFrame],
 ) -> None:

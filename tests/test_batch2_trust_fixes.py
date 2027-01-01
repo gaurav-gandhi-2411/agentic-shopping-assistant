@@ -470,6 +470,7 @@ class TestLiveRepros:
     catalogue, via build_graph + a stub LLM (no live LLM API call — see PR
     notes for what this does and does not verify)."""
 
+    @pytest.mark.requires_full_index
     def test_low_confidence_query_gets_weak_match_hedge(
         self, _unified_index: tuple[HybridRetriever, pd.DataFrame]
     ) -> None:
@@ -505,6 +506,7 @@ class TestLiveRepros:
         respond_prompt = llm.prompts[-1]
         assert "weak match" in respond_prompt
 
+    @pytest.mark.requires_full_index
     def test_minimalist_wedding_guest_dress_gets_honest_canned_message(
         self, _unified_index: tuple[HybridRetriever, pd.DataFrame]
     ) -> None:
@@ -686,6 +688,7 @@ class TestLiveRepros:
         # sort couldn't do on its own when the pool was 100% biased.
         assert embellished_flags[0] is False
 
+    @pytest.mark.requires_full_index
     def test_plain_sangeet_occasion_terms_unaffected(
         self, _unified_index: tuple[HybridRetriever, pd.DataFrame]
     ) -> None:

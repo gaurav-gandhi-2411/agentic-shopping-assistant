@@ -77,6 +77,20 @@ def test_preflight_refuses_an_unreadable_manifest_and_a_malformed_pin(
     assert "malformed" in (rc.preflight_problem("<invalid>", store) or "")
 
 
+def test_preflight_lists_the_bucket_but_reads_the_manifest_from_the_copy(
+    tmp_path: Path, store: rs.LocalBuildStore
+) -> None:
+    bdir = _build(tmp_path, store)
+    (tmp_path / "b").mkdir()
+    copy = rs.LocalBuildStore(tmp_path / "copy")
+    _build(tmp_path / "b", copy)
+    (bdir / rs.MANIFEST_NAME).write_text("{nope", encoding="utf-8")  # must not be read
+    assert rc.preflight_problem(PREV, store, copy) is None
+    (bdir / "dense.faiss").unlink()
+    assert "dense.faiss" in (rc.preflight_problem(PREV, store, copy) or "")
+    assert "cannot read" in (rc.preflight_problem(PREV, store, rs.LocalBuildStore(tmp_path / "none")) or "")
+
+
 def test_revision_pin_reads_the_env_and_flags_garbage() -> None:
     def rev(env: list[dict[str, Any]]) -> dict[str, Any]:
         return {"spec": {"containers": [{"env": env}]}}

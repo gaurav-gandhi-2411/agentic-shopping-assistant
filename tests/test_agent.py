@@ -177,6 +177,7 @@ def _make_counting_memory(llm, config):
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_fast_path_search_skips_alr(config, retriever, catalogue_df):
     """IntentParser routes product queries deterministically; the LLM router is skipped."""
     os.environ["AGENT_LOOP_FAST_PATH"] = "true"
@@ -240,6 +241,7 @@ def test_fast_path_compare_skips_alr(config, retriever, catalogue_df):
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_fast_path_disabled_restores_alr(config, retriever, catalogue_df):
     """With AGENT_LOOP_FAST_PATH=false, IntentParser still routes deterministically."""
     os.environ["AGENT_LOOP_FAST_PATH"] = "false"
@@ -269,6 +271,7 @@ def test_fast_path_disabled_restores_alr(config, retriever, catalogue_df):
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_intent_parser_bypasses_filter_node(config, retriever, catalogue_df):
     """IntentParser routes 'dresses in blue' directly to search, bypassing filter node."""
     os.environ["AGENT_LOOP_FAST_PATH"] = "true"

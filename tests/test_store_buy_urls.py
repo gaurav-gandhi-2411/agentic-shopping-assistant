@@ -288,6 +288,7 @@ _CATALOGUE = Path("data/processed/unified/catalogue.parquet")
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_real_catalogue_stores_are_indexed_and_configured() -> None:
     import pandas as pd
 

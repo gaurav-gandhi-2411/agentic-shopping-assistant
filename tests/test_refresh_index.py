@@ -385,3 +385,13 @@ def test_cli_unreadable_fetch_summary_is_a_usage_error(tmp_path: Path, bucket: P
 
 def test_registry_has_the_38_refreshable_stores_the_tests_assume() -> None:
     assert len(REFRESHABLE) == 38 and all(STORE_REGISTRY[s].refresh_enabled for s in REFRESHABLE)
+
+
+@pytest.mark.parametrize("extra", [["--publish"], []])
+def test_the_hugging_face_copy_is_for_dry_runs_and_needs_the_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    args = ["--work-dir", str(tmp_path), "--hf", "--built-dir", str(tmp_path), "--fetch-summary", str(tmp_path / "f.json"), *extra]
+    assert ri.main(args, {"GITHUB_SHA": "a" * 40, "GITHUB_REF": "refs/heads/master"}) == ri.EXIT_USAGE
+    assert ("can be written" if extra else "HF_TOKEN is missing") in capsys.readouterr().err

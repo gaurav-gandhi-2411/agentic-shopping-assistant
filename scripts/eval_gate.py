@@ -24,8 +24,8 @@ Usage:
     python scripts/eval_gate.py --no-run     # check the newest existing reports only
 
 Mandatory before any backend deploy — see DEPLOY.md "Relevance regression gate". Also
-wired into .github/workflows/ci.yml's eval job, which downloads the real unified index
-via WIF before running this.
+wired into .github/workflows/ci.yml's eval job, which runs it on the real unified index
+(Actions cache or a private Hugging Face dataset: docs/ops/ci-index-cost.md).
 """
 from __future__ import annotations
 
