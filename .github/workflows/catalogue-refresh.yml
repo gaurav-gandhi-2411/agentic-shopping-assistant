@@ -325,6 +325,9 @@ jobs:
             fs=$(find prev_fetch prev_dl -name fetch-state.json.gz 2>/dev/null | head -n 1)
             [ -n "$fs" ] || { echo "run $PREV_RUN has no fetch-state.json.gz: nothing to resume"; exit 1; }
             cp "$fs" prev/fetch-state.json.gz
+            if [ -n "$(find prev_dl -name index-state.npz 2>/dev/null)" ] || { [ -n "$(find prev_dl -name report.json 2>/dev/null)" ] && [ -z "$(find prev_dl -name index-state.npz.enc 2>/dev/null)" ]; }; then
+              echo "::error::run $PREV_RUN built a state but did not upload it encrypted: it cannot be continued"; exit 1
+            fi
             found=$(find prev_dl -name index-state.npz.enc 2>/dev/null | head -n 1)
             if [ -n "$found" ]; then
               python scripts/ci/seal.py open "$(dirname "$found")" prev

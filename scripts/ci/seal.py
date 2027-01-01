@@ -1,7 +1,7 @@
 """Encrypt index data before it becomes a workflow artifact, and open it again.
 
     python scripts/ci/seal.py seal SRC OUT    SRC (a file or a folder) -> OUT/<name>.enc
-    python scripts/ci/seal.py open SRC OUT    every .enc file under SRC -> OUT, all of them or an error
+    python scripts/ci/seal.py open SRC OUT    every .enc file under SRC -> OUT; stops at one that does not open
 
 Anyone with a GitHub account can download the artifacts of a public repository. The key comes from HF_TOKEN, derived
 like the key of the index cache (eval_index.py), so an artifact can only be opened with the token that sealed it.

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -84,8 +86,12 @@ def test_no_token_no_artifact(monkeypatch: pytest.MonkeyPatch, build: Path, tmp_
     assert not (tmp_path / "x").exists()
 
 
-def test_cache_and_artifact_do_not_share_a_key() -> None:
-    assert ei._derive("t", "artifact") not in (ei._derive("t", "encryption"), ei._derive("t", "name"))
+def test_cache_and_artifact_do_not_share_a_key(build: Path, tmp_path: Path) -> None:
+    s.seal(build / "crawl.json", tmp_path / "x", "t")
+    blob = (tmp_path / "x/crawl.json.enc").read_bytes()
+    assert s.AESGCM(ei._derive("t", "artifact")).decrypt(blob[:12], blob[12:], b"crawl.json") == b"{}"
+    with pytest.raises(s.InvalidTag):
+        s.AESGCM(ei._derive("t", "encryption")).decrypt(blob[:12], blob[12:], b"crawl.json")
 
 
 # --- the workflows --------------------------------------------------------------------------------------
@@ -147,12 +153,36 @@ def test_a_state_of_a_failed_run_is_sealed_too_and_only_an_absent_one_is_skipped
     assert steps["Encrypt the state"]["run"].startswith('if [ ! -f out/index-state.npz ]; then')
 
 
+@pytest.mark.parametrize(
+    ("files", "code"),
+    [
+        (["sealed/state/index-state.npz.enc", "out/report.json"], 0),
+        (["fetch.json"], 0),  # that build died: its raw pages are built now
+        (["out/index-state.npz", "out/report.json"], 1),  # from before the encryption
+        (["out/report.json"], 1),  # the encryption failed
+    ],
+)
+def test_an_earlier_state_that_is_not_sealed_stops_the_run(tmp_path: Path, files: list[str], code: int) -> None:
+    bash = shutil.which("bash")
+    if not bash or "system32" in bash.lower():
+        pytest.skip("no POSIX shell")
+    steps = _workflow("catalogue-refresh.yml")["jobs"]["build"]["steps"]
+    run = next(st for st in steps if st.get("name") == "Previous state")["run"]
+    guard = run[run.index("if [ -n \"$(find prev_dl -name index-state.npz ") : run.index("found=$(find")]
+    for name in files:
+        (tmp_path / "prev_dl" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "prev_dl" / name).write_bytes(b"x")
+    (tmp_path / "step.sh").write_text(guard, encoding="utf-8", newline="\n")
+    done = subprocess.run([bash, "-e", "step.sh"], cwd=tmp_path, capture_output=True, text=True, check=False)
+    assert done.returncode == code and ("cannot be continued" in done.stdout) == bool(code)
+
+
 def test_an_earlier_run_is_continued_from_its_sealed_state() -> None:
     build = _workflow("catalogue-refresh.yml")["jobs"]["build"]
     prev = next(st for st in build["steps"] if st.get("name") == "Previous state")
     assert prev["env"] == TOKEN and "-name index-state.npz.enc" in prev["run"]
     assert 'python scripts/ci/seal.py open "$(dirname "$found")" prev' in prev["run"]
-    assert "-name index-state.npz " not in prev["run"]
+    assert prev["run"].index("did not upload it encrypted") < prev["run"].index("its raw pages are restored")
     early = _names(build).index("HF_TOKEN must be set (index artifacts are encrypted)")
     assert early < _names(build).index("Install dependencies")  # not after hours of crawling
     assert "HF_TOKEN" not in json.dumps(build["env"])  # single steps get it, not the crawl and the build
