@@ -31,7 +31,7 @@ gcloud artifacts docker images list asia-south1-docker.pkg.dev/stylemaitri-prod-
 gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.traffic)" --account=OWNER
 # 3. its image digest: must equal the image tagged live
 gcloud run revisions describe SERVING_REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
-# 4. the digest of the revision to roll back to ("previous (rollback target)" in the summary of the last real Deploy run): must equal the image tagged prev
+# 4. the digest of the revision to roll back to ("previous (rollback target)" in the summary of the last run that shifted traffic, see section 2): must equal the image tagged prev
 gcloud run revisions describe ROLLBACK_REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
 ```
 
@@ -56,14 +56,16 @@ that no longer work: most pin an image the registry has already deleted.
 
 Keep the serving revision, the one to roll back to, every tagged one and the five newest besides those. No workflow deletes a revision (decision in DEPLOY.md),
 so a script prints the commands and GG runs them. **A deleted revision cannot be restored.** `--rollback` names the revision that
-served before the current one: "previous (rollback target)" in the summary of the last Deploy run that really deployed.
-Put it in place of ROLLBACK_REVISION.
+served before the current one: "previous (rollback target)" in the summary of the last run that shifted traffic: a Deploy run, or a
+Catalogue refresh run that rolled out an index. Put it in place of ROLLBACK_REVISION. An existing but wrong name is not noticed.
 
 ```bash
 gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format=json --account=OWNER > service.json
 gcloud run revisions list --service=asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format=json --account=OWNER > revs.json
 python scripts/ops/prune_revisions.py --service-json service.json --revisions-json revs.json --rollback ROLLBACK_REVISION --keep 5 --region asia-south1 --project stylemaitri-prod-260813 --account OWNER
 ```
+
+Read the printed list before running any of it: neither the serving revision nor the one to roll back to may be in it.
 
 Revisions and the image each one pins (first 12 characters of the digest), newest first, read on 2026-12-31 (read them again before use):
 
@@ -91,13 +93,21 @@ Revisions and the image each one pins (first 12 characters of the digest), newes
 | 00116-xem | 2026-12-14 | `3fe7a02bdc0b` | 00023-qeg | 2026-11-14 | `c454191fb3ef` |
 | 00113-jos | 2026-12-07 | `edd7abfaf572` |  | |  |
 
-39 different images: 00040-vak and wuclean-1942 share one, 00032-jik and 00029-rat share another. 00173-pac serves; 00170-nod
-is the rollback. The policy protects only those two images.
+39 different images: 00040-vak and wuclean-1942 share one, 00032-jik and 00029-rat share another. On that day 00173-pac served and
+00170-nod was the rollback. The policy protects only the images tagged `live` and `prev` and the newest two.
 
 ## 3. Old source files
 
 The bucket `run-sources-stylemaitri-prod-260813-asia-south1` holds two archives of 2026-08-13 (71 MB each) from a deploy path that is no
 longer used. They cost under one cent a month.
+
+The rule below applies to every object in the bucket, so look first:
+
+```bash
+gcloud storage ls --long --recursive gs://run-sources-stylemaitri-prod-260813-asia-south1 --account=OWNER
+```
+
+**Stop here.** Go on only when it lists those two archives and nothing else.
 
 ```bash
 gcloud storage buckets update gs://run-sources-stylemaitri-prod-260813-asia-south1 --lifecycle-file=scripts/ops/run_sources_lifecycle.json --account=OWNER
