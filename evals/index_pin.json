@@ -1,6 +1,8 @@
 {
- "_doc": "The index the eval job uses: the layout served since 2026-08-13 (no build id of its own). See docs/ops/ci-index-cost.md.",
+ "_doc": "The index the eval job uses: the layout served since 2026-08-13 (no build id of its own). CI reads it from a private Hugging Face dataset (repo, revision); bucket and generation only say which served objects it is a copy of. See docs/ops/ci-index-cost.md.",
  "build_id": "legacy-20260813",
+ "repo": "gauravgandhi2411/asa-ci-indices",
+ "revision": "42ed98e77e19a942d6b3bd0342aa06f89cdb3e27",
  "bucket": "asa-demo-indices-stylemaitri-prod",
  "files": [
   {

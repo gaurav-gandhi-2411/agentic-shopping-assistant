@@ -1,7 +1,12 @@
-"""Seed the previous index-state from the build the bucket currently holds (catalogue refresh).
+"""Seed the previous index-state from the copy of the served index (catalogue refresh).
 
-    python -X utf8 -I scripts/ops/seed_from_bucket.py (--bucket NAME | --local-store DIR) \
+    python -X utf8 -I scripts/ops/seed_from_bucket.py (--hf | --local-store DIR) \
         --work-dir seed_dl --out seed/index-state.npz
+
+``--hf`` reads the private Hugging Face dataset named in ``evals/index_pin.json``, laid out like the bucket, and
+takes the legacy files from ``data/processed``, where ``scripts/ci/eval_index.py download`` put them; they must match
+the pin. The bucket itself is never read: each byte would be billed (docs/ops/ci-index-cost.md). "The bucket" below
+means this copy.
 
 Reads the NEWEST build that has a manifest (the one the loader would pick) through the V3c build
 store, read-only: five files (catalogue.parquet, dense.faiss, clip.faiss and the two id files) are
@@ -42,10 +47,11 @@ from pathlib import Path
 from typing import Any
 
 _HERE = Path(__file__).resolve().parent
-for _p in (str(_HERE), str(_HERE.parents[1])):
+for _p in (str(_HERE), str(_HERE.parents[1]), str(_HERE.parent / "ci")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import eval_index  # noqa: E402
 import refresh_store as rs  # noqa: E402
 import seed_state_from_served as seed  # noqa: E402
 
@@ -245,21 +251,27 @@ def seed_with_fallback(
     return record, state
 
 
+def hf_copy() -> rs.HfBuildStore:
+    """The Hugging Face copy, its legacy files read from ``data/processed`` after a check against the pin."""
+    pin = eval_index.load_pin()
+    if left := eval_index.missing(pin, eval_index.DATA):
+        names = ", ".join(f["path"] for f in left)
+        raise SeedFromBucketError(f"data/processed differs from evals/index_pin.json: {names}")
+    return rs.HfBuildStore(pin["repo"], {f["key"]: eval_index.DATA / f["path"] for f in pin["files"]})
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     where = ap.add_mutually_exclusive_group(required=True)
-    where.add_argument("--bucket")
+    where.add_argument("--hf", action="store_true", help="the private Hugging Face copy")
     where.add_argument("--local-store", type=Path)
     ap.add_argument("--work-dir", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
     a = ap.parse_args(argv)
-    inner: rs.BuildStore = (
-        rs.GcsBuildStore(a.bucket) if a.bucket else rs.LocalBuildStore(a.local_store)
-    )
-    store = rs.ReadOnlyStore(inner)
     try:
-        record, state = seed_with_fallback(store, a.work_dir)
+        inner: rs.BuildStore = hf_copy() if a.hf else rs.LocalBuildStore(a.local_store)
+        record, state = seed_with_fallback(rs.ReadOnlyStore(inner), a.work_dir)
     except (SeedFromBucketError, rs.StoreError) as exc:
         print(f"refusing to seed: {exc}", file=sys.stderr)
         return 2

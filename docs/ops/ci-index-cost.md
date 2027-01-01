@@ -1,7 +1,9 @@
-# What CI may download from the index bucket
+# GitHub runners never download from Cloud Storage
 
 **Rule (GG, 2026-12-31): state the expected cloud cost of a workflow change, or of repeated CI runs, before
 proposing it. Cost is a blocking check.**
+
+**Rule (GG, 2027-01-01): no job on a GitHub runner downloads from Cloud Storage, also not on a cache miss. Limit: 0.**
 
 ## Why
 
@@ -12,55 +14,61 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
 
 ## How it works now
 
-| Job | Index | Bucket |
+| Job | Index | Google identity |
 |---|---|---|
-| `backend` | fixture index: 272 committed fixture rows, built in seconds by `scripts/ci/fixture_index.py` | never, it has no cloud identity |
-| `eval` | the real index named in `evals/index_pin.json`, from the Actions cache | only when the cache does not have it |
+| CI `backend` | fixture index: 272 committed fixture rows, built in seconds by `scripts/ci/fixture_index.py` | none |
+| CI `eval` | the real index named in `evals/index_pin.json`: Actions cache, else Hugging Face | none |
+| Refresh `seed` | the same cache entry, else Hugging Face; later builds from Hugging Face | none |
+| Refresh `publish`, publish=false | the previous build's manifest from Hugging Face | none |
+| Refresh `preflight` | manifest from Hugging Face; the bucket is only listed | deployer, publisher |
 
+- **The copy.** A private Hugging Face dataset, named in `evals/index_pin.json` with the commit. It has the folder
+  layout of the bucket. It is free to store and to read. Each file is checked against its pinned sha256 after the download and after
+  each restore from the cache.
+- **The secret.** `HF_TOKEN`, a repository secret. Use a fine-grained token that can only read this one dataset. Without it a
+  job that needs the copy stops with "the repository secret HF_TOKEN is missing". There is no fallback to Cloud Storage.
+- **Three locks.** `tests/test_no_bucket_downloads.py` fails when a workflow, or any code in the folders a workflow runs
+  from, can download from Cloud Storage. `GcsBuildStore` refuses to read an object.
+  `scripts/ci/egress.py` has the limit 0: a recorded download makes each working `eval` of that month fail, and so
+  does a record that cannot be read.
+- **What still talks to the bucket on a runner** (metadata, no object content): a rollout lists a build before it uses it
+  (`check_build_usable.py`, `rollout_checks.py`), publishing uploads and lists, retention sets dates
+  (`expire_builds.py`). None of these runs in CI or in a normal deploy.
+- **Publishing is switched off.** `publish=true` is refused, because a published build would not reach the copy and
+  the next run would start from an outdated index. A later change must write the build to both places.
 - **Tests.** Index tests carry `requires_index`. Those whose result depends on the real catalogue also carry
   `requires_full_index` and are skipped on the fixture. `eval` runs every index test on the real index, so none
   is lost.
 - **When `eval` does its work.** Not when a pull request changes only `docs/`, `reports/`, `frontend/`, `ops/`,
-  other workflows or `*.md`; and not when the same inputs were green before (a digest of all other files). An
-  "Update branch" that brings in only such files therefore skips it. Any other one runs, normally with the index from the cache.
+  other workflows or `*.md`; and not when the same inputs were green before (a digest of all other files).
   The job itself always runs and decides; if `backend` failed, it fails too (a skipped job would count as passed). In these
-  two cases, and only these, it is green without running a check. The second rests on an earlier green run of the same files; the first
-  only shows that the pull request changes nothing that eval reads, not that master itself was green.
-- **Dependabot and fork pull requests.** They get no secrets, so they cannot download. With the index in master's cache
+  two cases, and only these, it is green without running a check. The second rests on an earlier green run of the
+  same files; the first only shows that the pull request changes nothing that eval reads, not that master itself was green.
+- **Dependabot and fork pull requests.** They get no secrets. With the index in master's cache
   they run every check. Without it `eval` fails: "index not cached; a maintainer must re-run after master's cache is
   warm". A green mark does not count for them: code of an earlier commit could have saved it.
-- **Warming master's cache.** Start the CI workflow by hand on master (Actions > CI > Run workflow), when no other CI
-  run on master is going: both would download. It costs one download if the cache is empty and nothing if it is
-  not. It does not deploy. Then re-run the failed pull request. If the pin on master changed since that run, update the branch instead.
+- **Warming master's cache.** Start the CI workflow by hand on master (Actions > CI > Run workflow). It does not
+  deploy. Then re-run the failed pull request. If the pin on master changed since that run, update the branch instead.
   If the pull request changes the pin itself, or if `backend` is red on master, a maintainer takes the change over into a branch of this repository.
-- **The pin.** The cache key is the build id plus a digest of the pinned checksums. To evaluate a newer index, change
-  `evals/index_pin.json` (key, generation, size, sha256 of each file). That costs two downloads: one in the
-  pull request and one on master, because master cannot read a pull request's cache.
-- **The limit.** `scripts/ci/egress.py` adds up the downloads recorded this UTC month and stops the job before a
-  download that would pass **5 GiB** (about $0.60). A record is an artifact whose name holds the byte count; it is
-  written before the download starts, so a cancelled run counts too. A free metadata check comes first: while the bucket
-  refuses (billing closed) nothing is recorded. If the records cannot be read, nothing is
-  downloaded. Above the limit every working `eval` fails until the month ends, even with a cached index, so that it is
-  noticed. The catalogue refresh does not use this record yet; that is a separate change. Two runs that start in the same minute can each pass the check; the next one then stops.
+
+## A new pinned index
+
+Upload the files to the dataset from a local copy that matches the served index, then change `evals/index_pin.json`
+(commit, key, size and sha256 of each file). Do not download the bucket for this.
 
 ## The Actions cache
 
-- The seven files are 570 MB, at most 0.53 GiB of the repository's 10 GB. On 2026-12-31 the repository used 7.5 GB, of
-  which 3.7 GB is one stale pip cache of pull request 158.
+- The seven files are 570 MB, at most 0.53 GiB of the repository's 10 GB. The cache key is the build id plus a digest
+  of the pinned checksums.
 - GitHub removes an entry that nobody read for 7 days, and the least recently read entries when the repository passes
-  10 GB. A working `eval` reads the index; a skipped one does not, so a week
-  of documentation-only changes also loses it.
-- A pull request reads master's entry and its own. If master has none, each open pull request downloads its own
-  copy. After a quiet week, let one master run finish before updating several branches.
-- Anyone who can open a pull request can read master's cache. The index holds product data from public shop pages,
-  including rows of four stores that the site does not show.
+  10 GB. The next run then downloads from Hugging Face again, at no cost.
+- **The cache is less private than the dataset.** Anyone who can open a pull request can read master's cache. The index
+  holds product data from public shop pages, including rows of four stores that the site does not show.
 
-## Expected downloads per month (estimate)
+## Expected cost
 
-| Case | Downloads | GiB | Cost |
-|---|---|---|---|
-| Steady work, same index | 0 to 1 | 0 to 0.5 | $0 to $0.06 |
-| One new pinned index | 2 | 1.1 | $0.13 |
-| Cache lost with several branches open | up to 9, then the limit stops it | 5 | $0.60 |
-
-The first run after this change is a cache miss and downloads 0.53 GiB.
+| Case | Cloud Storage downloads | Cost |
+|---|---|---|
+| Any CI run, cache hit or miss | 0 | $0 |
+| Any catalogue refresh with publish=false | 0 | $0 |
+| One new pinned index | 0 | $0 |

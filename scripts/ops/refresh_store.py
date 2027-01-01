@@ -8,13 +8,18 @@ written, and (2) every object is written with ``if_generation_match=0`` (GCS) or
 the publisher identity has no ``storage.objects.delete`` and old builds are removed only by the
 bucket lifecycle rule after ``customTime`` is set (PR B, ``expire_builds.py``).
 
+Object CONTENT is never read from the bucket: each byte that leaves it is billed (docs/ops/ci-index-cost.md).
+``HfBuildStore`` reads the same layout from a private Hugging Face dataset instead.
+
 ``build_manifest.json`` is uploaded LAST: the API loads a build only through its manifest, so a
 half-uploaded build is invisible ("not_found") instead of wrong.
 """
 
 from __future__ import annotations
 
+import os
 import re
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
@@ -189,8 +194,11 @@ class LocalBuildStore:
         return datetime.fromisoformat(marker.read_text(encoding="utf-8")) if marker.is_file() else None
 
 
+_NO_DOWNLOADS = "objects are never downloaded from Cloud Storage: read the Hugging Face copy"
+
+
 class GcsBuildStore:
-    """``gs://<bucket>/builds/<id>/`` through google-cloud-storage (client injectable for tests)."""
+    """``gs://<bucket>/builds/<id>/``: lists, uploads and dates objects, never reads one (client injectable)."""
 
     def __init__(self, bucket_name: str, client: Any = None) -> None:
         if not bucket_name or "/" in bucket_name:
@@ -222,22 +230,10 @@ class GcsBuildStore:
         }
 
     def read_object(self, build_id: str, name: str, max_bytes: int) -> bytes:
-        _check_id(build_id)
-        blob = self._bkt().get_blob(f"{PREFIX}{build_id}/{Path(name).name}")
-        if blob is None:
-            raise StoreError(f"{build_id}/{name} not found")
-        if int(blob.size or 0) > max_bytes:
-            raise StoreError(f"{build_id}/{name} exceeds {max_bytes} bytes")
-        return bytes(blob.download_as_bytes())
+        raise StoreError(_NO_DOWNLOADS)
 
     def read_key(self, key: str, max_bytes: int) -> bytes:
-        _check_key(key)
-        blob = self._bkt().get_blob(key)
-        if blob is None:
-            raise StoreError(f"{key} not found")
-        if int(blob.size or 0) > max_bytes:
-            raise StoreError(f"{key} exceeds {max_bytes} bytes")
-        return bytes(blob.download_as_bytes())
+        raise StoreError(_NO_DOWNLOADS)
 
     def create_build(self, src_dir: Path, build_id: str) -> None:
         _check_id(build_id)
@@ -282,6 +278,86 @@ class GcsBuildStore:
             blob.patch()  # metadata only; needs storage.objects.update, never delete
             n += 1
         return n
+
+
+class HfBuildStore:
+    """READ-ONLY: the bucket's layout in a private Hugging Face dataset (client injectable for tests).
+
+    The listing is taken once, and everything is read at the commit it was taken from. ``legacy`` maps the keys
+    of the served legacy layout to verified local files (``scripts/ci/eval_index.py`` fetched them).
+    """
+
+    def __init__(self, repo: str, legacy: Mapping[str, Path] | None = None, api: Any = None) -> None:
+        if api is None:
+            if not os.environ.get("HF_TOKEN"):
+                raise StoreError("the secret HF_TOKEN is missing: the index copy is a private Hugging Face dataset")
+            from huggingface_hub import HfApi  # lazy: not needed for tests or a local store
+
+            api = HfApi(token=os.environ["HF_TOKEN"])
+        self._repo, self._legacy, self._api = repo, dict(legacy or {}), api
+        self._revision = ""
+        self._sizes: dict[str, int] = {}
+
+    def _files(self) -> dict[str, int]:
+        if not self._sizes:
+            try:
+                self._revision = self._api.dataset_info(self._repo).sha
+                tree = self._api.list_repo_tree(
+                    self._repo, repo_type="dataset", revision=self._revision, recursive=True
+                )
+                found = {e.path: int(e.size) for e in tree if getattr(e, "size", None) is not None}
+            except Exception as exc:  # noqa: BLE001 - hub errors vary; never print one (it may quote a header)
+                raise StoreError(f"cannot list the Hugging Face copy: {type(exc).__name__}") from exc
+            if not any(p.startswith(("unified/", PREFIX)) for p in found):
+                raise StoreError("the Hugging Face copy holds no index")
+            self._sizes = found
+        return self._sizes
+
+    def list_build_ids(self) -> list[str]:
+        ids = {p.split("/")[1] for p in self._files() if p.startswith(PREFIX) and p.count("/") > 1}
+        return sorted(i for i in ids if BUILD_ID_RE.fullmatch(i))
+
+    def list_objects(self, build_id: str) -> dict[str, int]:
+        _check_id(build_id)
+        prefix = f"{PREFIX}{build_id}/"
+        return {p[len(prefix) :]: n for p, n in self._files().items() if p.startswith(prefix)}
+
+    def read_object(self, build_id: str, name: str, max_bytes: int) -> bytes:
+        size = self.list_objects(build_id).get(name)
+        if size is None:
+            raise StoreError(f"{build_id}/{name} not found")
+        if size > max_bytes:
+            raise StoreError(f"{build_id}/{name} exceeds {max_bytes} bytes")
+        try:
+            path = self._api.hf_hub_download(
+                self._repo, f"{PREFIX}{build_id}/{name}", repo_type="dataset", revision=self._revision
+            )
+        except Exception as exc:  # noqa: BLE001 - as above
+            raise StoreError(f"cannot read {build_id}/{name}: {type(exc).__name__}") from exc
+        return Path(path).read_bytes()
+
+    def read_key(self, key: str, max_bytes: int) -> bytes:
+        path = self._legacy.get(key)
+        if path is None or not path.is_file():
+            raise StoreError(f"{key} not found")
+        if path.stat().st_size > max_bytes:
+            raise StoreError(f"{key} exceeds {max_bytes} bytes")
+        return path.read_bytes()
+
+    def create_build(self, src_dir: Path, build_id: str) -> None:
+        raise StoreError("the Hugging Face copy is read-only")
+
+    def set_custom_time(self, build_id: str, when: datetime) -> int:
+        raise StoreError("the Hugging Face copy is read-only")
+
+    def extend_custom_time(self, build_id: str, when: datetime) -> int:
+        raise StoreError("the Hugging Face copy is read-only")
+
+    def custom_time_of(self, build_id: str) -> datetime | None:
+        raise StoreError("the Hugging Face copy has no customTime")
+
+    def object_custom_times(self, build_id: str) -> dict[str, datetime | None]:
+        raise StoreError("the Hugging Face copy has no customTime")
 
 
 class ReadOnlyStore:

@@ -1,12 +1,11 @@
-"""What our workflows download from the index bucket, and the monthly limit (docs/ops/ci-index-cost.md).
+"""What our workflows may download from the index bucket: nothing (docs/ops/ci-index-cost.md).
 
-    python scripts/ci/egress.py plan --need BYTES     refuse (exit 1) when the month would pass the limit
-    python scripts/ci/egress.py report --bytes BYTES  print this run's bytes and the month's total
+    python scripts/ci/egress.py plan --need BYTES     refuse (exit 1) any download, and a month that had one
 
-Google bills every byte that leaves the bucket for a GitHub runner. The ledger is the list of this repository's
-workflow artifacts: before a job downloads anything it uploads an empty-handed artifact named
-``bucket-egress-<bytes>-<run>-<attempt>-<job>``. Recording first means a cancelled download still counts. The
-records must be kept longer than a month (``retention-days: 40``).
+Google bills every byte that leaves the bucket for a GitHub runner, so the limit is 0. No workflow has a download
+step; tests/test_no_bucket_downloads.py keeps it so. This is the second lock: whoever adds one must record it
+first, as an artifact named ``bucket-egress-<bytes>-<run>-<attempt>-<job>``, and any record makes every working
+eval of that month fail.
 
 An unreadable ledger is a refusal: unknown spending is not zero spending.
 """
@@ -24,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-LIMIT = 5 * 1024**3
+LIMIT = 0  # bytes a month; do not raise it
 PRICE_PER_GIB = 0.12  # USD, list price for the internet outside Asia and Australia (read 2026-12-31)
 PREFIX = "bucket-egress-"
 _NAME = re.compile(r"bucket-egress-(\d+)-\d+-\d+-[a-z]+")
@@ -84,7 +83,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = ap.add_subparsers(dest="what", required=True)
     sub.add_parser("plan").add_argument("--need", type=int, required=True)
-    sub.add_parser("report").add_argument("--bytes", type=int, required=True)
     a = ap.parse_args(argv)
     month = datetime.now(UTC).strftime("%Y-%m")
     try:
@@ -92,19 +90,16 @@ def main(argv: list[str] | None = None) -> int:
     except (LedgerError, KeyError) as exc:
         print(f"::error title=Bucket downloads unknown::{exc}. Nothing may be downloaded.")
         return 1
-    need = a.need if a.what == "plan" else 0
-    if a.what == "report":
-        _say(f"Downloaded from the bucket in this run: {a.bytes:,} bytes")
     _say(
-        f"Downloads recorded in {month}: {so_far:,} bytes ({so_far / 1024**3:.2f} of {LIMIT / 1024**3:.0f} GiB, "
-        f"about ${so_far / 1024**3 * PRICE_PER_GIB:.2f}); still needed now: {need:,}"
+        f"Bucket downloads recorded in {month}: {so_far:,} bytes (about ${so_far / 1024**3 * PRICE_PER_GIB:.2f}); "
+        f"asked for now: {a.need:,}; limit: {LIMIT}"
     )
-    if within(so_far, need):
+    if within(so_far, a.need):
         return 0
     print(
-        "::error title=Monthly bucket download limit::"
-        f"{(so_far + need) / 1024**3:.2f} GiB in {month} would pass the limit of {LIMIT / 1024**3:.0f} GiB. "
-        "Find out why the index is downloaded so often (docs/ops/ci-index-cost.md); do not raise the limit."
+        "::error title=No bucket downloads on runners::"
+        f"{so_far + a.need:,} bytes in {month}, allowed: {LIMIT}. "
+        "Find the workflow that reads the bucket (docs/ops/ci-index-cost.md); do not raise the limit."
     )
     return 1
 

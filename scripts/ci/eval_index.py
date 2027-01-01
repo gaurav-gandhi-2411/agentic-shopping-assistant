@@ -2,13 +2,12 @@
 
     python scripts/ci/eval_index.py inputs [--base REV]  digest of the eval inputs, and whether any changed
     python scripts/ci/eval_index.py pin                  cache key and bytes still missing under data/processed
-    python scripts/ci/eval_index.py probe                exit 1 unless the bucket answers and holds the pinned files
-    python scripts/ci/eval_index.py download             fetch the missing files (billed), verified against the pin
+    python scripts/ci/eval_index.py download             fetch the missing files from Hugging Face (needs HF_TOKEN)
     python scripts/ci/eval_index.py check                exit 1 unless every file matches the pin
 
-``evals/index_pin.json`` names every file with its bucket generation, size and sha256. A new served index
-reaches CI only when that file is changed, so a run never downloads something nobody asked for, and an eval
-result always belongs to a known index. Why this exists: docs/ops/ci-index-cost.md.
+``evals/index_pin.json`` names every file with its size and sha256, and the private Hugging Face dataset and
+commit that hold the copy. A new served index reaches CI only when that file is changed, so an eval result always
+belongs to a known index. Nothing here can read the Cloud Storage bucket: docs/ops/ci-index-cost.md.
 """
 
 from __future__ import annotations
@@ -19,6 +18,8 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -83,37 +84,36 @@ def missing(pin: dict[str, Any], data: Path) -> list[dict[str, Any]]:
         return [f for f, b in zip(pin["files"], pool.map(bad, pin["files"]), strict=True) if b]
 
 
-def _bucket(pin: dict[str, Any]) -> Any:
-    # lazy: a cache hit needs neither the package nor credentials
-    from google.cloud import storage
+def fetch_from_hf(pin: dict[str, Any], key: str, folder: Path) -> Path:
+    """One file of the private dataset, at the pinned commit."""
+    token = os.environ.get("HF_TOKEN")
+    if not token:
+        raise SystemExit("::error::the secret HF_TOKEN is missing: the index comes from a private Hugging Face dataset")
+    from huggingface_hub import (
+        hf_hub_download,  # lazy: a cache hit needs neither the package nor the token
+    )
 
-    return storage.Client().bucket(pin["bucket"])
+    return Path(
+        hf_hub_download(
+            pin["repo"], key, repo_type="dataset", revision=pin["revision"], token=token, local_dir=folder
+        )
+    )
 
 
-def probe(pin: dict[str, Any], bucket: Any = None) -> list[str]:
-    """Keys the bucket no longer holds as pinned, from metadata only. Raises when the bucket does not answer."""
-    bucket = bucket or _bucket(pin)
-    return [
-        f["key"]
-        for f in pin["files"]
-        if (blob := bucket.get_blob(f["key"], generation=int(f["generation"]))) is None or blob.size != f["size"]
-    ]
-
-
-def download(pin: dict[str, Any], data: Path, bucket: Any = None) -> int:
-    """Fetch the missing files at their pinned generation; returns the bytes downloaded."""
+def download(
+    pin: dict[str, Any], data: Path, fetch: Callable[[dict[str, Any], str, Path], Path] = fetch_from_hf
+) -> int:
+    """Fetch the missing files, each verified before it is put in place; returns the bytes downloaded."""
     files = missing(pin, data)
-    if files:
-        bucket = bucket or _bucket(pin)
+    data.mkdir(parents=True, exist_ok=True)
     for f in files:
         target = data / f["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
-        part = target.with_name(target.name + ".part")
-        bucket.blob(f["key"], generation=int(f["generation"])).download_to_filename(str(part))
-        if part.stat().st_size != f["size"] or _sha256(part) != f["sha256"]:
-            part.unlink()
-            raise SystemExit(f"{f['key']} does not match evals/index_pin.json")
-        part.replace(target)
+        with tempfile.TemporaryDirectory(dir=data) as tmp:
+            part = fetch(pin, f["key"], Path(tmp))
+            if part.stat().st_size != f["size"] or _sha256(part) != f["sha256"]:
+                raise SystemExit(f"{f['key']} does not match evals/index_pin.json")
+            part.replace(target)
         print(f"downloaded {f['key']}: {f['size']:,} bytes")
     return sum(f["size"] for f in files)
 
@@ -128,7 +128,7 @@ def _output(**values: object) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("what", choices=("inputs", "pin", "probe", "download", "check"))
+    ap.add_argument("what", choices=("inputs", "pin", "download", "check"))
     ap.add_argument("--base", default="", help="compare the inputs with this revision (pull requests)")
     a = ap.parse_args(argv)
     if a.what == "inputs":
@@ -137,10 +137,6 @@ def main(argv: list[str] | None = None) -> int:
         _output(digest=inputs_digest(), changed="true" if changed else "false")
         return 0
     pin = load_pin()
-    if a.what == "probe":
-        for key in (gone := probe(pin)):
-            print(f"::error::{key} in the bucket is not the file in evals/index_pin.json: update the pin")
-        return 1 if gone else 0
     if a.what == "download":
         download(pin, DATA)
         return 0

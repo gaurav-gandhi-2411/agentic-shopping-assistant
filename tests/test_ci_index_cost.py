@@ -1,6 +1,6 @@
-"""CI must not pay for the search index on every run (docs/ops/ci-index-cost.md).
+"""CI must never pay for the search index (docs/ops/ci-index-cost.md).
 
-The index is 570 MB and lives in Mumbai: each download to a GitHub runner is billed. Hermetic: no network.
+It comes from the Actions cache or from a private Hugging Face dataset. Hermetic: no network.
 """
 
 from __future__ import annotations
@@ -25,7 +25,8 @@ import egress  # noqa: E402
 import eval_index as ei  # noqa: E402
 import fixture_index as fi  # noqa: E402
 
-GIB = 1024**3
+_GATE = "Without a cached index HF_TOKEN is needed (fail closed)"
+_LOAD = "Download the pinned index from Hugging Face (cache miss only)"
 
 
 @pytest.fixture(scope="module")
@@ -42,12 +43,14 @@ def _steps(ci: dict[str, Any], job: str) -> dict[str, dict[str, Any]]:
 # --- the workflow -------------------------------------------------------------------------------------
 
 
-def test_only_the_eval_job_can_reach_the_cloud(ci: dict[str, Any]) -> None:
+def test_no_job_can_reach_google_and_only_eval_gets_the_token(ci: dict[str, Any]) -> None:
     for name, job in ci["jobs"].items():
         text = json.dumps(job)
-        reaches = "google-github-actions" in text or "gs://" in text or "gcloud" in text
-        assert reaches == (name == "eval"), name
-        assert ("id-token" in job.get("permissions", {})) == (name == "eval"), name
+        assert not any(w in text for w in ("google-github-actions", "gs://", "gcloud", "secrets.WIF")), name
+        assert "id-token" not in job.get("permissions", {}), name
+        assert ("secrets.HF_TOKEN" in text) == (name == "eval"), name
+    holders = [n for n, s in _steps(ci, "eval").items() if "HF_TOKEN" in s.get("env", {})]
+    assert holders == [_GATE, _LOAD]  # never the steps that run the code under test
 
 
 def test_the_backend_job_tests_on_the_fixture_index(ci: dict[str, Any]) -> None:
@@ -56,26 +59,18 @@ def test_the_backend_job_tests_on_the_fixture_index(ci: dict[str, Any]) -> None:
     assert names.index("Export ONNX encoders (CPU torch, build-time only)") < build < names.index("Test")
 
 
-def test_a_download_needs_a_cache_miss_and_room_in_the_budget(ci: dict[str, Any]) -> None:
+def test_a_download_needs_a_cache_miss_and_the_token(ci: dict[str, Any]) -> None:
     order = [s.get("name") or s["uses"] for s in ci["jobs"]["eval"]["steps"]]
     steps = _steps(ci, "eval")
-    restore, plan = "Restore the index from the Actions cache", "Bucket download budget of the month"
-    record, load = "Record the download before it starts", "Download the pinned index (cache miss only)"
-    # a bucket that refuses must fail before the record, or failed runs would use up the month's limit
-    probe = "Check that the bucket answers and holds the pinned files"
-    assert order.index(plan) < order.index(probe) == order.index(record) - 1
-    assert steps[probe]["if"] == steps[record]["if"] == steps[load]["if"]
-    save, check = "Save the index to the Actions cache", "Check the index against its pin"
-    assert [order.index(n) for n in (restore, plan, record, load, check, save)] == sorted(
-        order.index(n) for n in (restore, plan, record, load, check, save)
-    )
-    for name in ("Authenticate to GCP (read-only, index bucket only)", record, load, save):
-        assert "steps.budget.outputs.need_bytes != '0'" in steps[name]["if"], name
-    assert steps[restore]["with"]["key"] == steps[save]["with"]["key"]
-    assert "steps.pin.outputs.key" in steps[restore]["with"]["key"]
+    restore, save = "Restore the index from the Actions cache", "Save the index to the Actions cache"
+    wanted = ["No bucket download this month", "Name the pinned index", restore, "What the cache left out", _GATE,
+              "Install dependencies", _LOAD, "Check the index against its pin", save]  # fmt: skip
+    assert [n for n in order if n in wanted] == wanted  # a missing token fails before the slow installation
+    for name in (_GATE, _LOAD, save):
+        assert steps[name]["if"] == "steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'", name
+    assert steps[restore]["with"]["key"] == steps[save]["with"]["key"] == "${{ steps.pin.outputs.key }}"
     assert "restore-keys" not in steps[restore]["with"]  # an older index is never "good enough"
-    assert "steps.budget.outputs.need_bytes" in steps[plan]["env"]["NEED"] and '--need "$NEED"' in steps[plan]["run"]
-    assert steps[probe]["run"] == "python scripts/ci/eval_index.py probe"
+    assert steps["No bucket download this month"]["run"] == "python scripts/ci/egress.py plan --need 0"
 
 
 def test_no_eval_step_may_fail_quietly(ci: dict[str, Any]) -> None:
@@ -94,7 +89,6 @@ def _run_step(ci: dict[str, Any], name: str, cwd: Path, **env: str) -> subproces
 
 
 NOT_CACHED = "index not cached; a maintainer must re-run after master's cache is warm"
-_GATE = "Without a cached index the bucket is needed (fail closed)"
 
 
 @pytest.mark.parametrize(
@@ -112,9 +106,10 @@ def test_without_index_and_secrets_the_eval_job_fails(
 ) -> None:
     """A required check that skipped its work must not be green, whoever opened the pull request."""
     done = _run_step(ci, _GATE, tmp_path, EVENT_NAME=event, PR_AUTHOR=author, PR_HEAD_REPO=head, THIS_REPO="o/r",
-                     WIF_PROVIDER=secret, WIF_SERVICE_ACCOUNT=secret)  # fmt: skip
+                     HF_TOKEN=secret)  # fmt: skip
     assert done.returncode == code
     assert (NOT_CACHED in done.stdout) == (event == "pull_request" and author != "owner")
+    assert ("the repository secret HF_TOKEN is missing" in done.stdout) == (code == 1 and NOT_CACHED not in done.stdout)
 
 
 def test_a_failed_backend_fails_eval_instead_of_skipping_it(ci: dict[str, Any]) -> None:
@@ -159,7 +154,6 @@ def test_no_working_eval_run_can_skip_its_checks(ci: dict[str, Any]) -> None:
     for name in ("Check the index against its pin", "ONNX equivalence gate", "Relevance regression gate",
                  "Index tests and statistical checks on the real index", "Save the green mark"):  # fmt: skip
         assert steps[name]["if"] == "steps.go.outputs.run == 'true'", name
-    assert steps[_GATE]["if"] == "steps.go.outputs.run == 'true' && steps.budget.outputs.need_bytes != '0'"
 
 
 def test_every_step_after_the_decision_obeys_it(ci: dict[str, Any]) -> None:
@@ -181,17 +175,10 @@ def test_superseded_runs_are_cancelled(ci: dict[str, Any]) -> None:
     assert "github.ref" in ci["concurrency"]["group"]
 
 
-def test_bytes_are_reported_on_every_eval_run_even_a_failed_one(ci: dict[str, Any]) -> None:
-    step = _steps(ci, "eval")["Report bytes downloaded from the bucket"]
-    assert "always()" in step["if"]
-    assert "egress.py report" in step["run"]
-
-
-def test_a_run_over_the_limit_does_not_leave_a_green_mark(ci: dict[str, Any]) -> None:
+def test_only_a_run_that_passed_everything_leaves_a_green_mark(ci: dict[str, Any]) -> None:
     """Otherwise re-running the failed job would find the mark, skip everything and pass."""
     steps = ci["jobs"]["eval"]["steps"]
-    assert steps[-1]["name"] == "Save the green mark" and "always()" not in steps[-1]["if"]
-    assert [s.get("name") for s in steps].index("Report bytes downloaded from the bucket") < len(steps) - 1
+    assert steps[-1]["name"] == "Save the green mark" and not any("always()" in s.get("if", "") for s in steps)
 
 
 # requires_ollama tests never run in CI.
@@ -345,12 +332,14 @@ def test_the_committed_pin_names_the_served_index() -> None:
         "clip.faiss", "clip_article_ids.npy",
     }  # fmt: skip
     assert all(len(f["sha256"]) == 64 and int(f["generation"]) > 0 for f in pin["files"])
+    assert len(pin["revision"]) == 40 and pin["repo"].endswith("/asa-ci-indices")  # a commit, never a branch
 
 
 def _pin(*files: tuple[str, bytes]) -> dict[str, Any]:
     return {
         "build_id": "b1",
-        "bucket": "bkt",
+        "repo": "o/ds",
+        "revision": "c" * 40,
         "files": [
             {"key": f"k/{p}", "path": p, "size": len(b), "generation": "7", "sha256": hashlib.sha256(b).hexdigest()}
             for p, b in files
@@ -373,51 +362,55 @@ def test_missing_lists_absent_and_altered_files(tmp_path: Path) -> None:
     assert [f["path"] for f in ei.missing(pin, tmp_path)] == ["u/b", "u/c"]
 
 
-class FakeBucket:
+class FakeHub:
+    """Writes what the dataset would return, like ``hf_hub_download(local_dir=...)``."""
+
     def __init__(self, data: dict[str, bytes]) -> None:
         self.data, self.asked = data, []
 
-    def blob(self, key: str, generation: int) -> Any:
-        self.asked.append((key, generation))
-        data = self.data[key]
-
-        class Blob:
-            def download_to_filename(self, name: str) -> None:
-                Path(name).write_bytes(data)
-
-        return Blob()
+    def __call__(self, pin: dict[str, Any], key: str, folder: Path) -> Path:
+        self.asked.append(key)
+        path = folder / key
+        path.parent.mkdir(parents=True)
+        path.write_bytes(self.data[key])
+        return path
 
 
-def test_probe_reads_metadata_and_names_a_replaced_file() -> None:
-    class Meta:
-        def get_blob(self, key: str, generation: int) -> Any:
-            assert generation == 7  # the pinned one, not whatever is newest
-            return None if key == "k/u/b" else type("Blob", (), {"size": 3})()
-
-    assert ei.probe(_pin(("u/a", b"one"), ("u/b", b"two"), ("u/c", b"four")), Meta()) == ["k/u/b", "k/u/c"]
-
-
-@pytest.mark.parametrize(("gone", "code"), [([], 0), (["k/u/b"], 1)])
-def test_the_probe_command_fails_when_a_file_is_gone(monkeypatch: pytest.MonkeyPatch, gone: list[str], code: int) -> None:
-    monkeypatch.setattr(ei, "probe", lambda pin: gone)
-    assert ei.main(["probe"]) == code
-
-
-def test_download_fetches_only_what_is_missing_at_the_pinned_generation(tmp_path: Path) -> None:
+def test_download_fetches_only_what_is_missing(tmp_path: Path) -> None:
     pin = _pin(("u/a", b"one"), ("u/b", b"two"))
     (tmp_path / "u").mkdir()
     (tmp_path / "u/a").write_bytes(b"one")
-    bucket = FakeBucket({"k/u/b": b"two"})
-    assert ei.download(pin, tmp_path, bucket) == 3
-    assert bucket.asked == [("k/u/b", 7)]
-    assert ei.missing(pin, tmp_path) == []
+    hub = FakeHub({"k/u/b": b"two"})
+    assert ei.download(pin, tmp_path, hub) == 3
+    assert hub.asked == ["k/u/b"] and ei.missing(pin, tmp_path) == []
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["u"]  # no temporary folder stays behind
 
 
 def test_a_download_that_does_not_match_the_pin_is_refused_and_not_left_behind(tmp_path: Path) -> None:
     pin = _pin(("u/a", b"one"))
     with pytest.raises(SystemExit, match="does not match"):
-        ei.download(pin, tmp_path, FakeBucket({"k/u/a": b"bad"}))
-    assert not (tmp_path / "u/a").exists()
+        ei.download(pin, tmp_path, FakeHub({"k/u/a": b"bad"}))
+    assert not (tmp_path / "u/a").exists() and sorted(p.name for p in tmp_path.iterdir()) == ["u"]
+
+
+def test_the_download_asks_for_the_pinned_commit_with_the_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    seen: dict[str, Any] = {}
+
+    def fake(repo: str, key: str, **kw: Any) -> str:
+        seen.update(kw, repo=repo, key=key)
+        return str(tmp_path / "x")
+
+    monkeypatch.setitem(sys.modules, "huggingface_hub", type("M", (), {"hf_hub_download": staticmethod(fake)}))
+    monkeypatch.setenv("HF_TOKEN", "t")
+    assert ei.fetch_from_hf(_pin(), "k/u/a", tmp_path) == tmp_path / "x"
+    assert seen == {"repo": "o/ds", "key": "k/u/a", "repo_type": "dataset", "revision": "c" * 40, "token": "t", "local_dir": tmp_path}
+
+
+def test_without_the_token_nothing_is_tried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    monkeypatch.setitem(sys.modules, "huggingface_hub", None)  # an import would fail: it must stop before
+    with pytest.raises(SystemExit, match="HF_TOKEN is missing"):
+        ei.fetch_from_hf(_pin(), "k/u/a", tmp_path)
 
 
 # --- the monthly budget ----------------------------------------------------------------------------------
@@ -448,19 +441,12 @@ def test_a_record_with_an_unreadable_size_stops_the_run() -> None:
         egress.month_total(lambda n: [_artifact("bucket-egress-lots-1-1-eval", "2026-12-02T00:00:00Z")], "2026-12")
 
 
-@pytest.mark.parametrize(
-    ("so_far", "need", "ok"),
-    [(0, 0, True), (5 * GIB - 1, 1, True), (5 * GIB, 1, False), (5 * GIB + 1, 0, False), (4 * GIB, 2 * GIB, False)],
-)
-def test_the_limit_is_five_gib_a_month(so_far: int, need: int, ok: bool) -> None:
-    assert egress.LIMIT == 5 * GIB
-    assert egress.within(so_far, need) is ok
-
-
-def test_plan_refuses_a_download_over_the_limit(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setattr(egress, "month_total", lambda page, month: 5 * GIB)
-    assert egress.main(["plan", "--need", "1"]) == 1
-    assert "::error" in capsys.readouterr().out
+@pytest.mark.parametrize(("so_far", "need", "code"), [(0, 0, 0), (0, 1, 1), (1, 0, 1), (570_423_096, 0, 1)])
+def test_the_limit_is_zero(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], so_far: int, need: int, code: int) -> None:
+    assert egress.LIMIT == 0
+    monkeypatch.setattr(egress, "month_total", lambda page, month: so_far)
+    assert egress.main(["plan", "--need", str(need)]) == code
+    assert ("::error" in capsys.readouterr().out) == bool(code)
 
 
 def test_an_unreadable_ledger_stops_the_download(monkeypatch: pytest.MonkeyPatch) -> None:

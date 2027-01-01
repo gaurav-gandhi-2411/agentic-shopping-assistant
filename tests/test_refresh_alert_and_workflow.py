@@ -197,7 +197,7 @@ def test_workflow_has_no_default_permissions_and_least_privilege_per_job(wf: dic
     jobs = wf["jobs"]
     assert jobs["build"]["permissions"] == {"contents": "read", "actions": "read"}  # no cloud identity
     assert jobs["publish"]["permissions"] == {"contents": "read", "id-token": "write"}
-    assert jobs["seed"]["permissions"] == {"contents": "read", "id-token": "write"}
+    assert jobs["seed"]["permissions"] == {"contents": "read"}  # no cloud identity: it reads the Hugging Face copy
     assert jobs["alert"]["permissions"] == {"contents": "read", "issues": "write"}
     holders = [n for n, j in jobs.items() if "issues" in (j.get("permissions") or {})]
     assert holders == ["rollout", "alert"]  # rollout only forwards it to the revision-count job
@@ -225,6 +225,8 @@ def test_build_job_holds_no_cloud_identity_and_never_publishes(wf: dict[str, Any
     # the publish=true guards run before anything is fetched
     validate = next(s for s in build["steps"] if s.get("name") == "Validate inputs")["run"]
     assert "refs/heads/master" in validate and "embedder=real" in validate and "stores must be empty" in validate
+    # publishing stays off until a published build also reaches the copy the next run starts from
+    assert "publish=true is switched off" in validate
 
 
 def test_publish_flag_only_when_publish_input_is_true_and_bucket_only_on_master(
@@ -236,11 +238,12 @@ def test_publish_flag_only_when_publish_input_is_true_and_bucket_only_on_master(
     assert run.index("FLAGS+=(--publish)") < run.index("refresh_index.py")
     assert '"$GITHUB_REF" = "refs/heads/master"' in run and "--local-store" in run  # branch: no cloud
     auth = next(s for s in job["steps"] if s.get("id") == "auth")
-    assert auth["if"] == "github.ref == 'refs/heads/master'"
+    assert auth["if"] == "inputs.publish == true && github.ref == 'refs/heads/master'"
+    assert run.index('--bucket "$BUCKET"') < run.index("elif") < run.index("STORE=(--hf)")  # a dry run: no bucket
 
 
 def test_missing_publisher_identity_fails_clearly_and_never_falls_back(wf: dict[str, Any]) -> None:
-    for name in ("seed", "publish"):
+    for name in ("publish",):
         steps = wf["jobs"][name]["steps"]
         auth = next(s for s in steps if s.get("id") == "auth")
         assert auth["with"]["service_account"] == "${{ env.PUBLISHER_SA }}"
@@ -248,6 +251,22 @@ def test_missing_publisher_identity_fails_clearly_and_never_falls_back(wf: dict[
         assert "steps.auth.outcome != 'success'" in fail["if"] and "exit 1" in fail["run"]
         assert "DEPLOYER_SA" not in str(steps)  # no second identity anywhere in these jobs
     assert "stylemaitri-index-publisher@" in wf["env"]["PUBLISHER_SA"]
+
+
+def test_the_seed_comes_from_the_cache_or_hugging_face(wf: dict[str, Any]) -> None:
+    steps = wf["jobs"]["seed"]["steps"]
+    names = [s.get("name") or s["uses"] for s in steps]
+    wanted = ["HF_TOKEN must be set (no fallback to Cloud Storage)", "Name the pinned index", "Restore the index from the Actions cache",
+              "What the cache left out", "Download the rest from Hugging Face", "Save the index to the Actions cache",
+              "Seed the previous state from the newest build, else the served legacy layout (read-only)"]  # fmt: skip
+    assert [n for n in names if n in wanted] == wanted and names[0] == wanted[0]
+    assert not any("continue-on-error" in s or "auth@" in s.get("uses", "") for s in steps)
+    by = dict(zip(names, steps, strict=True))
+    assert "seed_from_bucket.py --hf" in by[wanted[6]]["run"]
+    ci = yaml.safe_load((WF.parent / "ci.yml").read_text(encoding="utf-8"))["jobs"]["eval"]["steps"]
+    shared = next(s for s in ci if s.get("name") == wanted[2])["with"]
+    assert by[wanted[2]]["with"] == by[wanted[5]]["with"] == shared  # one cache entry for both workflows
+    assert {n for n, s in by.items() if "HF_TOKEN" in s.get("env", {})} == {wanted[0], wanted[4], wanted[6]}
 
 
 def test_rollout_is_unreachable_without_publish_and_a_published_build(wf: dict[str, Any]) -> None:
@@ -272,11 +291,12 @@ def test_large_drop_alert_is_rendered_in_build_and_opened_only_by_the_alert_job(
     assert "--issue-json state_dl/issue.json" in run and "R_BUILD" in run
 
 
-def test_no_workflow_secret_is_read_besides_the_token_and_the_two_deploy_secrets() -> None:
+def test_no_other_workflow_secret_is_read() -> None:
     text = WF.read_text(encoding="utf-8")
     # + the two read-only CI index reader secrets, forwarded to deploy.yml's index-preflight (MED-2)
     for allowed in (
         "secrets.GITHUB_TOKEN",
+        "secrets.HF_TOKEN",  # the private copy of the index
         "secrets.GCP_DEPLOY_WIF_PROVIDER",
         "secrets.GCP_DEPLOY_SERVICE_ACCOUNT",
         "secrets.WIF_PROVIDER",

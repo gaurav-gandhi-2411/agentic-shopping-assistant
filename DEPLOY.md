@@ -1055,13 +1055,13 @@ pinned builds, create-only publish, rollout through the existing deploy machiner
 
 ```
 catalogue-refresh.yml (workflow_dispatch only; the daily schedule is a later PR)
-  seed       master only: previous state from the newest published build (read-only)     publisher SA (read)
+  seed       master only: previous state from the private Hugging Face copy (HF_TOKEN)   NO cloud identity
   build      fetch (delta_fetch, paced) -> build (incremental_build) -> export the        NO cloud identity
              served layout (state_to_build_dir); refused sitemap drops rendered to issue.json
   publish    orchestrator gates (fetch gate, manifest, +-30 % total, per-store drop) ->   publisher SA
-             create-only upload of builds/<id>/ ONLY when publish=true (master)
+             create-only upload of builds/<id>/ ONLY when publish=true (master; switched off for now)
   preflight  previous revision's pinned build still in the bucket (else refuse + alert)  deployer SA (Cloud Run read)
-                                                                                         + publisher SA (bucket read)
+                                                                                         + publisher SA (bucket listing)
   rollout    deploy.yml, index_build_id=<id>: same image, new revision pinned to <id>,   deployer SA (unchanged rights)
              no-traffic tag -> smoke on the tag URL (/readyz: source=build,
              loaded_build_id==<id>, age_hours<36) -> shift 100% -> post-shift check
@@ -1102,9 +1102,9 @@ nothing falls back to another identity. No repo variables are needed (the old `R
 
 **Run it by hand.** `gh workflow run catalogue-refresh.yml` is a DRY RUN (`publish=false`, the
 default): fetch, build, export, validate, artifacts only; no cloud write, no rollout, no alert. On a
-branch it also has no cloud read (the publisher's WIF provider allows only master), so the gates run
-against an empty store (count gates skipped: plumbing only). On master it reads the bucket (seed and
-previous manifest). `-f publish=true` (master only, embedder=real, every store) publishes and rolls out.
+branch the gates run against an empty store (count gates skipped: plumbing only). On master it reads the
+private Hugging Face copy (seed and previous manifest; secret `HF_TOKEN`), never the bucket:
+`docs/ops/ci-index-cost.md`. `-f publish=true` is refused until a published build also reaches that copy.
 Resume a partial crawl with `-f prev_run_id=<run id>`.
 
 **What a failed refresh looks like.** A red run; the step summary shows the JSON summary
