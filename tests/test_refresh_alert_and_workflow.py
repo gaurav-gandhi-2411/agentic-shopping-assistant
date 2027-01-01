@@ -256,17 +256,18 @@ def test_missing_publisher_identity_fails_clearly_and_never_falls_back(wf: dict[
 def test_the_seed_comes_from_the_cache_or_hugging_face(wf: dict[str, Any]) -> None:
     steps = wf["jobs"]["seed"]["steps"]
     names = [s.get("name") or s["uses"] for s in steps]
-    wanted = ["HF_TOKEN must be set (no fallback to Cloud Storage)", "Name the pinned index", "Restore the index from the Actions cache",
-              "What the cache left out", "Download the rest from Hugging Face", "Save the index to the Actions cache",
+    wanted = ["HF_TOKEN must be set (no fallback to Cloud Storage)", "Name the pinned index", "Restore the encrypted index from the Actions cache",
+              "Decrypt the cached index", "Download the rest from Hugging Face", "Encrypt the index for the cache",
+              "Save the encrypted index to the Actions cache",
               "Seed the previous state from the newest build, else the served legacy layout (read-only)"]  # fmt: skip
     assert [n for n in names if n in wanted] == wanted and names[0] == wanted[0]
     assert not any("continue-on-error" in s or "auth@" in s.get("uses", "") for s in steps)
     by = dict(zip(names, steps, strict=True))
-    assert "seed_from_bucket.py --hf" in by[wanted[6]]["run"]
+    assert "seed_from_bucket.py --hf" in by[wanted[7]]["run"]
     ci = yaml.safe_load((WF.parent / "ci.yml").read_text(encoding="utf-8"))["jobs"]["eval"]["steps"]
     shared = next(s for s in ci if s.get("name") == wanted[2])["with"]
-    assert by[wanted[2]]["with"] == by[wanted[5]]["with"] == shared  # one cache entry for both workflows
-    assert {n for n, s in by.items() if "HF_TOKEN" in s.get("env", {})} == {wanted[0], wanted[4], wanted[6]}
+    assert by[wanted[2]]["with"] == by[wanted[6]]["with"] == shared  # one cache entry for both workflows
+    assert {n for n, s in by.items() if "HF_TOKEN" in s.get("env", {})} == {wanted[i] for i in (0, 1, 3, 4, 5, 7)}
 
 
 def test_rollout_is_unreachable_without_publish_and_a_published_build(wf: dict[str, Any]) -> None:

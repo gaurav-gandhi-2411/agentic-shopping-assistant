@@ -17,7 +17,7 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
 | Job | Index | Google identity |
 |---|---|---|
 | CI `backend` | fixture index: 272 committed fixture rows, built in seconds by `scripts/ci/fixture_index.py` | none |
-| CI `eval` | the real index named in `evals/index_pin.json`: Actions cache, else Hugging Face | none |
+| CI `eval` | the real index named in `evals/index_pin.json`: Actions cache (encrypted), else Hugging Face | none |
 | Refresh `seed` | the same cache entry, else Hugging Face; later builds from Hugging Face | none |
 | Refresh `publish`, publish=false | the previous build's manifest from Hugging Face | none |
 | Refresh `preflight` | manifest from Hugging Face; the bucket is only listed | deployer, publisher |
@@ -44,12 +44,15 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
   The job itself always runs and decides; if `backend` failed, it fails too (a skipped job would count as passed). In these
   two cases, and only these, it is green without running a check. The second rests on an earlier green run of the
   same files; the first only shows that the pull request changes nothing that eval reads, not that master itself was green.
-- **Dependabot and fork pull requests.** They get no secrets. With the index in master's cache
-  they run every check. Without it `eval` fails: "index not cached; a maintainer must re-run after master's cache is
-  warm". A green mark does not count for them: code of an earlier commit could have saved it.
-- **Warming master's cache.** Start the CI workflow by hand on master (Actions > CI > Run workflow). It does not
-  deploy. Then re-run the failed pull request. If the pin on master changed since that run, update the branch instead.
-  If the pull request changes the pin itself, or if `backend` is red on master, a maintainer takes the change over into a branch of this repository.
+- **Dependabot pull requests** get `HF_TOKEN` from the separate list of Dependabot secrets and run every check. A green mark
+  does not count for them or for forks: code of an earlier commit could have saved it.
+- **Fork pull requests** get no secrets, so they can read neither the dataset nor the cache. If they change something that
+  eval reads, `eval` fails: "a fork pull request cannot read the private index". A maintainer takes the change over into a branch of
+  this repository.
+- **The token and new dependencies.** In `eval` each step that gets the token runs before `requirements.txt` is installed, so a
+  package that a pull request brings in never runs next to it.
+- **Filling master's cache by hand.** Start the CI workflow on master (Actions > CI > Run workflow). It does not deploy. It is only
+  faster, never necessary: without the entry a run downloads from Hugging Face.
 
 ## A new pinned index
 
@@ -58,12 +61,14 @@ Upload the files to the dataset from a local copy that matches the served index,
 
 ## The Actions cache
 
-- The seven files are 570 MB, at most 0.53 GiB of the repository's 10 GB. The cache key is the build id plus a digest
-  of the pinned checksums.
+- **Encrypted.** Anyone who can open a pull request can read master's cache, so only ciphertext goes in (AES-256-GCM,
+  `scripts/ci/eval_index.py`). The key is derived from `HF_TOKEN`. A wrong key, or a damaged file, counts as a cache miss.
+- **A new token** makes a new entry: the name holds a fingerprint of the token, next to the build id and a digest of the
+  pinned checksums. Delete the old entry then. After a leak of the token the old entry must be deleted at once.
+- The seven files are 570 MB, at most 0.53 GiB of the repository's 10 GB.
 - GitHub removes an entry that nobody read for 7 days, and the least recently read entries when the repository passes
   10 GB. The next run then downloads from Hugging Face again, at no cost.
-- **The cache is less private than the dataset.** Anyone who can open a pull request can read master's cache. The index
-  holds product data from public shop pages, including rows of four stores that the site does not show.
+- The index holds product data from public shop pages, including rows of four stores that the site does not show.
 
 ## Expected cost
 

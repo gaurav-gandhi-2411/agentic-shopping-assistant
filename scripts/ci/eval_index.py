@@ -1,13 +1,18 @@
-"""The search index CI evaluates against: pinned in the repository, kept in the Actions cache.
+"""The search index CI evaluates against: pinned in the repository, kept encrypted in the Actions cache.
 
     python scripts/ci/eval_index.py inputs [--base REV]  digest of the eval inputs, and whether any changed
-    python scripts/ci/eval_index.py pin                  cache key and bytes still missing under data/processed
+    python scripts/ci/eval_index.py pin                  name of the cache entry (needs HF_TOKEN)
+    python scripts/ci/eval_index.py decrypt              cache -> data/processed; bytes still missing (needs HF_TOKEN)
     python scripts/ci/eval_index.py download             fetch the missing files from Hugging Face (needs HF_TOKEN)
     python scripts/ci/eval_index.py check                exit 1 unless every file matches the pin
+    python scripts/ci/eval_index.py encrypt              data/processed -> cache (needs HF_TOKEN)
 
 ``evals/index_pin.json`` names every file with its size and sha256, and the private Hugging Face dataset and
 commit that hold the copy. A new served index reaches CI only when that file is changed, so an eval result always
 belongs to a known index. Nothing here can read the Cloud Storage bucket: docs/ops/ci-index-cost.md.
+
+Anyone who can open a pull request can read master's cache entries, so only ciphertext goes in. Fork pull requests
+get no secrets and therefore no key.
 """
 
 from __future__ import annotations
@@ -27,6 +32,8 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 PIN = ROOT / "evals" / "index_pin.json"
 DATA = ROOT / "data" / "processed"
+SEALED = DATA / "index-cache"  # the only index folder the workflows may hand to actions/cache
+_NONCE = 12
 
 # Paths no eval step and no index test reads. Everything else counts, so a new folder is an input until listed.
 _NOT_INPUTS = ("docs/", "reports/", "frontend/", "ops/", ".github/")
@@ -62,10 +69,71 @@ def load_pin(path: Path = PIN) -> dict[str, Any]:
     return pin
 
 
-def cache_key(pin: dict[str, Any]) -> str:
-    """The build id, plus a digest of the pinned files so that two indexes never share a key."""
+def _token() -> str:
+    if not (token := os.environ.get("HF_TOKEN", "").strip()):
+        raise SystemExit("::error::the secret HF_TOKEN is missing: it opens the index, in the cache and on Hugging Face")
+    return token
+
+
+def _derive(token: str, purpose: str) -> bytes:
+    """32 bytes from the token (a long random string, so no slow password hash is needed), separate per purpose."""
+    # lazy imports: `inputs` runs before the package is installed
+    from cryptography.hazmat.primitives.hashes import SHA256
+    from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+    return HKDF(algorithm=SHA256(), length=32, salt=None, info=f"asa-ci-index/1/{purpose}".encode()).derive(token.encode())
+
+
+def cache_key(pin: dict[str, Any], token: str) -> str:
+    """Build id, a digest of the pinned files, and a fingerprint of the token: entries cannot be overwritten, so a
+    new token needs a new entry. The fingerprint is public and says nothing about the encryption key."""
     files = json.dumps([[f["path"], f["sha256"]] for f in pin["files"]])
-    return f"search-index-{pin['build_id']}-{hashlib.sha256(files.encode()).hexdigest()[:16]}"
+    digest = hashlib.sha256(files.encode()).hexdigest()[:16]
+    return f"search-index-enc1-{pin['build_id']}-{digest}-{_derive(token, 'name').hex()[:16]}"
+
+
+def _sealed(f: dict[str, Any], sealed: Path) -> tuple[Path, bytes]:
+    """Where a file lies encrypted (named by path: two pinned files have the same content), and the data its
+    ciphertext is bound to, so that files cannot be swapped."""
+    return sealed / (f["path"].replace("/", "__") + ".enc"), f"{f['path']}\0{f['sha256']}".encode()
+
+
+def encrypt(pin: dict[str, Any], data: Path, sealed: Path, token: str) -> None:
+    """AES-256-GCM, a fresh nonce per file. Refuses an index that does not match the pin."""
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    if missing(pin, data):
+        raise SystemExit("::error::the index does not match evals/index_pin.json: nothing is cached")
+    sealed.mkdir(parents=True, exist_ok=True)
+    box = AESGCM(_derive(token, "encryption"))
+    for f in pin["files"]:
+        path, bound = _sealed(f, sealed)
+        nonce = os.urandom(_NONCE)
+        path.write_bytes(nonce + box.encrypt(nonce, (data / f["path"]).read_bytes(), bound))
+
+
+def decrypt(pin: dict[str, Any], data: Path, sealed: Path, token: str) -> int:
+    """Put back what the cache holds and the token opens; returns the number of files. Anything else counts as absent."""
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    box = AESGCM(_derive(token, "encryption"))
+    done = 0
+    for f in pin["files"]:
+        path, bound = _sealed(f, sealed)
+        if not path.is_file():
+            continue
+        blob = path.read_bytes()
+        try:
+            plain = box.decrypt(blob[:_NONCE], blob[_NONCE:], bound)
+        except (InvalidTag, ValueError):  # another token, or a damaged file
+            print(f"cached {f['path']} cannot be decrypted with this HF_TOKEN")
+            continue
+        target = data / f["path"]
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(plain)
+        done += 1
+    return done
 
 
 def _sha256(path: Path) -> str:
@@ -86,12 +154,8 @@ def missing(pin: dict[str, Any], data: Path) -> list[dict[str, Any]]:
 
 def fetch_from_hf(pin: dict[str, Any], key: str, folder: Path) -> Path:
     """One file of the private dataset, at the pinned commit."""
-    token = os.environ.get("HF_TOKEN")
-    if not token:
-        raise SystemExit("::error::the secret HF_TOKEN is missing: the index comes from a private Hugging Face dataset")
-    from huggingface_hub import (
-        hf_hub_download,  # lazy: a cache hit needs neither the package nor the token
-    )
+    token = _token()
+    from huggingface_hub import hf_hub_download  # lazy: a cache hit does not need the package
 
     try:
         path = hf_hub_download(
@@ -132,7 +196,7 @@ def _output(**values: object) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
-    ap.add_argument("what", choices=("inputs", "pin", "download", "check"))
+    ap.add_argument("what", choices=("inputs", "pin", "decrypt", "download", "check", "encrypt"))
     ap.add_argument("--base", default="", help="compare the inputs with this revision (pull requests)")
     a = ap.parse_args(argv)
     if a.what == "inputs":
@@ -141,13 +205,20 @@ def main(argv: list[str] | None = None) -> int:
         _output(digest=inputs_digest(), changed="true" if changed else "false")
         return 0
     pin = load_pin()
+    if a.what == "pin":
+        _output(key=cache_key(pin, _token()))
+        return 0
+    if a.what == "encrypt":
+        encrypt(pin, DATA, SEALED, _token())
+        return 0
+    if a.what == "decrypt":
+        print(f"from the cache: {decrypt(pin, DATA, SEALED, _token())} of {len(pin['files'])} files")
+        _output(need_bytes=sum(f["size"] for f in missing(pin, DATA)))
+        return 0
     if a.what == "download":
-        download(pin, DATA)
+        print(f"from Hugging Face: {download(pin, DATA):,} bytes")
         return 0
     left = missing(pin, DATA)
-    if a.what == "pin":
-        _output(key=cache_key(pin), need_bytes=sum(f["size"] for f in left))
-        return 0
     for f in left:
         print(f"::error::data/processed/{f['path']} is missing or differs from evals/index_pin.json")
     return 1 if left else 0

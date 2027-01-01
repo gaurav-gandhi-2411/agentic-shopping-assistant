@@ -138,22 +138,24 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      # The same cache entry as CI's eval job: its key is a digest of the pinned checksums.
+      # The same encrypted cache entry as CI's eval job.
       - name: Name the pinned index
         id: pin
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python scripts/ci/eval_index.py pin
 
-      - name: Restore the index from the Actions cache
+      - name: Restore the encrypted index from the Actions cache
         uses: actions/cache/restore@v6
         with:
-          path: |
-            data/processed/unified
-            data/processed/clip/unified
+          path: data/processed/index-cache
           key: ${{ steps.pin.outputs.key }}
 
-      - name: What the cache left out
+      - name: Decrypt the cached index
         id: left
-        run: python scripts/ci/eval_index.py pin
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py decrypt
 
       - name: Download the rest from Hugging Face
         if: steps.left.outputs.need_bytes != '0'
@@ -161,13 +163,17 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python scripts/ci/eval_index.py download
 
-      - name: Save the index to the Actions cache
+      - name: Encrypt the index for the cache
+        if: steps.left.outputs.need_bytes != '0'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py encrypt
+
+      - name: Save the encrypted index to the Actions cache
         if: steps.left.outputs.need_bytes != '0'
         uses: actions/cache/save@v6
         with:
-          path: |
-            data/processed/unified
-            data/processed/clip/unified
+          path: data/processed/index-cache
           key: ${{ steps.pin.outputs.key }}
 
       - name: Seed the previous state from the newest build, else the served legacy layout (read-only)

@@ -25,8 +25,9 @@ import egress  # noqa: E402
 import eval_index as ei  # noqa: E402
 import fixture_index as fi  # noqa: E402
 
-_GATE = "Without a cached index HF_TOKEN is needed (fail closed)"
+_GATE = "HF_TOKEN is needed (fail closed)"
 _LOAD = "Download the pinned index from Hugging Face (cache miss only)"
+_OPEN, _SEAL = "Decrypt the cached index", "Encrypt the index for the cache"
 
 
 @pytest.fixture(scope="module")
@@ -50,7 +51,9 @@ def test_no_job_can_reach_google_and_only_eval_gets_the_token(ci: dict[str, Any]
         assert "id-token" not in job.get("permissions", {}), name
         assert ("secrets.HF_TOKEN" in text) == (name == "eval"), name
     holders = [n for n, s in _steps(ci, "eval").items() if "HF_TOKEN" in s.get("env", {})]
-    assert holders == [_GATE, _LOAD]  # never the steps that run the code under test
+    assert holders == [_GATE, "Name the pinned index", _OPEN, _LOAD, _SEAL]
+    names = [s.get("name") for s in ci["jobs"]["eval"]["steps"]]
+    assert names.index(_SEAL) < names.index("Install dependencies")  # no new dependency ever runs next to the token
 
 
 def test_the_backend_job_tests_on_the_fixture_index(ci: dict[str, Any]) -> None:
@@ -62,15 +65,29 @@ def test_the_backend_job_tests_on_the_fixture_index(ci: dict[str, Any]) -> None:
 def test_a_download_needs_a_cache_miss_and_the_token(ci: dict[str, Any]) -> None:
     order = [s.get("name") or s["uses"] for s in ci["jobs"]["eval"]["steps"]]
     steps = _steps(ci, "eval")
-    restore, save = "Restore the index from the Actions cache", "Save the index to the Actions cache"
-    wanted = ["No bucket download this month", "Name the pinned index", restore, "What the cache left out", _GATE,
-              "Install dependencies", _LOAD, "Check the index against its pin", save]  # fmt: skip
-    assert [n for n in order if n in wanted] == wanted  # a missing token fails before the slow installation
-    for name in (_GATE, _LOAD, save):
+    restore, save = "Restore the encrypted index from the Actions cache", "Save the encrypted index to the Actions cache"
+    wanted = ["No bucket download this month", _GATE, "Install what opens the index", "Name the pinned index", restore,
+              _OPEN, _LOAD, "Check the index against its pin", _SEAL, save, "Install dependencies"]  # fmt: skip
+    assert [n for n in order if n in wanted] == wanted
+    for name in (_LOAD, _SEAL, save):
         assert steps[name]["if"] == "steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'", name
-    assert steps[restore]["with"]["key"] == steps[save]["with"]["key"] == "${{ steps.pin.outputs.key }}"
-    assert "restore-keys" not in steps[restore]["with"]  # an older index is never "good enough"
+    assert steps[restore]["with"] == steps[save]["with"]
+    assert steps[restore]["with"]["key"] == "${{ steps.pin.outputs.key }}"  # no restore-keys: an older index never does
     assert steps["No bucket download this month"]["run"] == "python scripts/ci/egress.py plan --need 0"
+
+
+def test_no_workflow_caches_or_uploads_the_index_unencrypted() -> None:
+    """Anyone who can open a pull request can read a cache of master, and anyone with an account an artifact."""
+    assert ei.SEALED.relative_to(ROOT).as_posix() == "data/processed/index-cache"
+    seen = 0
+    for path in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+        for job in yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"].values():
+            for step in job.get("steps", []):
+                if "actions/cache" in step.get("uses", "") or "upload-artifact" in step.get("uses", ""):
+                    for line in str(step["with"]["path"]).split():
+                        assert line.startswith("data/processed/index-cache") or not line.startswith(("data", ".", "/")), (path.name, line)
+                        seen += line == "data/processed/index-cache"
+    assert seen == 4
 
 
 def test_no_eval_step_may_fail_quietly(ci: dict[str, Any]) -> None:
@@ -88,28 +105,32 @@ def _run_step(ci: dict[str, Any], name: str, cwd: Path, **env: str) -> subproces
     return subprocess.run([bash, "-e", "step.sh"], cwd=cwd, env=full, capture_output=True, text=True, check=False)
 
 
-NOT_CACHED = "index not cached; a maintainer must re-run after master's cache is warm"
+_WHY = {
+    "fork": "a fork pull request cannot read the private index",
+    "bot": "the Dependabot secret HF_TOKEN is missing",
+    "repo": "the repository secret HF_TOKEN is missing",
+}
 
 
 @pytest.mark.parametrize(
-    ("event", "author", "head", "secret", "code"),
+    ("event", "author", "head", "secret", "why"),
     [
-        ("pull_request", "dependabot[bot]", "o/r", "", 1),
-        ("pull_request", "someone", "fork/r", "", 1),
-        ("pull_request", "owner", "o/r", "", 1),
-        ("push", "", "", "", 1),
-        ("pull_request", "owner", "o/r", "x", 0),
+        ("pull_request", "dependabot[bot]", "o/r", "", "bot"),
+        ("pull_request", "someone", "fork/r", "", "fork"),
+        ("pull_request", "owner", "o/r", "", "repo"),
+        ("push", "", "", "", "repo"),
+        ("pull_request", "owner", "o/r", "x", ""),
+        ("pull_request", "dependabot[bot]", "o/r", "x", ""),
     ],
 )
-def test_without_index_and_secrets_the_eval_job_fails(
-    ci: dict[str, Any], tmp_path: Path, event: str, author: str, head: str, secret: str, code: int
+def test_without_the_secret_the_eval_job_fails(
+    ci: dict[str, Any], tmp_path: Path, event: str, author: str, head: str, secret: str, why: str
 ) -> None:
     """A required check that skipped its work must not be green, whoever opened the pull request."""
     done = _run_step(ci, _GATE, tmp_path, EVENT_NAME=event, PR_AUTHOR=author, PR_HEAD_REPO=head, THIS_REPO="o/r",
                      HF_TOKEN=secret)  # fmt: skip
-    assert done.returncode == code
-    assert (NOT_CACHED in done.stdout) == (event == "pull_request" and author != "owner")
-    assert ("the repository secret HF_TOKEN is missing" in done.stdout) == (code == 1 and NOT_CACHED not in done.stdout)
+    assert done.returncode == (1 if why else 0)
+    assert [k for k, text in _WHY.items() if text in done.stdout] == ([why] if why else [])
 
 
 def test_a_failed_backend_fails_eval_instead_of_skipping_it(ci: dict[str, Any]) -> None:
@@ -349,9 +370,83 @@ def _pin(*files: tuple[str, bytes]) -> dict[str, Any]:
 
 def test_the_cache_key_changes_with_any_pinned_file() -> None:
     a, b = _pin(("u/x", b"one")), _pin(("u/x", b"two"))
-    assert ei.cache_key(a) != ei.cache_key(b)
-    assert ei.cache_key(a).startswith("search-index-b1-")
-    assert ei.cache_key(a) == ei.cache_key(json.loads(json.dumps(a)))
+    assert ei.cache_key(a, "t1") != ei.cache_key(b, "t1")
+    assert ei.cache_key(a, "t1") != ei.cache_key(a, "t2")  # a new token gets its own entry
+    assert ei.cache_key(a, "t1").startswith("search-index-enc1-b1-")
+    assert ei.cache_key(a, "t1") == ei.cache_key(json.loads(json.dumps(a)), "t1")
+
+
+def test_the_cache_name_gives_nothing_away_about_the_key() -> None:
+    name = ei.cache_key(_pin(), "a-token")
+    assert "a-token" not in name and ei._derive("a-token", "encryption").hex()[:16] not in name
+
+
+@pytest.fixture
+def cached(tmp_path: Path) -> tuple[dict[str, Any], Path]:
+    """Two files, encrypted with the token 'right'."""
+    pin = _pin(("u/a", b"first file"), ("v/b", b"second file"))
+    for p, b in (("u/a", b"first file"), ("v/b", b"second file")):
+        (tmp_path / "data" / p).parent.mkdir(parents=True)
+        (tmp_path / "data" / p).write_bytes(b)
+    ei.encrypt(pin, tmp_path / "data", tmp_path / "sealed", "right")
+    return pin, tmp_path
+
+
+def test_the_right_token_restores_every_file(cached: tuple[dict[str, Any], Path]) -> None:
+    pin, tmp = cached
+    assert ei.decrypt(pin, tmp / "new", tmp / "sealed", "right") == 2
+    assert ei.missing(pin, tmp / "new") == []
+
+
+def test_a_wrong_token_restores_nothing(cached: tuple[dict[str, Any], Path]) -> None:
+    pin, tmp = cached
+    assert ei.decrypt(pin, tmp / "new", tmp / "sealed", "wrong") == 0
+    assert not (tmp / "new").exists()
+
+
+def test_the_cache_holds_no_plain_text_and_never_the_same_bytes_twice(cached: tuple[dict[str, Any], Path]) -> None:
+    pin, tmp = cached
+    first = {p.name: p.read_bytes() for p in (tmp / "sealed").iterdir()}
+    assert len(first) == 2 and not any(b"file" in b for b in first.values())
+    ei.encrypt(pin, tmp / "data", tmp / "sealed", "right")
+    assert all(p.read_bytes() != first[p.name] for p in (tmp / "sealed").iterdir())
+
+
+@pytest.mark.parametrize("damage", ["flip", "cut", "swap"])
+def test_damaged_or_swapped_cache_files_count_as_absent(cached: tuple[dict[str, Any], Path], damage: str) -> None:
+    pin, tmp = cached
+    one, two = tmp / "sealed/u__a.enc", tmp / "sealed/v__b.enc"
+    good = one.read_bytes()
+    one.write_bytes({"flip": good[:-1] + bytes([good[-1] ^ 1]), "cut": good[:5], "swap": two.read_bytes()}[damage])
+    assert ei.decrypt(pin, tmp / "new", tmp / "sealed", "right") == 1
+    assert [f["path"] for f in ei.missing(pin, tmp / "new")] == ["u/a"]
+
+
+def test_two_files_with_the_same_content_are_both_restored(tmp_path: Path) -> None:
+    """The real index has such a pair: the article ids of the text and of the image vectors."""
+    pin = _pin(("u/ids", b"same"), ("v/ids", b"same"))
+    for f in pin["files"]:
+        (tmp_path / "data" / f["path"]).parent.mkdir(parents=True)
+        (tmp_path / "data" / f["path"]).write_bytes(b"same")
+    ei.encrypt(pin, tmp_path / "data", tmp_path / "sealed", "t")
+    assert ei.decrypt(pin, tmp_path / "new", tmp_path / "sealed", "t") == 2
+    assert ei.missing(pin, tmp_path / "new") == []
+
+
+def test_an_index_that_differs_from_the_pin_is_never_cached(cached: tuple[dict[str, Any], Path]) -> None:
+    pin, tmp = cached
+    (tmp / "data/u/a").write_bytes(b"other")
+    with pytest.raises(SystemExit, match="nothing is cached"):
+        ei.encrypt(pin, tmp / "data", tmp / "sealed2", "right")
+    assert not (tmp / "sealed2").exists()
+
+
+@pytest.mark.parametrize("command", ["pin", "encrypt", "decrypt", "download"])
+def test_no_command_opens_the_index_without_the_token(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str) -> None:
+    monkeypatch.setenv("HF_TOKEN", " ")
+    monkeypatch.setattr(ei, "DATA", tmp_path)
+    with pytest.raises(SystemExit, match="HF_TOKEN is missing"):
+        ei.main([command])
 
 
 def test_missing_lists_absent_and_altered_files(tmp_path: Path) -> None:

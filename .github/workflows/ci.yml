@@ -1,8 +1,8 @@
 name: CI
 
 # COST: no job may download from Cloud Storage; every byte would be billed (docs/ops/ci-index-cost.md, guarded by
-# tests/test_no_bucket_downloads.py). `eval` takes the 570 MB search index from the Actions cache, and on a cache
-# miss from a private Hugging Face dataset, which is free and needs the secret HF_TOKEN. No job here has a Google
+# tests/test_no_bucket_downloads.py). `eval` takes the 570 MB search index, encrypted, from the Actions cache, and on a
+# miss from a private Hugging Face dataset, which is free. Both need the secret HF_TOKEN. No job here has a Google
 # identity. State the expected cost of any change here before proposing it.
 on:
   pull_request:
@@ -221,31 +221,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python scripts/ci/egress.py plan --need 0
 
-      - name: Name the pinned index
-        id: pin
+      # HF_TOKEN opens the index: it is in the cache only encrypted, because anyone who can open a pull request can
+      # read master's cache. A fork pull request gets no secrets, so it FAILS here: a required check that skipped its
+      # work must not be green. Secrets can't be read in `if:`, so they come through env, like the event values (never
+      # interpolated into the script). PR author and head repo are used, not github.actor, which changes on a re-run.
+      - name: HF_TOKEN is needed (fail closed)
         if: steps.go.outputs.run == 'true'
-        run: python scripts/ci/eval_index.py pin
-
-      - name: Restore the index from the Actions cache
-        if: steps.go.outputs.run == 'true'
-        uses: actions/cache/restore@v6
-        with:
-          path: |
-            data/processed/unified
-            data/processed/clip/unified
-          key: ${{ steps.pin.outputs.key }}
-
-      - name: What the cache left out
-        id: left
-        if: steps.go.outputs.run == 'true'
-        run: python scripts/ci/eval_index.py pin
-
-      # Without the cached index the job needs HF_TOKEN. Dependabot and fork pull requests get no secrets: they
-      # FAIL here, because a required check that skipped its work must not be green. Secrets can't be read in `if:`,
-      # so they come through env, like the event values (never interpolated into the script). PR author and head repo
-      # are used, not github.actor, which changes when a person re-runs a Dependabot run.
-      - name: Without a cached index HF_TOKEN is needed (fail closed)
-        if: steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
@@ -255,16 +236,42 @@ jobs:
         run: |
           if [ -n "$HF_TOKEN" ]; then exit 0; fi
           WHY="the repository secret HF_TOKEN is missing (a Hugging Face token that can read the private index dataset)"
-          if [ "$EVENT_NAME" = "pull_request" ] && { [ "$PR_AUTHOR" = "dependabot[bot]" ] || [ "$PR_HEAD_REPO" != "$THIS_REPO" ]; }; then
-            WHY="index not cached; a maintainer must re-run after master's cache is warm"
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+            WHY="the Dependabot secret HF_TOKEN is missing (Settings > Secrets and variables > Dependabot)"
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_HEAD_REPO" != "$THIS_REPO" ]; then
+            WHY="a fork pull request cannot read the private index; a maintainer must take the change over into a branch of this repository"
           fi
           echo "::error title=Eval did not run::$WHY"
           echo "### Eval did not run: $WHY" >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
-      - name: Install dependencies
+      # Every step that gets the token runs before requirements.txt is installed: a dependency that a pull request
+      # brings in never runs next to it. Hence the two exact versions here.
+      - name: Install what opens the index
         if: steps.go.outputs.run == 'true'
-        run: pip install -r requirements.txt
+        run: pip install cryptography==48.0.0 huggingface_hub==1.11.0
+
+      - name: Name the pinned index
+        id: pin
+        if: steps.go.outputs.run == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py pin
+
+      - name: Restore the encrypted index from the Actions cache
+        if: steps.go.outputs.run == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: data/processed/index-cache
+          key: ${{ steps.pin.outputs.key }}
+
+      - name: Decrypt the cached index
+        id: left
+        if: steps.go.outputs.run == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py decrypt
 
       - name: Download the pinned index from Hugging Face (cache miss only)
         if: steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'
@@ -276,14 +283,22 @@ jobs:
         if: steps.go.outputs.run == 'true'
         run: python scripts/ci/eval_index.py check
 
-      - name: Save the index to the Actions cache
+      - name: Encrypt the index for the cache
+        if: steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py encrypt
+
+      - name: Save the encrypted index to the Actions cache
         if: steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'
         uses: actions/cache/save@v6
         with:
-          path: |
-            data/processed/unified
-            data/processed/clip/unified
+          path: data/processed/index-cache
           key: ${{ steps.pin.outputs.key }}
+
+      - name: Install dependencies
+        if: steps.go.outputs.run == 'true'
+        run: pip install -r requirements.txt
 
       # Same build-time export as the backend job (the runtime encoders are ONNX, not torch).
       - name: Export ONNX encoders (CPU torch, build-time only)
