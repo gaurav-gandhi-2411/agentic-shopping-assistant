@@ -42,8 +42,16 @@ def test_policy_has_exactly_one_delete_rule_with_olderthan(policy) -> None:
 
 
 def test_policy_keeps_newest_two(policy) -> None:
+    """Two, not one: after an index rollout live and prev are the same image, and a failed pin step leaves the
+    serving image without a tag. The second newest is then the only copy to roll back to."""
     keeps = [r for r in policy if r["action"]["type"] == "Keep" and "mostRecentVersions" in r]
     assert [r["mostRecentVersions"]["keepCount"] for r in keeps] == [2]
+
+
+def test_untagged_images_go_within_the_hour_not_the_next_day(policy) -> None:
+    """With a day, each image of a busy day (0.76 GB) stayed until the next one."""
+    (delete,) = [r for r in policy if r["action"]["type"] == "Delete"]
+    assert delete["condition"] == {"tagState": "any", "olderThan": "1h"}
 
 
 def test_policy_pins_live_and_prev_tags(policy) -> None:

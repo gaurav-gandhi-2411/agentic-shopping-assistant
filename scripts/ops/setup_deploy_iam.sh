@@ -404,7 +404,7 @@ echo "== 7. Artifact Registry cleanup policy: DRY RUN (deletes nothing)"
 # rollback needs). keepCount alone cannot pin the serving digest: a pushed image that fails its
 # gate (never serves) plus a second push could push the serving image out of the newest two. So a
 # second Keep rule pins tags live/prev, which the deploy workflow moves to the serving and previous
-# images after each fully successful deploy. Older than 1 day and not in either keep set is
+# images after each fully successful deploy. Older than 1 hour and not in either keep set is
 # deleted. Docker images referenced by a parent manifest are never deleted by a policy
 # (https://cloud.google.com/artifact-registry/docs/repositories/cleanup-policy).
 # GUARD: set-cleanup-policies --dry-run REPLACES the repo's mode, so re-running this script after
