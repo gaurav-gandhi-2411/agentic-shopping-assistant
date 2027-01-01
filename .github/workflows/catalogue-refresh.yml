@@ -20,6 +20,9 @@ run-name: "${{ inputs.evidence_only && 'Catalogue refresh: evidence only' || 'Ca
 # run reads of earlier builds comes from a private Hugging Face dataset (secret HF_TOKEN). A published build does not
 # reach that copy yet, so publish=true is refused: the next run would start from an outdated index.
 #
+# ARTIFACTS: anyone with a GitHub account can download them, so index data (seed, state, build) is uploaded only
+# encrypted (scripts/ci/seal.py, key from HF_TOKEN). Every uploaded path is on a list in tests/test_seal_artifacts.py.
+#
 # SAFE BY DEFAULT
 #   * workflow_dispatch ONLY: there is no schedule yet (the daily schedule is a later, separate PR).
 #   * input `publish` defaults to false. With publish=false nothing is written to any bucket and
@@ -185,11 +188,16 @@ jobs:
           # which source seeded the run (builds/<id> or the legacy served layout) and each file's size
           { echo "## Seed source"; echo '```json'; cat seed/seed_source.json; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Encrypt the seed
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/seal.py seal seed/index-state.npz seed/sealed
+
       - uses: actions/upload-artifact@v4
         with:
           name: catalogue-refresh-seed
           path: |
-            seed/index-state.npz
+            seed/sealed
             seed/seed_source.json
           retention-days: 3
 
@@ -256,6 +264,13 @@ jobs:
             [ -z "$PREV_RUN" ] || { echo "::error::evidence_only=true starts from the served index: prev_run_id must be empty"; exit 1; }
           fi
 
+      # Now, not after hours of crawling.
+      - name: HF_TOKEN must be set (index artifacts are encrypted)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          [ -n "$HF_TOKEN" ] || { echo "::error::the repository secret HF_TOKEN is missing"; exit 1; }
+
       - name: At most two evidence-only runs a day, 8 hours apart
         if: inputs.evidence_only == true
         run: python scripts/ops/evidence_spacing.py --this-run "$GITHUB_RUN_ID"
@@ -289,6 +304,8 @@ jobs:
         run: python -m pytest tests/test_incremental_embedder_parity.py -v
 
       - name: Previous state
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           mkdir -p prev raw
           if [ -n "$PREV_RUN" ]; then
@@ -301,16 +318,16 @@ jobs:
               [ "$info" = "master|Catalogue refresh" ] \
                 || { echo "::error::publish=true: prev_run_id $PREV_RUN is '$info', not a Catalogue refresh run on master"; exit 1; }
             fi
-            # Final artifact: index-state.npz when that build finished. Fetch artifact: cursors and
+            # Final artifact: the encrypted index-state.npz when that build finished. Fetch artifact: cursors and
             # raw pages, uploaded before the build, so it exists even if the build died.
             gh run download "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-state --dir prev_dl || echo "no state artifact in run $PREV_RUN"
             gh run download "$PREV_RUN" --repo "$GITHUB_REPOSITORY" --name catalogue-refresh-fetch --dir prev_fetch || echo "no fetch artifact in run $PREV_RUN"
             fs=$(find prev_fetch prev_dl -name fetch-state.json.gz 2>/dev/null | head -n 1)
             [ -n "$fs" ] || { echo "run $PREV_RUN has no fetch-state.json.gz: nothing to resume"; exit 1; }
             cp "$fs" prev/fetch-state.json.gz
-            found=$(find prev_dl -name index-state.npz 2>/dev/null | head -n 1)
+            found=$(find prev_dl -name index-state.npz.enc 2>/dev/null | head -n 1)
             if [ -n "$found" ]; then
-              cp "$found" prev/index-state.npz
+              python scripts/ci/seal.py open "$(dirname "$found")" prev
             elif [ -d prev_fetch/raw ]; then
               echo "run $PREV_RUN built no state: its raw pages are restored and built now"
               cp prev_fetch/raw/* raw/
@@ -337,7 +354,11 @@ jobs:
 
       - name: Use the seed as the previous state
         if: needs.seed.result == 'success'
-        run: cp seed/index-state.npz prev/index-state.npz
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python scripts/ci/seal.py open seed/sealed prev
+          cp prev/index-state.npz seed/index-state.npz   # the drop reconciliation reads it there
 
       - name: Warn when there is no previous state
         run: |
@@ -520,13 +541,22 @@ jobs:
             --fetch-summary fetch.json $EARLIER --out dead_links_carried.json | tee -a dead_links_carried.md
           { echo "## Dead-link sample (carried-over rows only)"; cat dead_links_carried.md; } >> "$GITHUB_STEP_SUMMARY"
 
+      # Like the upload: also after a failure. When this fails, the upload holds no state.
+      - name: Encrypt the state
+        if: always() && inputs.evidence_only != true
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ ! -f out/index-state.npz ]; then echo "no state was built"; exit 0; fi
+          python scripts/ci/seal.py seal out/index-state.npz sealed/state
+
       - name: Upload state and report (artifacts only)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: catalogue-refresh-state
           path: |
-            out/index-state.npz
+            sealed/state
             out/report.json
             out/report.md
             out/time.txt
@@ -544,13 +574,19 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      - name: Encrypt the build directory
+        if: inputs.evidence_only != true
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/seal.py seal build sealed/build
+
       # The build directory the publish job validates and (only with publish=true) uploads.
       - name: Upload the build directory (artifact)
         if: inputs.evidence_only != true
         uses: actions/upload-artifact@v4
         with:
           name: catalogue-refresh-build
-          path: build
+          path: sealed/build
           if-no-files-found: error
           retention-days: 3
 
@@ -584,7 +620,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: catalogue-refresh-build
-          path: build
+          path: sealed/build
+
+      - name: Open the build directory
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/seal.py open sealed/build build
 
       - uses: actions/download-artifact@v4
         with:
