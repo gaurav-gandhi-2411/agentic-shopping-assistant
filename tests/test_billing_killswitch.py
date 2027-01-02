@@ -181,6 +181,34 @@ def test_an_unreadable_message_is_refused_not_acted_on(data: bytes) -> None:
     assert ks.decide(_cfg(), _attrs(), data, NOW).action == "refuse"
 
 
+@pytest.mark.parametrize("raw", ['"costAmount": Infinity', '"costAmount": 1e999', '"costAmount": NaN', '"costAmount": -Infinity'])
+def test_a_cost_that_is_not_a_finite_number_is_refused(raw: str) -> None:
+    """json.loads accepts NaN and Infinity; Decimal(inf) >= 5 would detach, NaN would raise."""
+    data = ('{' + raw + ', "currencyCode": "USD", "costIntervalStart": "2027-02-01T08:00:00Z"}').encode()
+    assert ks.decide(_cfg(), _attrs(), data, NOW).action == "refuse"
+
+
+def test_a_negative_cost_is_refused() -> None:
+    assert ks.decide(_cfg(), _attrs(), _data(costAmount=-1.0), NOW).action == "refuse"
+
+
+@pytest.mark.parametrize("start", ["0001-01-01T00:00:00+00:00", "2027-02-01T08:00:00"])
+def test_an_extreme_or_naive_period_start_is_refused_not_raised(start: str) -> None:
+    assert ks.decide(_cfg(), _attrs(), _data(costAmount=9.0, costIntervalStart=start), NOW).action == "refuse"
+
+
+def test_a_far_future_period_start_is_ignored_not_raised() -> None:
+    data = _data(costAmount=9.0, costIntervalStart="9999-12-31T23:59:59+00:00")
+    assert ks.decide(_cfg(), _attrs(), data, NOW).action == "ignore"
+
+
+def test_the_summer_month_boundary_in_pacific_time() -> None:
+    """In summer budget months start at 07:00 UTC (PDT)."""
+    data = _data(costAmount=7.0, costIntervalStart="2027-07-01T07:00:00Z")
+    assert ks.decide(_cfg(), _attrs(), data, datetime(2027, 8, 1, 6, 0, tzinfo=UTC)).action == "detach"
+    assert ks.decide(_cfg(), _attrs(), data, datetime(2027, 8, 1, 8, 0, tzinfo=UTC)).action == "ignore"
+
+
 def test_a_late_message_of_an_earlier_month_is_ignored() -> None:
     """Early in March a delayed February message must not detach a project that starts the month at $0."""
     data = _data(costAmount=7.0, costIntervalStart="2027-01-01T08:00:00Z")
@@ -267,6 +295,33 @@ def test_the_entry_point_survives_a_broken_event(monkeypatch: pytest.MonkeyPatch
     ks.on_budget(SimpleNamespace(data={"message": {"data": "%%%"}}))
     line = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert line["outcome"] == "refused" and line["severity"] == "ERROR"
+
+
+@pytest.mark.parametrize(
+    "data",
+    [None, "x", {"message": "x"}, {"message": {"data": 5}}, {"message": {"data": "", "attributes": "x"}}],
+)
+def test_the_entry_point_never_crashes_before_logging(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], data: Any
+) -> None:
+    for k, v in ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(ks, "_api", lambda: FakeBilling())
+    ks.on_budget(SimpleNamespace(data=data))
+    line = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+    assert line["outcome"] == "refused" and line["severity"] == "ERROR"
+
+
+def test_a_nan_cost_through_the_entry_point_logs_instead_of_raising(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for k, v in ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(ks, "_api", lambda: FakeBilling())
+    monkeypatch.setattr(ks, "_now", lambda: NOW)
+    raw = b'{"costAmount": NaN, "currencyCode": "USD", "costIntervalStart": "2027-02-01T08:00:00Z"}'
+    ks.on_budget(_event(raw, _attrs()))
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["outcome"] == "refused"
 
 
 def test_the_entry_point_logs_no_message_text_beyond_the_numbers(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

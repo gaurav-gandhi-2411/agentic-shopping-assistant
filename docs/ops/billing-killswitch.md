@@ -36,9 +36,11 @@ cloud.google.com/pubsub/pricing that day.
      project has no billing. Without a message the function does nothing.
   2. Find and fix the cause of the cost (Billing > Reports, group by SKU). Raising LIMIT is GG's decision only.
   3. Relink: Console > Billing > Account management (of the project) > Change billing > choose the new account > Set account.
-  4. Check `/ping` and `/readyz` (both 200). No redeploy should be needed **(unconfirmed)**.
+  4. Check `/ping` and `/readyz` (both 200). No redeploy should be needed **(unconfirmed)**. At once, before anything else,
+     set the function to dry run, so that a message still queued or redelivered from before step 1 cannot detach again:
+     `gcloud run services update billing-killswitch --region=asia-south1 --update-env-vars=DRY_RUN=true --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
   5. If the month's cost is still at or above LIMIT, leave the topic disconnected until the 1st of next month (Pacific
-     time), or raise LIMIT (GG). Otherwise connect the topic again (setup step 7).
+     time), or raise LIMIT (GG). Otherwise connect the topic again (setup step 7), then set `DRY_RUN=false` (command of step 4).
 
 ## What it needs (least privilege)
 
@@ -87,7 +89,7 @@ Shell variables are NOT used here on purpose: paste the real values. `<NEW_ACCOU
 6. Keep only the newest function image (limits the storage above). Console > Artifact Registry > `gcf-artifacts` (asia-south1) >
    Edit > Cleanup policies > Keep most recent versions: 1. Dry run off only after checking the preview.
 7. Connect the budget to the topic: Console > Billing (new account) > Budgets & alerts > the budget > Edit >
-   "Manage notifications" > tick "Connect a Pub/Sub topic to this budget" > project stylemaitri-prod-260813 > topic billing-killswitch > Save.
+   "Manage notifications" > tick "Connect a Pub/Sub topic to this budget" > project stylemaitri-prod-260813 > topic billing-killswitch > Save. The console lets the billing service publish to the topic **(unconfirmed; if the messages never arrive, check the topic's IAM for a billing publisher)**.
 8. Read the real budget id: within a few hours a message arrives, is refused (BUDGET_ID=unknown), and its log line shows it:
    `gcloud logging read "resource.labels.service_name=billing-killswitch AND jsonPayload.outcome=refused" --limit=1 --format="value(jsonPayload.budget_id)" --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
    Set it: `gcloud run services update billing-killswitch --region=asia-south1 --update-env-vars=BUDGET_ID=<ID> --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
@@ -95,7 +97,7 @@ Shell variables are NOT used here on purpose: paste the real values. `<NEW_ACCOU
 
 ## Testing it safely
 
-- **Offline** (done in this PR): `pytest tests/test_billing_killswitch.py`, 53 tests. They cover dry run as the default,
+- **Offline** (done in this PR): `pytest tests/test_billing_killswitch.py`, 68 tests. They cover dry run as the default, NaN, Infinity and negative costs,
   a refused setting, foreign account or budget, another currency, forecasts, a late message of an earlier month (Pacific
   time), a detach that did not take effect, and the exact API calls.
 - **Dry run in the cloud** (after step 8): publish a crafted message above the limit. Nothing is detached, because
@@ -106,7 +108,7 @@ Shell variables are NOT used here on purpose: paste the real values. `<NEW_ACCOU
 - **The real detach is not tested on prod**: it takes the site down. If GG wants proof, use a throwaway project
   linked to the same billing account, created AS gaurav.gandhi1129@gmail.com, with its own function copy and topic. Then
   delete the project after the usual checks. Cost $0, about 15 minutes. GG's decision.
-- **Who can trigger it**: anyone who may publish to the topic. Today that is only the project Owner. Do not grant
+- **Who can trigger it**: anyone who may publish to the topic. Today that should be only the project Owner **(unconfirmed: check the topic's IAM after setup)**. Do not grant
   `pubsub.publisher` on it to anyone.
 
 ## Budget alerts at $1, $3 and $5 (console, GG)

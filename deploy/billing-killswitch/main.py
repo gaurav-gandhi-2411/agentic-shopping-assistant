@@ -128,6 +128,8 @@ def decide(cfg: Config, attributes: Mapping[str, str], data: bytes, now: datetim
     if isinstance(raw, bool) or not isinstance(raw, int | float):
         return Verdict("refuse", "costAmount missing or not a number")
     cost = Decimal(str(raw))
+    if not cost.is_finite() or cost < 0:  # json.loads accepts NaN and Infinity
+        return Verdict("refuse", "costAmount is not a finite, non-negative number")
     if str(body.get("currencyCode", "")).upper() != cfg.currency:
         return Verdict("refuse", f"currency is not {cfg.currency}", cost)
     try:
@@ -136,7 +138,11 @@ def decide(cfg: Config, attributes: Mapping[str, str], data: bytes, now: datetim
         return Verdict("refuse", "costIntervalStart missing or unreadable", cost)
     if start.tzinfo is None:
         return Verdict("refuse", "costIntervalStart has no time zone", cost)
-    if _billing_month(start) != _billing_month(now):
+    try:
+        same_month = _billing_month(start) == _billing_month(now)
+    except (OverflowError, ValueError):  # e.g. year 1 or 9999 cannot be moved to Pacific time
+        return Verdict("refuse", "costIntervalStart out of range", cost)
+    if not same_month:
         return Verdict("ignore", "message of an earlier budget period", cost)
     if cost < cfg.limit:
         return Verdict("ignore", "actual cost below the limit", cost)
@@ -208,8 +214,13 @@ def on_budget(cloud_event: Any) -> None:
     except ConfigError as exc:
         _log(severity="ERROR", outcome="refused", reason=str(exc))
         return
-    message = (getattr(cloud_event, "data", None) or {}).get("message") or {}
-    attributes = message.get("attributes") or {}
+    event_data = getattr(cloud_event, "data", None)
+    message = event_data.get("message") if isinstance(event_data, dict) else None
+    attributes = message.get("attributes") if isinstance(message, dict) else None
+    if not isinstance(message, dict) or not isinstance(attributes, dict | None):
+        _log(severity="ERROR", outcome="refused", reason="not a Pub/Sub message event", dry_run=cfg.dry_run)
+        return
+    attributes = attributes or {}
     try:
         data = base64.b64decode(message.get("data", ""), validate=True)
     except (binascii.Error, ValueError, TypeError):
