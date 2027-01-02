@@ -1,7 +1,7 @@
 # Billing kill-switch for stylemaitri-prod-260813
 
 **Status: code and tests only. Nothing is created or deployed. Every command below is for GG, after the project is linked
-to the new billing account, in the order of ops/recovery-sequence.md (local).**
+to the new billing account, in the order of ops/recovery-sequence-relink.md (local, not in the repository).**
 
 Budgets alone never stop spending: they only send e-mails and messages. This kill-switch turns the budget's message into
 an action. When the **actual** cost of the current month reaches the limit (default $5, GG may change it), it removes
@@ -40,7 +40,7 @@ cloud.google.com/pubsub/pricing that day.
      set the function to dry run, so that a message still queued or redelivered from before step 1 cannot detach again:
      `gcloud run services update billing-killswitch --region=asia-south1 --update-env-vars=DRY_RUN=true --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
   5. If the month's cost is still at or above LIMIT, leave the topic disconnected until the 1st of next month (Pacific
-     time), or raise LIMIT (GG). Otherwise connect the topic again (setup step 7), then set `DRY_RUN=false` (command of step 4).
+     time), or raise LIMIT (GG). Otherwise connect the topic again (setup step 7), then set `DRY_RUN=false` (command of setup step 9).
 
 ## What it needs (least privilege)
 
@@ -81,19 +81,25 @@ Shell variables are NOT used here on purpose: paste the real values. `<NEW_ACCOU
 4. Identity and its one role:
    `gcloud iam service-accounts create billing-killswitch --display-name="Billing kill-switch (detach only)" --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
    `gcloud projects add-iam-policy-binding stylemaitri-prod-260813 --member=serviceAccount:billing-killswitch@stylemaitri-prod-260813.iam.gserviceaccount.com --role=roles/billing.projectManager --condition=None --account=gaurav.gandhi1129@gmail.com`
-5. Deploy in DRY RUN from a checkout of master (after this PR is merged), at the repository root:
+5. Deploy in DRY RUN from a checkout of THIS PR's branch, `feat/billing-killswitch`, at the repository root. This comes
+   before any merge: merges wait until CI has run once after relinking. Check `git log -1` shows the reviewed head first.
    `gcloud functions deploy billing-killswitch --gen2 --region=asia-south1 --runtime=python312 --source=deploy/billing-killswitch --entry-point=on_budget --trigger-topic=billing-killswitch --service-account=billing-killswitch@stylemaitri-prod-260813.iam.gserviceaccount.com --trigger-service-account=billing-killswitch@stylemaitri-prod-260813.iam.gserviceaccount.com --memory=256Mi --max-instances=1 --no-allow-unauthenticated --set-env-vars=PROJECT_ID=stylemaitri-prod-260813,LIMIT=5,CURRENCY=<CUR>,BILLING_ACCOUNT_ID=<NEW_ACCOUNT>,BUDGET_ID=unknown,DRY_RUN=true --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
    If `<CUR>` is INR, LIMIT is in rupees (e.g. 430 for about $5): GG's number.
    The trigger identity then also needs `roles/run.invoker` on the function **(unconfirmed whether deploy adds it)**:
    `gcloud run services add-iam-policy-binding billing-killswitch --region=asia-south1 --member=serviceAccount:billing-killswitch@stylemaitri-prod-260813.iam.gserviceaccount.com --role=roles/run.invoker --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
 6. Keep only the newest function image (limits the storage above). Console > Artifact Registry > `gcf-artifacts` (asia-south1) >
-   Edit > Cleanup policies > Keep most recent versions: 1. Dry run off only after checking the preview.
+   Edit > Cleanup policies > Keep most recent versions: 1. Turn the cleanup policy's own dry run off only after checking its preview.
+   **IRREVERSIBLE:** once the policy runs, every older image in `gcf-artifacts` is deleted for good, and a deleted
+   image cannot be rolled back to. Only the kill-switch's images should live in this repository. Check in the
+   preview that nothing else is listed before the dry run is turned off.
 7. Connect the budget to the topic: Console > Billing (new account) > Budgets & alerts > the budget > Edit >
    "Manage notifications" > tick "Connect a Pub/Sub topic to this budget" > project stylemaitri-prod-260813 > topic billing-killswitch > Save. The console lets the billing service publish to the topic **(unconfirmed; if the messages never arrive, check the topic's IAM for a billing publisher)**.
 8. Read the real budget id: within a few hours a message arrives, is refused (BUDGET_ID=unknown), and its log line shows it:
    `gcloud logging read "resource.labels.service_name=billing-killswitch AND jsonPayload.outcome=refused" --limit=1 --format="value(jsonPayload.budget_id)" --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
    Set it: `gcloud run services update billing-killswitch --region=asia-south1 --update-env-vars=BUDGET_ID=<ID> --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
-9. Safe test, still in dry run (below). Then, GG's decision: `--update-env-vars=DRY_RUN=false`.
+9. Safe test, still in dry run (below). Then the **mandatory permission test** (below): without it the first real
+   detach could fail on permissions at the moment it is needed. Only after both pass, GG's decision:
+   `--update-env-vars=DRY_RUN=false`.
 
 ## Testing it safely
 
@@ -105,9 +111,16 @@ Shell variables are NOT used here on purpose: paste the real values. `<NEW_ACCOU
   `gcloud pubsub topics publish billing-killswitch --attribute=billingAccountId=<NEW_ACCOUNT>,budgetId=<ID>,schemaVersion=1.0 --message="{\"costAmount\": 99, \"budgetAmount\": 5, \"currencyCode\": \"<CUR>\", \"costIntervalStart\": \"<first day of this month>T08:00:00Z\"}" --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
   (in summer: T07:00:00Z). Expect one log line with `"outcome": "would-detach"`, severity WARNING. Then publish one with
   `costAmount` 0.5: `"outcome": "ignored"`.
-- **The real detach is not tested on prod**: it takes the site down. If GG wants proof, use a throwaway project
-  linked to the same billing account, created AS gaurav.gandhi1129@gmail.com, with its own function copy and topic. Then
-  delete the project after the usual checks. Cost $0, about 15 minutes. GG's decision.
+- **Permission test (mandatory before DRY_RUN=false).** The real detach is not tested on prod: it takes the site down.
+  Prove instead that the function's identity may detach, in one of two ways:
+  (a) Console > IAM & Admin > Policy Troubleshooter: principal
+  `billing-killswitch@stylemaitri-prod-260813.iam.gserviceaccount.com`, resource the project, permission
+  `resourcemanager.projects.deleteBillingAssignment` **(unconfirmed permission name: confirm it in the
+  roles/billing.projectManager role's list)**. It must show "granted". This is read only and $0.
+  (b) A throwaway project linked to the same billing account, created AS gaurav.gandhi1129@gmail.com, with its own
+  function copy and topic, and a crafted message with DRY_RUN=false there. Then delete the project after the usual
+  checks. Cost $0, about 15 minutes.
+  If neither passes, DRY_RUN stays true and the budget alerts are the only guard.
 - **Who can trigger it**: anyone who may publish to the topic. Today that should be only the project Owner **(unconfirmed: check the topic's IAM after setup)**. Do not grant
   `pubsub.publisher` on it to anyone.
 
