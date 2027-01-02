@@ -20,8 +20,10 @@ run-name: "${{ inputs.evidence_only && 'Catalogue refresh: evidence only' || 'Ca
 # run reads of earlier builds comes from a private Hugging Face dataset (secret HF_TOKEN). A published build does not
 # reach that copy yet, so publish=true is refused: the next run would start from an outdated index.
 #
-# ARTIFACTS: anyone with a GitHub account can download them, so index data (seed, state, build) is uploaded only
-# encrypted (scripts/ci/seal.py, key from HF_TOKEN). Every uploaded path is on a list in tests/test_seal_artifacts.py.
+# ARTIFACTS: anyone with a GitHub account can download them, so the seed, state, build and drop evidence are uploaded
+# only encrypted (scripts/ci/seal.py, key from HF_TOKEN). Still in the clear, and still listing article ids or product
+# links: the dead-link samples, out/report.json and fetch-state.json.gz. Every uploaded path is on a list in
+# tests/test_seal_artifacts.py.
 #
 # SAFE BY DEFAULT
 #   * workflow_dispatch ONLY: there is no schedule yet (the daily schedule is a later, separate PR).
@@ -340,12 +342,23 @@ jobs:
 
       # Evidence decides what is dropped. It is the newest of a master run of this workflow, always: a run that
       # could start without it could sample a store again until the sample passes. A failed lookup stops here.
+      # The evidence is encrypted (step "Encrypt the evidence"). A sealed file that does not open stops the run. An
+      # artifact from before that change holds it unencrypted and is read as it is (reading uploads nothing).
       - name: Evidence of the earlier runs
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           id=$(python scripts/ops/evidence_source.py)
           if [ -z "$id" ]; then echo "no earlier evidence"; exit 0; fi
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > prev_evidence.zip
           unzip -q prev_evidence.zip -d prev_evidence
+          sealed=$(find prev_evidence -name drop-evidence.json.enc)
+          if [ -n "$sealed" ]; then
+            [ "$(echo "$sealed" | wc -l)" -eq 1 ] || { echo "::error::artifact $id holds more than one drop evidence"; exit 1; }
+            python scripts/ci/seal.py open "$(dirname "$sealed")" prev_evidence
+          elif [ -f prev_evidence/drop-evidence.json ]; then
+            echo "::notice::artifact $id is from before the evidence was encrypted: read as it is"
+          fi
           [ -f prev_evidence/drop-evidence.json ] || { echo "::error::artifact $id has no drop evidence"; exit 1; }
 
       - name: Seed artifact (master only)
@@ -419,14 +432,23 @@ jobs:
             --evidence-out drop-evidence.json --out dead_links_evidence.json | tee evidence.md
           { echo "## Evidence for large drops"; cat evidence.md; } >> "$GITHUB_STEP_SUMMARY"
 
+      # Both files list article ids and product links of the index. drop_evidence.py writes them together, so a
+      # missing one stops here instead of uploading half the evidence.
+      - name: Encrypt the evidence
+        if: hashFiles('drop-evidence.json') != ''
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python scripts/ci/seal.py seal drop-evidence.json sealed/evidence
+          python scripts/ci/seal.py seal dead_links_evidence.json sealed/evidence
+
       - name: Upload the evidence (artifact)
         if: hashFiles('drop-evidence.json') != ''
         uses: actions/upload-artifact@v4
         with:
           name: catalogue-refresh-evidence
           path: |
-            drop-evidence.json
-            dead_links_evidence.json
+            sealed/evidence
             raw/*__sitemap.json.gz
           if-no-files-found: ignore
           retention-days: 14
@@ -569,8 +591,7 @@ jobs:
             dead_links.json
             dead_link_sample_carried.json
             dead_links_carried.json
-            dead_links_evidence.json
-            drop-evidence.json
+            sealed/evidence
             fetch.json
             fetch-state.json.gz
             issue.json

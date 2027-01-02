@@ -291,7 +291,8 @@ Any change to them needs a dated amendment here, before the run it would affect.
     itself. Until then every row is carried and an alert is raised.
   - The sample is collected by `scripts/ops/drop_evidence.py` between the fetch and the build, over as many
     runs as its links need, valid for 7 days from its oldest link. A sampled row that is listed again counts as not
-    dead for good. The sample travels in the artifact `catalogue-refresh-evidence`; every run continues the newest
+    dead for good. The sample travels in the artifact `catalogue-refresh-evidence`, encrypted with a key from HF_TOKEN
+    (`scripts/ci/seal.py`); every run continues the newest
     one of a master run (`scripts/ops/evidence_source.py`), nobody chooses it. The last listed count is saved with the crawl
     positions (`previous_listed`) and moves after a fall only when a published build dropped the rows.
   - The comparisons are integer and strict, so exactly 0.8 x and exactly 20% do not trigger.

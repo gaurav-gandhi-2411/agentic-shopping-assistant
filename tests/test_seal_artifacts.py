@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -25,12 +26,11 @@ TOKEN = {"HF_TOKEN": "${{ secrets.HF_TOKEN }}"}
 _UPLOADS = {
     "catalogue-refresh-seed": {"seed/sealed", "seed/seed_source.json"},
     "catalogue-refresh-fetch": {"fetch.json", "fetch-state.json.gz", "raw"},
-    "catalogue-refresh-evidence": {"drop-evidence.json", "dead_links_evidence.json", "raw/*__sitemap.json.gz"},
+    "catalogue-refresh-evidence": {"sealed/evidence", "raw/*__sitemap.json.gz"},
     "catalogue-refresh-state": {
         "sealed/state", "out/report.json", "out/report.md", "out/time.txt", "out/drop_reconcile.json",
         "out/drop_reconcile.md", "dead_link_sample.json", "dead_links.json", "dead_link_sample_carried.json",
-        "dead_links_carried.json", "dead_links_evidence.json", "drop-evidence.json", "fetch.json",
-        "fetch-state.json.gz", "issue.json",
+        "dead_links_carried.json", "sealed/evidence", "fetch.json", "fetch-state.json.gz", "issue.json",
     },
     "catalogue-refresh-build": {"sealed/build"},
     "catalogue-refresh-summary": {"refresh-summary.json"},
@@ -127,6 +127,10 @@ def _names(job: dict[str, Any]) -> list[str]:
          "actions/upload-artifact catalogue-refresh-seed"),
         ("build", "Use the seed as the previous state", "open seed/sealed prev", "Seed artifact (master only)",
          "Warn when there is no previous state"),
+        ("build", "Encrypt the evidence", "seal drop-evidence.json sealed/evidence",
+         "Evidence for large drops (link samples of triggered stores)", "Upload the evidence (artifact)"),
+        ("build", "Encrypt the evidence", "seal dead_links_evidence.json sealed/evidence",
+         "Evidence for large drops (link samples of triggered stores)", "Upload the evidence (artifact)"),
         ("build", "Encrypt the state", "seal out/index-state.npz sealed/state", "Incremental build",
          "Upload state and report (artifacts only)"),
         ("build", "Encrypt the build directory", "seal build sealed/build",
@@ -175,6 +179,99 @@ def test_an_earlier_state_that_is_not_sealed_stops_the_run(tmp_path: Path, files
     (tmp_path / "step.sh").write_text(guard, encoding="utf-8", newline="\n")
     done = subprocess.run([bash, "-e", "step.sh"], cwd=tmp_path, capture_output=True, text=True, check=False)
     assert done.returncode == code and ("cannot be continued" in done.stdout) == bool(code)
+
+
+_EVIDENCE = {
+    "drop-evidence.json": b'{"samples": {"tjori": {"article_id": "tjori-1", "url": "https://tjori.example/p/1"}}}',
+    "dead_links_evidence.json": b'{"checked": [{"article_id": "tjori-1", "status": 404}]}',
+}
+
+
+def _bash_step(name: str, start: str | None = None) -> str:
+    """The run text of a build step (from the line that starts with `start`), calling seal.py of this checkout."""
+    run: str = next(st for st in _workflow("catalogue-refresh.yml")["jobs"]["build"]["steps"] if st.get("name") == name)["run"]
+    if start:
+        run = run[run.index(start) :]
+    here = f'"{Path(sys.executable).as_posix()}" "{(ROOT / "scripts/ci/seal.py").as_posix()}"'
+    return 'export PATH="/usr/bin:$PATH"\nid=7\n' + run.replace("python scripts/ci/seal.py", here)
+
+
+def _sh(script: str, cwd: Path, token: str | None) -> subprocess.CompletedProcess[str]:
+    bash = shutil.which("bash")
+    if not bash or "system32" in bash.lower():
+        pytest.skip("no POSIX shell")
+    (cwd / "step.sh").write_text(script, encoding="utf-8", newline="\n")
+    env = {k: v for k, v in os.environ.items() if k != "HF_TOKEN"} | ({"HF_TOKEN": token} if token else {})
+    return subprocess.run([bash, "-e", "step.sh"], cwd=cwd, env=env, capture_output=True, text=True, check=False)
+
+
+@pytest.fixture
+def sealed_evidence(tmp_path: Path) -> Path:
+    """What the step "Encrypt the evidence" leaves for the upload, sealed with the token "right"."""
+    run = tmp_path / "run1"
+    run.mkdir()
+    for name, body in _EVIDENCE.items():
+        (run / name).write_bytes(body)
+    done = _sh(_bash_step("Encrypt the evidence"), run, "right")
+    assert done.returncode == 0, done.stdout + done.stderr
+    out = run / "sealed/evidence"
+    assert sorted(_tree(out)) == ["dead_links_evidence.json.enc", "drop-evidence.json.enc"]
+    assert not any(b"tjori" in b for b in _tree(out).values())  # no article id or link in the clear
+    return out
+
+
+@pytest.mark.parametrize("with_sitemaps", [True, False])  # the reader must not depend on where the artifact root is
+def test_the_right_key_restores_the_evidence_and_a_wrong_one_stops_the_run(
+    sealed_evidence: Path, tmp_path: Path, with_sitemaps: bool
+) -> None:
+    reader = _bash_step("Evidence of the earlier runs", start="sealed=$(find")
+    for token, code in (("right", 0), ("wrong", 1), (None, 1)):
+        run = tmp_path / f"run2-{token}"
+        dest = run / "prev_evidence" / ("sealed/evidence" if with_sitemaps else "")
+        shutil.copytree(sealed_evidence, dest)
+        if with_sitemaps:
+            (run / "prev_evidence/raw").mkdir()
+            (run / "prev_evidence/raw/tjori__sitemap.json.gz").write_bytes(b"gz")
+        done = _sh(reader, run, token)
+        assert done.returncode == code, done.stdout + done.stderr
+        got = {n: (run / "prev_evidence" / n).read_bytes() for n in _EVIDENCE if (run / "prev_evidence" / n).exists()}
+        assert got == (_EVIDENCE if code == 0 else {})  # a wrong key writes nothing in the clear
+        if token == "wrong":
+            assert "cannot be opened" in done.stderr
+
+
+def test_a_missing_evidence_file_stops_the_encryption(tmp_path: Path) -> None:
+    (tmp_path / "drop-evidence.json").write_bytes(_EVIDENCE["drop-evidence.json"])
+    assert _sh(_bash_step("Encrypt the evidence"), tmp_path, "right").returncode != 0
+
+
+@pytest.mark.parametrize(
+    ("files", "code", "says"),
+    [
+        ({"drop-evidence.json": b"{}", "raw/a__sitemap.json.gz": b"gz"}, 0, "before the evidence was encrypted"),
+        ({"raw/a__sitemap.json.gz": b"gz"}, 1, "has no drop evidence"),
+        ({"a/drop-evidence.json.enc": b"x", "b/drop-evidence.json.enc": b"x"}, 1, "more than one drop evidence"),
+    ],
+)
+def test_an_unencrypted_older_artifact_is_read_and_a_broken_one_stops(
+    tmp_path: Path, files: dict[str, bytes], code: int, says: str
+) -> None:
+    for name, body in files.items():
+        (tmp_path / "prev_evidence" / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / "prev_evidence" / name).write_bytes(body)
+    done = _sh(_bash_step("Evidence of the earlier runs", start="sealed=$(find"), tmp_path, "right")
+    assert done.returncode == code and says in done.stdout, done.stdout + done.stderr
+
+
+def test_the_evidence_is_opened_with_the_token_before_any_store_is_contacted() -> None:
+    build = _workflow("catalogue-refresh.yml")["jobs"]["build"]
+    names = _names(build)
+    step = build["steps"][names.index("Evidence of the earlier runs")]
+    assert step["env"] == TOKEN and "continue-on-error" not in step
+    (opener,) = [line for line in step["run"].splitlines() if "seal.py open" in line]
+    assert "||" not in opener and "&&" not in opener  # a file that does not open stops right there
+    assert names.index("HF_TOKEN must be set (index artifacts are encrypted)") < names.index("Evidence of the earlier runs")
+    assert names.index("Evidence of the earlier runs") < names.index("Fetch (polite - resumable crawl, sitemap-driven fetching)")
 
 
 def test_an_earlier_run_is_continued_from_its_sealed_state() -> None:
