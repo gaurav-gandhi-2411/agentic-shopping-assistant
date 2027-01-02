@@ -498,6 +498,46 @@ class TestAdultJewelleryIsNotKids:
     def test_everything_else_stays_hidden(self, name: str) -> None:
         assert is_kids_item(name) is True
 
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Earrings for Women & Girls Age 3-8 Years",
+            "Necklace Set for Women & Girls|Age 3 to 8 Yrs",
+            "Bracelet for Women & Girls (Ages 5+)",
+            "Hair Clip Jewellery for Women & Girls|2-4 Years",
+            "Anklet for Women & Girls|6-12 Months",
+            "Pendant for Women & Girls|For 8 Years Old",
+            "Toddler Bangles for Women & Girls",
+            "Infant Kada for Women & Girls",
+            "Newborn Anklets for Women & Girls",
+            "Baby Girl Earrings for Women & Girls",
+        ],
+    )
+    def test_a_title_that_names_an_age_keeps_it_hidden(self, name: str) -> None:
+        assert is_kids_item(name) is True
+
+    @pytest.mark.parametrize(
+        "desc",
+        ["Suitable for age 3-8 years.", "Made for ages 4 to 10.", "Fits toddlers and little ones."],
+    )
+    def test_a_description_that_names_an_age_keeps_it_hidden(self, desc: str) -> None:
+        assert is_kids_item("Silver Earrings for Women & Girls", desc) is True
+
+    @pytest.mark.parametrize(
+        ("name", "desc"),
+        [
+            ("Pissara by Sukkhi Stud Earrings For Women & Girls|925 Stamp & 6 Months Warranty", None),
+            ("Sukkhi Jewellery Set for Haldi for Women & Girls|Mehandi/Wedding/Baby Shower", None),
+            ("Sukkhi Hoop Earrings for Women & Girls", "They suit women and girls of all ages."),
+            ("Sukkhi Pendant for Women & Girls", "It suits various age groups and occasions."),
+            ("Sukkhi Teardrop Earrings for Women & Girls", "For girls, teens, and women."),
+            ("Sukkhi Ring for Women & Girls|1 Year Warranty", "Warranty of 12 months from purchase."),
+            ("Sukkhi Earrings Baby Pink for Women & Girls", None),
+        ],
+    )
+    def test_warranties_showers_and_all_ages_are_not_ages(self, name: str, desc: str | None) -> None:
+        assert is_kids_item(name, desc) is False
+
     def test_a_description_that_names_children_keeps_it_hidden(self) -> None:
         name = "Crown Style Necklace for Women & Girls"
         assert is_kids_item(name, "Pretend Play: a fun accessory for kids and teens.") is True

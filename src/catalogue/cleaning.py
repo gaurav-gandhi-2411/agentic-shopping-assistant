@@ -144,13 +144,26 @@ _GARMENT_IN_TITLE_RE = re.compile(
 )
 
 
+# 2027-01-02: a title like "... for Women & Girls Age 3-8 Years" is a child's item even though it names women.
+# An age is "age(s)" with a number, a year/month range, "N years old", or a child stage. A single "6 Months
+# Warranty", "Baby Shower", "Baby Pink" and "all ages" / "age groups" are not ages: 147 of the 650 rows this
+# rule shows say "6 Months Warranty" (served index, read in full).
+_AGE_RE = re.compile(
+    r"\bages?\s*\d|\b\d+\s*(?:-|–|to)\s*\d+\s*(?:years?|yrs?|months?|mths?)\b|\b\d+\s*\+?\s*(?:years?|yrs?)\s+old\b|"
+    r"\b(?:toddlers?|infants?|newborns?|little\s+ones?)\b|\bbaby\s+(?:girls?|boys?)\b",
+    re.IGNORECASE,
+)
+
+
 def _is_adult_jewellery(prod_name: str, detail_desc: str | None) -> bool:
     return bool(
         _ADULT_JEWELLERY_RE.search(prod_name)
         and _FOR_ADULTS_TOO_RE.search(prod_name)
         and not _CHILD_WORD_RE.search(prod_name)
+        and not _AGE_RE.search(prod_name)
         and not _GARMENT_IN_TITLE_RE.search(prod_name.split("|")[0])
         and not _CHILD_WORD_RE.search(detail_desc or "")
+        and not _AGE_RE.search(detail_desc or "")
     )
 
 
