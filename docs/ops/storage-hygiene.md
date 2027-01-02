@@ -1,11 +1,12 @@
 # Image and storage hygiene: prepared, not run
 
 Prepared on 2026-12-31 while Google billing was closed. **Nothing below has been run.** GG runs it, after billing is back
-and only if GG decides so. Figures are estimates from list prices. Replace `OWNER` with the owner account. Run the commands
-from a checkout that contains this file, otherwise the old policy is applied.
+and only if GG decides so. Figures are estimates from list prices. Every command names the owner account and the project in
+full (sole-identity rule): paste them as they are, never shortened. Run the commands from a checkout that contains this file,
+otherwise the old policy is applied.
 
-**Cannot be undone:** deleting images (section 1), revisions (section 2), secret versions and whole
-secrets (section 4).
+**Cannot be undone:** deleting images (section 1), revisions (section 2), the lifecycle rule (section 3: it deletes every
+object of that bucket older than a day, now and from then on), secret versions and whole secrets (section 4).
 
 ## 1. Container images
 
@@ -25,24 +26,25 @@ failed deploys. Keeping only the newest one would save about 7 cents and was rej
 `prev` are the same image, and the previous code image would then be deleted.
 
 ```bash
-# 1. what is there now; live and prev must both be listed
-gcloud artifacts docker images list asia-south1-docker.pkg.dev/stylemaitri-prod-260813/cloud-run-source-deploy --include-tags --sort-by=~CREATE_TIME --account=OWNER
+# 1. what is there now; live and prev must both be listed, and prev-preclosure if step 4b of the relink sequence tagged it
+gcloud artifacts docker images list asia-south1-docker.pkg.dev/stylemaitri-prod-260813/cloud-run-source-deploy --include-tags --sort-by=~CREATE_TIME --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
 # 2. which revision serves now
-gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.traffic)" --account=OWNER
+gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.traffic)" --account=gaurav.gandhi1129@gmail.com
 # 3. its image digest: must equal the image tagged live
-gcloud run revisions describe SERVING_REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
+gcloud run revisions describe SERVING_REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=gaurav.gandhi1129@gmail.com
 # 4. the digest of the revision to roll back to ("previous (rollback target)" in the summary of the last run that shifted traffic, see section 2): must equal the image tagged prev
-gcloud run revisions describe ROLLBACK_REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=OWNER
+gcloud run revisions describe ROLLBACK_REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="value(status.imageDigest)" --account=gaurav.gandhi1129@gmail.com
 ```
 
 **Stop here and compare.** Go on only when both digests match their tags. If one does not, or a command fails or prints nothing, change nothing.
 Then run this on its own. It asks no question and **deletes images for good**:
 
 ```bash
-gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --project=stylemaitri-prod-260813 --policy=scripts/ops/ar_cleanup_policy.json --no-dry-run --account=OWNER
+gcloud artifacts repositories set-cleanup-policies cloud-run-source-deploy --location=asia-south1 --project=stylemaitri-prod-260813 --policy=scripts/ops/ar_cleanup_policy.json --no-dry-run --account=gaurav.gandhi1129@gmail.com
 ```
 
-A day later run command 1 again; normally two images are left.
+A day later run command 1 again; normally two images are left, three while the tag `prev-preclosure` exists (it must still
+be listed; the policy keeps every tag that starts with "prev").
 
 There is no rehearsal step on purpose: the keep rules are the ones already live, and a dry run would switch the live policy off.
 
@@ -50,6 +52,8 @@ If command 1 shows an image that is neither tagged nor one of the two newest, or
 the newest-two rule may count per package. Delete it by digest only after comparing it with `live` and `prev`.
 
 ## 2. Cloud Run revisions
+
+**Not decided by GG** (2027-01-01: only parts 1 and 3, at the billing relink). Do not run this part without his explicit go.
 
 41 revisions exist. A revision that serves nothing costs nothing; the limit is tidiness, and it removes rollback targets
 that no longer work: most pin an image the registry has already deleted.
@@ -59,13 +63,19 @@ so a script prints the commands and GG runs them. **A deleted revision cannot be
 served before the current one: "previous (rollback target)" in the summary of the last run that shifted traffic: a Deploy run, or a
 Catalogue refresh run that rolled out an index. Put it in place of ROLLBACK_REVISION. An existing but wrong name is not noticed.
 
+The two listings go to a folder outside the checkout (they hold the service's settings; they must never be committed).
+Delete the folder when done.
+
 ```bash
-gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format=json --account=OWNER > service.json
-gcloud run revisions list --service=asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format=json --account=OWNER > revs.json
-python scripts/ops/prune_revisions.py --service-json service.json --revisions-json revs.json --rollback ROLLBACK_REVISION --keep 5 --region asia-south1 --project stylemaitri-prod-260813 --account OWNER
+mkdir -p "$HOME/asa-prune"
+gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format=json --account=gaurav.gandhi1129@gmail.com > "$HOME/asa-prune/service.json"
+gcloud run revisions list --service=asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format=json --account=gaurav.gandhi1129@gmail.com > "$HOME/asa-prune/revs.json"
+python scripts/ops/prune_revisions.py --service-json "$HOME/asa-prune/service.json" --revisions-json "$HOME/asa-prune/revs.json" --rollback ROLLBACK_REVISION --keep 5 --region asia-south1 --project stylemaitri-prod-260813 --account gaurav.gandhi1129@gmail.com
 ```
 
 Read the printed list before running any of it: neither the serving revision nor the one to roll back to may be in it.
+Each printed delete asks for confirmation (no `--quiet`, on purpose). Paste ONE line at a time: pasted together, the next
+lines would answer the prompt. Enter alone counts as yes **(unconfirmed default)**; type `n` to refuse.
 
 Revisions and the image each one pins (first 12 characters of the digest), newest first, read on 2026-12-31 (read them again before use):
 
@@ -104,33 +114,45 @@ longer used. They cost under one cent a month.
 The rule below applies to every object in the bucket, so look first:
 
 ```bash
-gcloud storage ls --long --recursive gs://run-sources-stylemaitri-prod-260813-asia-south1 --account=OWNER
+gcloud storage ls --long --recursive gs://run-sources-stylemaitri-prod-260813-asia-south1 --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
 ```
 
 **Stop here.** Go on only when it lists those two archives and nothing else.
 
+Deleted files stay recoverable, and billed, for 7 days, but only if the bucket has soft delete on. Check that next, on its
+own; a retention of 0 or an empty answer means deleted files are gone at once **(unconfirmed field name)**:
+
 ```bash
-gcloud storage buckets update gs://run-sources-stylemaitri-prod-260813-asia-south1 --lifecycle-file=scripts/ops/run_sources_lifecycle.json --account=OWNER
+gcloud storage buckets describe gs://run-sources-stylemaitri-prod-260813-asia-south1 --format="value(soft_delete_policy)" --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
+```
+
+**Cannot be undone, and it stays:** the rule applies to every future object in the bucket too, not only to the two
+archives. A later `gcloud run deploy --source` (this bucket's purpose) would have its upload deleted after a day; once the
+soft-delete window (if any) has passed, nothing can bring an object back. To stop it, remove the rule
+(`gcloud storage buckets update gs://run-sources-stylemaitri-prod-260813-asia-south1 --clear-lifecycle --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com`).
+
+```bash
+gcloud storage buckets update gs://run-sources-stylemaitri-prod-260813-asia-south1 --lifecycle-file=scripts/ops/run_sources_lifecycle.json --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
 ```
 
 The rule deletes objects older than 1 day, so it also removes the two archives, usually within a day. To remove them at once:
 
 ```bash
-gcloud storage rm gs://run-sources-stylemaitri-prod-260813-asia-south1/services/asa-stylist-api/1786636618.677224-41fe08d1e9614847a297ec12d23840c8.zip gs://run-sources-stylemaitri-prod-260813-asia-south1/services/asa-stylist-api/1786637193.823903-c87dc4e08c724d9d8417414a1c79e954.zip --account=OWNER
+gcloud storage rm gs://run-sources-stylemaitri-prod-260813-asia-south1/services/asa-stylist-api/1786636618.677224-41fe08d1e9614847a297ec12d23840c8.zip gs://run-sources-stylemaitri-prod-260813-asia-south1/services/asa-stylist-api/1786637193.823903-c87dc4e08c724d9d8417414a1c79e954.zip --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
 ```
 
-Deleted files stay recoverable, and billed, for 7 days (soft delete).
-
 ## 4. Old secret versions
+
+**Not decided by GG** (2027-01-01: only parts 1 and 3, at the billing relink). Do not run this part without his explicit go.
 
 Six versions are free per billing account; each further one costs $0.06 a month. The service reads at least five secrets.
 **Destroying a version cannot be undone.** List names and versions first; no value is shown:
 
 ```bash
-gcloud secrets list --project=stylemaitri-prod-260813 --format="value(name)" --account=OWNER
-gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format="yaml(spec.template.spec.containers[0].env)" --account=OWNER
-# for each secret:
-gcloud secrets versions list SECRET --project=stylemaitri-prod-260813 --filter="state!=DESTROYED" --account=OWNER
+gcloud secrets list --project=stylemaitri-prod-260813 --format="value(name)" --account=gaurav.gandhi1129@gmail.com
+gcloud run services describe asa-stylist-api --region=asia-south1 --project=stylemaitri-prod-260813 --format="yaml(spec.template.spec.containers[0].env)" --account=gaurav.gandhi1129@gmail.com
+# for each secret (an empty list or an error is a STOP, not "no versions"):
+gcloud secrets versions list SECRET --project=stylemaitri-prod-260813 --filter="state!=DESTROYED" --account=gaurav.gandhi1129@gmail.com
 ```
 
 A setting that reads a secret shows it under `secretKeyRef`: `name` is the secret, `key` is the version. `key: latest` means the version
@@ -138,27 +160,27 @@ created last (DEPLOY.md: all five are set that way). Never touch that one. An ol
 number as `key`. Check each kept revision:
 
 ```bash
-gcloud run revisions describe REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="yaml(spec.containers[0].env)" --account=OWNER
+gcloud run revisions describe REVISION --region=asia-south1 --project=stylemaitri-prod-260813 --format="yaml(spec.containers[0].env)" --account=gaurav.gandhi1129@gmail.com
 ```
 
 It must print the list of settings. Nothing, `null` or an error means the check failed, **not** that nothing is used. This looks at one service only; list
 the others, and check them the same way if there are any:
 
 ```bash
-gcloud run services list --project=stylemaitri-prod-260813 --account=OWNER
-gcloud run jobs list --project=stylemaitri-prod-260813 --account=OWNER
+gcloud run services list --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
+gcloud run jobs list --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
 ```
 
 Then disable the version. This can be undone with `enable`:
 
 ```bash
-gcloud secrets versions disable NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=OWNER
+gcloud secrets versions disable NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
 ```
 
 Only after the site has answered normally for a day, including one new start of the service, destroy it. **This cannot be undone:**
 
 ```bash
-gcloud secrets versions destroy NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=OWNER
+gcloud secrets versions destroy NUMBER --secret=SECRET --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com
 ```
 
 The `describe` commands also print the service's ordinary settings; run them on a private screen.

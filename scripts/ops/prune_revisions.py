@@ -73,10 +73,10 @@ def main(argv: list[str] | None = None) -> int:
     except (PruneError, OSError, ValueError) as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
-    print(f"# {len(revisions)} revisions, {len(gone)} can go. Nothing has been deleted yet; a deleted revision cannot be restored.")
+    print(f"# {len(revisions)} revisions, {len(gone)} can go. Nothing has been deleted yet; a deleted revision cannot be restored. Each delete asks before it runs.")
     for name in gone:
         print(
-            f"gcloud run revisions delete {name} --region={a.region} --project={a.project} --account={a.account} --quiet"
+            f"gcloud run revisions delete {name} --region={a.region} --project={a.project} --account={a.account}"
         )
     return 0
 
