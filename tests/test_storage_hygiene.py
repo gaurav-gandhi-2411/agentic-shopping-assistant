@@ -75,7 +75,9 @@ def test_the_command_line_only_prints(encoding: str, tmp_path: Path, capsys: pyt
     assert pr.main(argv) == 0
     lines = capsys.readouterr().out.splitlines()
     assert "Nothing has been deleted" in lines[0]
-    assert lines[1] == "gcloud run revisions delete svc-001 --region=r --project=p --account=a --quiet"
+    # No --quiet: pasting the printed block must still ask before each revision is deleted for good.
+    assert lines[1] == "gcloud run revisions delete svc-001 --region=r --project=p --account=a"
+    assert not [line for line in lines if "--quiet" in line]
     assert "subprocess" not in (ROOT / "scripts/ops/prune_revisions.py").read_text(encoding="utf-8")
     (tmp_path / "r.json").write_text("[]", encoding="utf-8")
     assert pr.main(argv) == 2
@@ -90,3 +92,35 @@ def test_no_workflow_uses_these_files() -> None:
     for wf in (ROOT / ".github/workflows").glob("*.yml"):
         text = wf.read_text(encoding="utf-8")
         assert "prune_revisions" not in text and "run_sources_lifecycle" not in text, wf.name
+
+
+def _doc_commands() -> list[str]:
+    text = (ROOT / "docs/ops/storage-hygiene.md").read_text(encoding="utf-8")
+    starts = ("gcloud ", "python scripts/ops/")
+    return [line.strip() for line in text.splitlines() if line.strip().startswith(starts)]
+
+
+def test_every_doc_command_names_the_project_and_the_owner_account() -> None:
+    commands = _doc_commands()
+    assert len(commands) >= 15, commands
+    for cmd in commands:
+        # Sole-identity rule: an explicit account on every command; a placeholder gets pasted as is.
+        assert "gaurav.gandhi1129@gmail.com" in cmd, cmd
+        assert "OWNER" not in cmd, cmd
+        assert "--project=stylemaitri-prod-260813" in cmd or "--project stylemaitri-prod-260813" in cmd, cmd
+        assert "--quiet" not in cmd, cmd
+
+
+def test_doc_writes_no_listing_into_the_checkout() -> None:
+    redirects = [cmd for cmd in _doc_commands() if " > " in cmd]
+    assert len(redirects) == 2, redirects
+    for cmd in redirects:
+        target = cmd.rsplit(" > ", 1)[1].strip().strip('"')
+        assert target.startswith("$HOME/asa-prune/"), cmd
+
+
+def test_doc_marks_the_lifecycle_rule_as_permanent() -> None:
+    text = (ROOT / "docs/ops/storage-hygiene.md").read_text(encoding="utf-8")
+    assert "lifecycle rule (section 3" in text.split("## 1.")[0]
+    section3 = text.split("## 3.")[1].split("## 4.")[0]
+    assert "every future object" in section3
