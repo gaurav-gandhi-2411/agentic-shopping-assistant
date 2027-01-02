@@ -155,7 +155,13 @@ def test_a_failed_backend_fails_eval_instead_of_skipping_it(ci: dict[str, Any]) 
         ("push", "", "", "true", "", "true"),
         ("push", "", "", "true", "true", "false"),
         ("pull_request", "owner", "o/r", "true", "true", "false"),
-        ("pull_request", "owner", "o/r", "false", "", "false"),
+        # Unchanged inputs only say the result equals master's, not that master's was green: run unless a mark says so.
+        ("pull_request", "owner", "o/r", "false", "", "true"),
+        ("pull_request", "owner", "o/r", "false", "true", "false"),
+        ("pull_request", "dependabot[bot]", "o/r", "false", "", "true"),
+        ("pull_request", "dependabot[bot]", "o/r", "false", "true", "true"),
+        ("pull_request", "someone", "fork/r", "false", "true", "true"),  # then fails at the HF_TOKEN gate
+        ("push", "", "", "false", "", "true"),
         ("pull_request", "someone", "fork/r", "true", "true", "true"),  # its own code could have saved the mark
         ("pull_request", "dependabot[bot]", "o/r", "true", "true", "true"),
         ("workflow_dispatch", "", "", "true", "true", "true"),  # how a maintainer warms master's cache
