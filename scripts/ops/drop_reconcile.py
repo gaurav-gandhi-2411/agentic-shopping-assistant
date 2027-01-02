@@ -12,11 +12,13 @@ the 89,407 served rows of the 38 refreshable stores were absent from their sitem
 the PRE-REGISTERED verdict. A store is JUDGED when a complete sitemap was read and the large-drop rule
 ran or refused (build-report ``sitemap_note`` in applied / not_corroborated);
 every other store is INCOMPLETE (fetch failed or not attempted, child sitemap failed, empty, none).
-A store is UNTESTED when it is incomplete OR judged but ``rule_block`` (the rule refused, or the
-shrink guard carried it whole): either way the drop path did not run on it. ``untested_absent`` =
-the sum of the Dec 14 absent rows of the untested stores. Rules, in order:
+Untested is counted in ROWS (rollout doc, section 5.7 point 4). A store that is incomplete or that the
+shrink guard carried whole is UNTESTED: its candidates are not known, so its Dec 14 absent rows count. In
+every other store the drop candidates still waiting for evidence count (``unresolved`` in the build report); rows
+that dropped, were renamed or were verified as live but unlisted are resolved. ``untested_absent`` = the sum. Rules,
+in order:
 
-1. ``INCONCLUSIVE``  every store untested, or ``untested_absent`` > 15% of 16,833 (the run did not
+1. ``INCONCLUSIVE``  no store has a result, or ``untested_absent`` > 15% of 16,833 (the run did not
                      exercise the drop on enough of the baseline for any verdict, band included);
 2. ``HOLD``          the rule dropped rows from a store outside the 38 baseline stores;
 3. ``PROCEED``       total actual drop within +-15% of the Dec 14 figure;
@@ -31,11 +33,13 @@ and only when ``diff != 0`` (``matches_baseline`` otherwise):
 1. ``sitemap_incomplete``  no complete sitemap this run (fetch failed, child sitemap failed, empty,
                            none): the rule could not run, nothing was dropped;
 2. ``rule_block``          the store was carried whole (shrink guard) or the drop rule refused (a
-                           trigger holds and no sample has passed): nothing was dropped;
+                           trigger holds and no sample has a result): nothing was dropped or verified;
+   ``partly_resolved``     the rule refused a drop of all candidates, but some have a result of their own;
+   ``verified_unlisted``   nothing waits any more, and some rows are kept: live, though not listed;
 3. ``relisted_or_delisted_since_dec14``  the rule ran and actual == expected now - refetched_absent,
                            where expected now = seed rows absent from THIS run's complete sitemap and
-                           refetched_absent = those of them that were renamed (their product was fetched
-                           this run under a handle the sitemap lists); the gap to Dec 14 is then
+                           refetched_absent = those of them that were no candidates (renamed, or sold out in
+                           the feed); the gap to Dec 14 is then
                            the sitemap having moved since then;
 4. ``unexplained``         anything else.
 
@@ -78,6 +82,8 @@ COMPLETE_NOTES = RULE_REFUSED_NOTES | {"applied"}
 MATCH = "matches_baseline"
 RELISTED = "relisted_or_delisted_since_dec14"
 RULE_BLOCK = "rule_block"
+PARTLY = "partly_resolved"
+KEPT = "verified_unlisted"
 INCOMPLETE = "sitemap_incomplete"
 UNEXPLAINED = "unexplained"
 
@@ -130,16 +136,23 @@ def classify(
     actual: int,
     expected_now: int | None,
     refetched_absent: int = 0,
+    unresolved: int = 0,
+    kept: int = 0,
 ) -> str:
     """Explanation bucket of one store (see the module docstring for the order)."""
     if diff == 0:
         return MATCH
     if (carry_reason and carry_reason != "shrink_guard") or note not in COMPLETE_NOTES:
         return INCOMPLETE  # fetch failed / not attempted / no complete sitemap: nothing was judged
-    if carry_reason == "shrink_guard" or note in RULE_REFUSED_NOTES:
+    if carry_reason == "shrink_guard":
         return RULE_BLOCK
-    if expected_now is not None and actual == expected_now - refetched_absent:
-        return RELISTED
+    adds_up = expected_now is not None and actual + unresolved == expected_now - refetched_absent
+    if note in RULE_REFUSED_NOTES:
+        if not actual and not kept:
+            return RULE_BLOCK
+        return PARTLY if adds_up else UNEXPLAINED
+    if adds_up:
+        return KEPT if kept else RELISTED
     return UNEXPLAINED
 
 
@@ -183,6 +196,10 @@ def reconcile(
             expected_now = absent_now(seed_handles.get(slug, []), sm)
             refetched_absent = _int(s, "sitemap_absent_refetched", where)
         diff = actual - b["absent_rows"]
+        unresolved, kept = _int(s, "unresolved", where), _int(s, "kept_unlisted", where)
+        # Nothing is known about the candidates of a store that is incomplete or carried whole, or whose report
+        # says "refused" without saying which rows wait (a report written before section 5.7): its baseline counts.
+        whole = note not in COMPLETE_NOTES or bool(carry) or (note in RULE_REFUSED_NOTES and not unresolved)
         rows.append(
             {
                 "store": slug,
@@ -198,7 +215,12 @@ def reconcile(
                 "expected_now_absent": expected_now,
                 "refetched_absent": refetched_absent,
                 "diff": diff,
-                "bucket": classify(diff, carry, note, actual, expected_now, refetched_absent),
+                "bucket": classify(
+                    diff, carry, note, actual, expected_now, refetched_absent, unresolved, kept
+                ),
+                "kept_unlisted": kept,
+                "untested_rows": b["absent_rows"] if whole else unresolved,
+                "no_result": whole or (note in RULE_REFUSED_NOTES and not actual and not kept),
                 "judged": note in COMPLETE_NOTES,
                 "sitemap_note": note,
                 "carry_reason": carry,
@@ -213,13 +235,10 @@ def reconcile(
     unexplained = [r["store"] for r in rows if r["bucket"] == UNEXPLAINED]
     incomplete = [r["store"] for r in rows if not r["judged"]]
     incomplete_absent = sum(r["dec14_absent"] for r in rows if not r["judged"])
-    # UNTESTED = the drop path did not run on the store: no complete sitemap, or a complete one
-    # whose drop the rule refused / the shrink guard carried whole. A judged-but-blocked store
-    # drops nothing, so it tests no more of the baseline than an incomplete one (round-2 review:
-    # a run with every store blocked otherwise read "PROCEED (explained)" with 0 rows dropped).
-    untested_rows = [r for r in rows if not r["judged"] or r["bucket"] == RULE_BLOCK]
-    untested = [r["store"] for r in untested_rows]
-    untested_absent = sum(r["dec14_absent"] for r in untested_rows)
+    # Counted in rows (section 5.7 point 4). A run in which no store has any result tested nothing, however few
+    # rows wait (round-2 review: it otherwise read "PROCEED (explained)" with 0 rows dropped).
+    untested = [r["store"] for r in rows if r["untested_rows"]]
+    untested_absent = sum(r["untested_rows"] for r in rows)
     outside = [
         {"store": slug, "sitemap_dropped": p["sitemap_dropped"]}
         for slug, p in sorted(parts.items())
@@ -227,11 +246,12 @@ def reconcile(
     ]
     outside_total = sum(o["sitemap_dropped"] for o in outside)
     reasons: list[str] = []
-    if len(untested) == len(rows) or untested_absent * 100 > TOLERANCE_PERCENT * expected:
+    without = sum(r["no_result"] for r in rows)
+    if without == len(rows) or untested_absent * 100 > TOLERANCE_PERCENT * expected:
         verdict = "INCONCLUSIVE"
         reasons.append(
-            f"{len(rows) - len(untested)} of {len(rows)} stores tested (rule ran); untested stores "
-            f"(incomplete or rule-blocked) hold {untested_absent} of {expected} Dec 14 absent "
+            f"{len(rows) - without} of {len(rows)} stores have a result; {untested_absent} rows are untested "
+            f"(waiting for evidence, or in a store without a result), against {expected} Dec 14 absent "
             f"rows (limit {TOLERANCE_PERCENT}%)"
         )
     elif outside_total:
