@@ -126,6 +126,7 @@ def test_memo_still_applies_on_vectorised_path(sparse: SparseRetriever, monkeypa
 _INDEX_DIR = Path(os.environ.get("OUTFIT_SNAPSHOT_INDEX_DIR", "data/processed/unified"))
 
 
+@pytest.mark.requires_index
 def test_real_index_bit_identical() -> None:
     if not (_INDEX_DIR / "bm25.pkl").exists():
         pytest.skip(f"no built unified index at {_INDEX_DIR}")

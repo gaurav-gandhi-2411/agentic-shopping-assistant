@@ -384,6 +384,8 @@ def test_outfit_node_has_no_row_without_a_budget(monkeypatch: pytest.MonkeyPatch
 _INDEX_DIR = Path(os.environ.get("OUTFIT_SNAPSHOT_INDEX_DIR", "data/processed/unified"))
 
 
+@pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_real_index_sangeet_3000_women_row() -> None:
     if not (_INDEX_DIR / "catalogue.parquet").exists():
         pytest.skip(f"no built unified index at {_INDEX_DIR}")
@@ -413,6 +415,8 @@ def _real_index_or_skip() -> None:
         pytest.skip("public view only")
 
 
+@pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_real_rows_footwear_swim_inner_night_types_are_never_anchors() -> None:
     """Every REAL public row typed footwear/swimwear/innerwear/vest/briefs/... is rejected, incl.
     the 39 men's 'Sherwani Jutti' rows (kraftojodhpur) that classify as men_formalwear by name."""
@@ -444,6 +448,8 @@ def test_real_rows_footwear_swim_inner_night_types_are_never_anchors() -> None:
     )
 
 
+@pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_real_72_cell_row_grid_has_no_footwear_swim_inner_or_night_cards() -> None:
     _real_index_or_skip()
     from scripts import outfit_compose_snapshot as snap

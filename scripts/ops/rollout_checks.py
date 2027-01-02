@@ -3,7 +3,8 @@
     # pre-rollout: the revision we would roll back to must still be able to load its pinned build
     python scripts/ops/rollout_checks.py preflight --prev-revision-json rev-prev.json --bucket <name>
 
-``preflight`` needs bucket read access (publisher identity) and writes nothing.
+``preflight`` lists the bucket (publisher identity), reads the build's manifest from the private Hugging Face
+copy (HF_TOKEN; the bucket is never downloaded from: docs/ops/ci-index-cost.md) and writes nothing.
 Exit 0 ok, 1 a check failed (refuse the rollout), 2 unreadable input.
 
 Pre-rollout rationale: auto-rollback sends traffic back to the previous revision, which is pinned to
@@ -21,7 +22,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(_HERE), str(_HERE.parent / "ci")]
+import eval_index  # noqa: E402
 import refresh_store as rs  # noqa: E402
 
 PIN_ENV = "INDEX_BUILD_ID"
@@ -47,12 +50,14 @@ def revision_pin(revision: Mapping[str, Any]) -> str | None:
     return None
 
 
-def preflight_problem(prev_pin: str | None, store: rs.BuildStore) -> str | None:
+def preflight_problem(
+    prev_pin: str | None, store: rs.BuildStore, copy: rs.BuildStore | None = None
+) -> str | None:
     """Why the previous revision could not reload its pinned build, or None when it can.
 
     ``prev_pin`` None (the previous revision serves the legacy flat index) is fine: ``unified/`` is
     never touched by retention. Otherwise the build must have a readable manifest and EVERY file the
-    manifest lists, with the listed size.
+    manifest lists, with the listed size. ``store`` is listed; the manifest is read from ``copy`` when given.
     """
     if prev_pin is None:
         return None
@@ -62,7 +67,7 @@ def preflight_problem(prev_pin: str | None, store: rs.BuildStore) -> str | None:
         objects = store.list_objects(prev_pin)
         if rs.MANIFEST_NAME not in objects:
             return f"previous build {prev_pin} is gone from the bucket (no manifest)"
-        manifest = json.loads(store.read_object(prev_pin, rs.MANIFEST_NAME, MAX_MANIFEST_BYTES))
+        manifest = json.loads((copy or store).read_object(prev_pin, rs.MANIFEST_NAME, MAX_MANIFEST_BYTES))
         listed = {f["name"]: int(f["size_bytes"]) for f in manifest["files"]}
     except rs.StoreError as exc:
         return f"cannot read previous build {prev_pin}: {exc}"
@@ -91,13 +96,15 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         pin = revision_pin(_load(args.prev_revision_json))
-        problem = preflight_problem(pin, rs.ReadOnlyStore(rs.GcsBuildStore(args.bucket)))
+        # a revision on the legacy index needs no check, so no token either
+        copy = rs.HfBuildStore(eval_index.load_pin()["repo"]) if pin else None
+        problem = preflight_problem(pin, rs.ReadOnlyStore(rs.GcsBuildStore(args.bucket)), copy)
         if problem:
             print(f"::error::pre-rollout check failed, refusing the rollout: {problem}")
             return 1
         print(f"pre-rollout check OK (previous pin: {pin or 'none, legacy index'})")
         return 0
-    except (CheckInputError, ValueError) as exc:
+    except (CheckInputError, rs.StoreError, ValueError) as exc:
         print(f"::error::{exc}", file=sys.stderr)
         return 2
 

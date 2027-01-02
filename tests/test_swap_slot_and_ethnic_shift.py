@@ -931,6 +931,7 @@ def _next_turn_state(prior_result: dict, query: str, memory) -> dict:
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_swap_slot_changes_only_named_slot(_unified_index: tuple) -> None:
     """"swap the {slot} in this look" must change ONLY that slot's item, keeping the
     seed and every other complement's article_id identical.

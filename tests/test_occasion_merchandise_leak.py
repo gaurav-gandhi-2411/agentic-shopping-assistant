@@ -460,6 +460,7 @@ class TestSearchNodeOccasionMerchandiseRealIndex:
         return agent.invoke(state)
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_what_should_i_wear_for_raksha_bandhan_no_rakhi_leak(self) -> None:
         """The exact live-reproduced query."""
         result = self._run_search("what should I wear for raksha bandhan")
@@ -469,6 +470,7 @@ class TestSearchNodeOccasionMerchandiseRealIndex:
         assert not leaked, f"Rakhi item(s) leaked: {[it.get('prod_name') for it in leaked]}"
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_rakhi_for_my_brother_still_returns_rakhis(self) -> None:
         """Explicit merchandise request must still surface rakhis — the
         inverse-direction regression this fix must not introduce."""
@@ -542,6 +544,7 @@ class TestSearchNodeOccasionMerchandiseRealIndex:
         assert not merch, f"occasion merchandise leaked: {[it.get('prod_name') for it in merch]}"
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_haldi_favours_for_guests_still_returns_merchandise(self) -> None:
         """Explicit merchandise request must still surface the favours
         collection — the inverse-direction regression this fix must not

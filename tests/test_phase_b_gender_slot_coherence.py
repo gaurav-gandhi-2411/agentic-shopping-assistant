@@ -2242,6 +2242,7 @@ class TestOfflineRealIndexCompositionEvidence:
                     f"ids, overlap={overlap}"
                 )
 
+    @pytest.mark.requires_full_index
     def test_bridal_jewellery_family_pool_is_populated_on_real_index(
         self, _unified_index: tuple, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -2305,6 +2306,7 @@ class TestOfflineRealIndexCompositionEvidence:
             assert accessory is not None, f"accessory slot empty for {ptype} anchor {seed_id}"
 
     @pytest.mark.eval_statistical
+    @pytest.mark.requires_full_index
     def test_bridal_wedding_look_has_a_real_shot_at_jewellery(
         self, _unified_index: tuple, monkeypatch: pytest.MonkeyPatch
     ) -> None:

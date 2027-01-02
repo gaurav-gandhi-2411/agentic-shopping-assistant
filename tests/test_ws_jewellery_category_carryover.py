@@ -167,6 +167,7 @@ def _run_ws_turn(
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_ws_jewellery_query_after_footwear_turn_returns_jewellery_not_footwear(
     demo_client: TestClient,
 ) -> None:

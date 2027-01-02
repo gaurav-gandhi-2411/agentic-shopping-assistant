@@ -8,6 +8,7 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -255,3 +256,62 @@ def test_custom_time_of_is_none_unless_every_object_carries_one(tmp_path: Path) 
 def test_gcs_rejects_a_bucket_with_a_path() -> None:
     with pytest.raises(rs.StoreError):
         rs.GcsBuildStore("bkt/builds")
+
+
+# --- the private Hugging Face copy (fake client) ---------------------------------------------------
+
+
+class _Hub:
+    """The three calls HfBuildStore makes, over a local directory."""
+
+    def __init__(self, root: Path) -> None:
+        self.root, self.revisions = root, set()
+
+    def dataset_info(self, repo: str) -> Any:
+        return SimpleNamespace(sha="abc")
+
+    def list_repo_tree(self, repo: str, *, repo_type: str, revision: str, recursive: bool) -> list[Any]:
+        assert (repo_type, recursive) == ("dataset", True)
+        self.revisions.add(revision)
+        rel = [(p, p.relative_to(self.root).as_posix()) for p in self.root.rglob("*")]
+        return [SimpleNamespace(path=n, size=p.stat().st_size) if p.is_file() else SimpleNamespace(path=n) for p, n in rel]
+
+    def hf_hub_download(self, repo: str, name: str, *, repo_type: str, revision: str) -> str:
+        self.revisions.add(revision)
+        return str(self.root / name)
+
+
+def test_hf_store_reads_like_the_bucket_at_one_commit_and_writes_nothing(tmp_path: Path) -> None:
+    local = rs.LocalBuildStore(tmp_path / "copy")
+    local.create_build(_src(tmp_path), B1)
+    hub = _Hub(tmp_path / "copy")
+    store = rs.HfBuildStore("o/ds", api=hub)
+    assert store.list_build_ids() == [B1] and store.list_objects(B1) == local.list_objects(B1)
+    assert store.read_object(B1, "dense.faiss", 100) == b"dense!"
+    assert hub.revisions == {"abc"}  # a push during the run cannot mix two builds
+    for name, limit in (("dense.faiss", 2), ("nothing", 100)):
+        with pytest.raises(rs.StoreError):
+            store.read_object(B1, name, limit)
+    for write in (lambda: store.create_build(tmp_path, B2), lambda: store.set_custom_time(B1, WHEN), lambda: store.extend_custom_time(B1, WHEN)):
+        with pytest.raises(rs.StoreError, match="read-only"):
+            write()
+
+
+def test_hf_store_serves_the_legacy_files_from_disk(tmp_path: Path) -> None:
+    (tmp_path / "x").write_bytes(b"123")
+    store = rs.HfBuildStore("o/ds", {"unified/unified/x": tmp_path / "x"}, api=object())
+    assert store.read_key("unified/unified/x", 3) == b"123"
+    for key, limit in (("unified/unified/x", 2), ("unified/unified/y", 9)):
+        with pytest.raises(rs.StoreError):
+            store.read_key(key, limit)
+
+
+def test_hf_store_fails_closed_without_token_answer_or_index(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HF_TOKEN", raising=False)
+    with pytest.raises(rs.StoreError, match="HF_TOKEN is missing"):
+        rs.HfBuildStore("o/ds")
+    with pytest.raises(rs.StoreError, match="cannot list"):
+        rs.HfBuildStore("o/ds", api=object()).list_build_ids()
+    (tmp_path / "README.md").write_text("x", encoding="utf-8")  # an emptied dataset is not "no build yet"
+    with pytest.raises(rs.StoreError, match="holds no index"):
+        rs.HfBuildStore("o/ds", api=_Hub(tmp_path)).list_build_ids()
