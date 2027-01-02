@@ -511,6 +511,15 @@ class TestAdultJewelleryIsNotKids:
             "Infant Kada for Women & Girls",
             "Newborn Anklets for Women & Girls",
             "Baby Girl Earrings for Women & Girls",
+            "Earrings for Women & Girls|5+ Years",
+            "Earrings for Women & Girls|1-3Y",
+            "Earrings for Women & Girls|3Y-8Y",
+            "Hair Clip Jewellery for Women & Girls|Little Girls",
+            "Bracelet for Women & Girls|Young Girls",
+            "Earrings for Women & Girls|School Girls",
+            "Earrings for Women & Girls|Tweens",
+            "Earrings for Women & Girls|Pre-Teen",
+            "Earrings for Women & Girls|Kidswear",
         ],
     )
     def test_a_title_that_names_an_age_keeps_it_hidden(self, name: str) -> None:
@@ -533,6 +542,10 @@ class TestAdultJewelleryIsNotKids:
             ("Sukkhi Teardrop Earrings for Women & Girls", "For girls, teens, and women."),
             ("Sukkhi Ring for Women & Girls|1 Year Warranty", "Warranty of 12 months from purchase."),
             ("Sukkhi Earrings Baby Pink for Women & Girls", None),
+            # an adult necklace length and an adult relative, not ages
+            ("Studio Sukkhi Gold Plated Princess Necklace Set For Women & Girls", None),
+            ("Sukkhi Kada Bangle Set for Women & Girls", "Perfect for moms, sisters, daughters, or friends."),
+            ("Sukkhi Earrings for Women & Girls", "A look that sits between casual and formal."),
         ],
     )
     def test_warranties_showers_and_all_ages_are_not_ages(self, name: str, desc: str | None) -> None:

@@ -150,7 +150,9 @@ _GARMENT_IN_TITLE_RE = re.compile(
 # rule shows say "6 Months Warranty" (served index, read in full).
 _AGE_RE = re.compile(
     r"\bages?\s*\d|\b\d+\s*(?:-|–|to)\s*\d+\s*(?:years?|yrs?|months?|mths?)\b|\b\d+\s*\+?\s*(?:years?|yrs?)\s+old\b|"
-    r"\b(?:toddlers?|infants?|newborns?|little\s+ones?)\b|\bbaby\s+(?:girls?|boys?)\b",
+    r"\b\d+\s*\+\s*(?:years?|yrs?)\b|\b\d+\s*y?\s*(?:-|–|to)\s*\d+\s*y\b|"
+    r"\b(?:toddlers?|infants?|newborns?|little\s+ones?|tweens?|pre-?teens?|kidswear)\b|"
+    r"\b(?:baby|little|young|school)\s+(?:girls?|boys?)\b",
     re.IGNORECASE,
 )
 
