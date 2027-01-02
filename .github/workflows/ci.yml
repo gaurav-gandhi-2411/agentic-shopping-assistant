@@ -179,8 +179,9 @@ jobs:
         with:
           python-version: '3.11'
 
-      # Documentation, reports and the frontend cannot change an eval result, and neither can an "Update branch"
-      # that brings in only those. The steps below are skipped then (a skipped JOB would hide a failed decision).
+      # Which eval inputs the pull request changes (docs, reports and the frontend are none) is shown in the summary.
+      # It decides nothing: the steps below are skipped only after an earlier green run of the same inputs (a
+      # skipped JOB would hide a failed decision).
       - name: Digest of the eval inputs
         id: inputs
         env:
@@ -204,14 +205,16 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           THIS_REPO: ${{ github.repository }}
-        # The mark does not count for a run started by hand (that run fills the cache), nor for Dependabot and fork
-        # pull requests (code of an earlier commit could have saved it).
+        # A required check never passes without running: only an earlier green run of the SAME inputs lets it skip.
+        # Unchanged inputs alone prove nothing (master itself may be red), so they do not. The mark does not count
+        # for a run started by hand (that run fills the cache), nor for Dependabot and fork pull requests (code of an
+        # earlier commit could have saved it).
         run: |
           case "$CHANGED" in true|false) ;; *) echo "::error::no decision about the eval inputs"; exit 1 ;; esac
           if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$PR_AUTHOR" = "dependabot[bot]" ]; then SEEN=ignored; fi
           if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_HEAD_REPO" != "$THIS_REPO" ]; then SEEN=ignored; fi
           RUN=true
-          if [ "$CHANGED" = "false" ] || [ "$SEEN" = "true" ]; then RUN=false; fi
+          if [ "$SEEN" = "true" ]; then RUN=false; fi
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
           echo "Eval steps run: $RUN (inputs changed: $CHANGED, same inputs green before: ${SEEN:-false})" | tee -a "$GITHUB_STEP_SUMMARY"
 

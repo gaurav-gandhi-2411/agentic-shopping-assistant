@@ -39,11 +39,11 @@ about 187 GB. With the refresh runs the bucket sent about 197 GB (183 GiB) to ru
 - **Tests.** Index tests carry `requires_index`. Those whose result depends on the real catalogue also carry
   `requires_full_index` and are skipped on the fixture. `eval` runs every index test on the real index, so none
   is lost.
-- **When `eval` does its work.** Not when a pull request changes only `docs/`, `reports/`, `frontend/`, `ops/`,
-  other workflows or `*.md`; and not when the same inputs were green before (a digest of all other files).
-  The job itself always runs and decides; if `backend` failed, it fails too (a skipped job would count as passed). In these
-  two cases, and only these, it is green without running a check. The second rests on an earlier green run of the
-  same files; the first only shows that the pull request changes nothing that eval reads, not that master itself was green.
+- **When `eval` does its work.** Always, unless the same inputs (a digest of every file except `docs/`, `reports/`,
+  `frontend/`, `ops/`, other workflows and `*.md`) were green in an earlier run. The job itself always runs and decides;
+  if `backend` failed, it fails too (a skipped job would count as passed). A required check never passes without a run
+  behind it: a pull request that changes no eval input still runs everything when no green mark exists. Until
+  2027-01-02 it was green then, although master itself could have been red.
 - **Dependabot pull requests** get `HF_TOKEN` from the separate list of Dependabot secrets and run every check. A green mark
   does not count for them or for forks: code of an earlier commit could have saved it.
 - **Fork pull requests** get no secrets, so they can read neither the dataset nor the cache. If they change something that
