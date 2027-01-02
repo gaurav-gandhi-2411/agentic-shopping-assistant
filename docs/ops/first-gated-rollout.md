@@ -440,3 +440,71 @@ minimum effective sample.
   is left out, as in section 5.5.
 - Point 2 names 500. The fetch stops in the same way on every other server error and on 401 and 403. For those the
   stop is kept as well: a store that refuses a request is not asked for more pages.
+
+### 5.7 Amendment: renames first, and a result for live products (architect decision of 2026-12-31; PRE-REGISTERED for later samples)
+
+The architect's message calls it "amendment 5.5"; that number was taken by the decisions of 2026-12-30.
+
+**When it was written.** After evidence run 1 (52822801510, 2026-12-30) and because of what that run showed, so run 1 cannot
+confirm it. Evidence run 2 (52898791312) was started under section 5.4 before this was recorded, and its results had not
+been read. No code for this section existed. **It applies only to samples drawn after the commit that adds this section.**
+
+**Unchanged:** the 36 of 40 (90% below 40), the 15% limit on untested rows, the 2% and 5% of the gate, the three
+triggers, the request caps and the 7-day validity of a sample.
+
+**Why.** At the three stores whose samples failed, 31 of the 42 live links were products under a new address (kisah 22,
+mortantra 9), and 11 were libas pages at the old address whose stock was not recorded. kisah changed 3,091 of its 3,105
+addresses in two days. Counting a renamed product as "not dead" says nothing about whether the other rows are gone.
+
+1. **Renames are resolved before the candidates are formed.** Held rows are matched to the store's feed by product id. When
+   the feed shows the id under an address that the complete sitemap lists, the row gets that address and is kept. Only a row
+   still unresolved after this step can be a drop candidate. (89,406 of the 89,407 held rows carry the store's product id;
+   the other one is a fizzygoblet row.)
+2. **What a sampled candidate can be:**
+   - **REMOVABLE:** 404 or 410; a redirect to a page that is not a product page; a redirect to a product with a different
+     id; a live page of the held product that is sold out.
+   - **KEEP:** a live page of the held product, in stock.
+   - **RENAME found late:** the held product under an address that the sitemap lists. The link is excluded, another
+     candidate is drawn in its place, and the row gets its new address.
+   - **UNVERIFIABLE:** everything else, with one retry as before.
+3. **The store's result:**
+   - at least 36 of 40 REMOVABLE (or 90% of all when there are fewer than 40): the candidates drop;
+   - at least 36 of 40 KEEP: the candidates are kept, refreshed and marked *verified unlisted* with the date, and are
+     verified again every 30 days;
+   - anything else is **MIXED**: no action on all of them. The candidates are checked row by row over several runs inside
+     the hard cap, each row is dropped or kept on its own result, and the alert stays open until that is done.
+4. **"Tested" is counted in rows.** A store with a drop or a keep result counts in full; a mixed store counts for the rows
+   already resolved. Untested share = unresolved candidate rows / baseline.
+5. **Sold out in the feed.** A candidate that the feed already shows as sold out is handled by the existing sold-out rule
+   and is not sampled.
+6. **Earlier samples.** Samples that passed under section 5.4 stand. libas, kisah and mortantra get fresh samples under this
+   section with a new fixed seed, **20261231**, once the code is on master.
+
+This replaces, for these samples only, "a redirect to another product's page counts as live" (section 5.4) and "sold-out
+pages count as not dead" (section 5.6, point 4). For the gate of section 3 and every other sample both stay as they are.
+
+**How unstated cases are read until the architect decides otherwise.** Each reading is the one that drops less:
+
+- **Candidates drop as a block only when the store's feed was read to its end**, or to the 25,000 products it returns at
+  most, not more than 7 days before. The sample alone does not protect renamed rows: late renames are left out of it, so it
+  could pass while many unsampled candidates are renamed products.
+- **When a sample found a rename late, a drop result does not drop the rest as a block.** The other candidates are then
+  checked row by row, as in a mixed store.
+- The feed requests count against the store's hard cap like every other request. No cap is raised, so a large store
+  needs several runs before its candidates are known.
+- A feed entry older than 7 days does not resolve a rename.
+- A redirect to the held product under an address that the sitemap does NOT list is a live page of the held product: KEEP
+  when in stock, REMOVABLE when sold out.
+- A page whose product id cannot be read is UNVERIFIABLE when it was reached through a redirect. Without a redirect it
+  counts as the held product's page, unless it names another product. A page that does not say its stock is UNVERIFIABLE.
+- With fewer than 40 candidates "at least 36 of 40 KEEP" is read as 90% of all, rounded up, like the drop result.
+- A sample is MIXED as soon as neither result can be reached any more. Its own answers count as the first resolved rows.
+- A keep result, and a KEEP row of a mixed store, holds for 30 days. Such rows are no candidates during that time. A row
+  that becomes a candidate later is not covered by an earlier result.
+- A row of a mixed store that is still unverifiable after its retry stays, and counts as unresolved.
+- A sample drawn under section 5.4 that is still open is finished under section 5.4. When it fails there, the store gets a
+  fresh sample under this section.
+- A store without a complete sitemap in the run has no known candidates. All its baseline rows count as unresolved, as
+  today.
+- Candidates that are kept or not yet resolved explain a difference to the baseline in the reconciliation (a bucket of
+  its own). The +-15% band and the order of the verdict rules stay as they are.
