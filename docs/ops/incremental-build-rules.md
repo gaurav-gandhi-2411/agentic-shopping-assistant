@@ -291,10 +291,12 @@ Any change to them needs a dated amendment here, before the run it would affect.
     itself. Until then every row is carried and an alert is raised.
   - The sample is collected by `scripts/ops/drop_evidence.py` between the fetch and the build, over as many
     runs as its links need, valid for 7 days from its oldest link. A sampled row that is listed again counts as not
-    dead for good. The sample travels in the artifact `catalogue-refresh-evidence`; every run continues the newest
+    dead for good. The sample travels in the artifact `catalogue-refresh-evidence`, encrypted with a key from HF_TOKEN
+    (`scripts/ci/seal.py`); every run continues the newest
     one of a master run (`scripts/ops/evidence_source.py`), nobody chooses it. Evidence that cannot be read never stops
     a run: it starts again for the store, or for every store when the whole file is unreadable, and an issue of its
-    own names them, on every master run. A last listed count that was only in the lost evidence counts as a trigger
+    own names them, on every master run. One exception: a sealed evidence file that does not open with HF_TOKEN, or an
+    artifact holding two, stops the run, because a wrong key must never look like damaged evidence. A last listed count that was only in the lost evidence counts as a trigger
     (`last_count_lost`) as long as the store has drop candidates: they stay until a sample shows that they are dead.
     That can last: with fewer than ten candidates every sampled link has to be dead, so one page that still answers keeps
     all of them until it is gone or listed again.

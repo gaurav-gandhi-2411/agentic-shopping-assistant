@@ -151,12 +151,13 @@ def test_the_evidence_is_collected_between_the_fetch_and_the_build_and_kept() ->
     evidence, build = _index("drop_evidence.py"), _index("incremental_build.py")
     assert _index("delta_fetch.py") < evidence < build
     assert "continue-on-error" not in STEPS[evidence] and "if" not in STEPS[evidence]
-    upload = STEPS[evidence + 1]
+    seal, upload = STEPS[evidence + 1], STEPS[evidence + 2]  # encrypted first (tests/test_seal_artifacts.py)
+    assert seal["name"] == "Encrypt the evidence" and seal["if"] == upload["if"]
     assert upload["with"]["name"] == ev.ARTIFACT
     assert upload["if"] == "hashFiles('drop-evidence.json') != ''"
     assert "--evidence-in prev_evidence/drop-evidence.json" in STEPS[evidence]["run"]
     assert "$EV_ARG" in STEPS[evidence]["run"].split("drop_evidence.py")[1]
-    assert "drop-evidence.json" in upload["with"]["path"] and "__sitemap" in upload["with"]["path"]
+    assert "sealed/evidence" in upload["with"]["path"] and "__sitemap" in upload["with"]["path"]
     assert "--evidence drop-evidence.json" in STEPS[build]["run"]
     assert '--require-publishable --executes-drops"; fi' in STEPS[build]["run"]
     samples = [s["run"] for s in STEPS if "dead_link_sample.py check" in s.get("run", "")]
@@ -164,7 +165,7 @@ def test_the_evidence_is_collected_between_the_fetch_and_the_build_and_kept() ->
 
 
 def test_an_evidence_only_run_builds_and_publishes_nothing() -> None:
-    allowed = ("delta_fetch.py", "drop_evidence.py", "evidence_spacing.py")
+    allowed = ("delta_fetch.py", "drop_evidence.py", "evidence_spacing.py", "seal.py seal drop-evidence.json")
     for s in STEPS[_index("delta_fetch.py") :]:
         cond = s.get("if", "")
         runs = s.get("run", "")
