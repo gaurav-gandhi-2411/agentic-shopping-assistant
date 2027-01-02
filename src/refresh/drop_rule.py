@@ -1,6 +1,7 @@
 """When rows that left a store's sitemap may be dropped: the pure rule, no I/O.
 
-docs/ops/first-gated-rollout.md, sections 5.1 to 5.4. A store drops its candidates on absence from
+docs/ops/first-gated-rollout.md, sections 5.1 to 5.4; section 5.7 is in ``unlisted.py``, which adds its own
+fields to the evidence. A store drops its candidates on absence from
 the complete sitemap alone, unless one of three triggers holds. Then a fixed-seed sample of the
 candidates must first show that they are really dead. The evidence of a store may be collected over
 several runs::
@@ -138,14 +139,20 @@ def _count(value: object) -> bool:
 
 
 def _valid(entry: object) -> bool:
-    if not isinstance(entry, dict) or set(entry) != {"previous_listed", "sample"}:
+    from src.refresh import unlisted  # noqa: PLC0415 - it builds on this module
+
+    if not isinstance(entry, dict) or set(entry) - {"feed", "kept"} != {"previous_listed", "sample"}:
         return False
     if entry["previous_listed"] not in (None, LOST) and not _count(entry["previous_listed"]):
         return False
     sample = entry["sample"]
-    if sample is None:
-        return True
     try:
+        if not unlisted.valid_extras(entry):
+            return False
+        if sample is None:
+            return True
+        if unlisted.is_new(sample):
+            return unlisted.valid_sample(sample)
         ids, links = sample["candidates"], sample["links"]
         for x in links:
             if not isinstance(x["handle"], str) or not x["handle"].encode():  # a lone surrogate raises ValueError
@@ -159,7 +166,7 @@ def _valid(entry: object) -> bool:
         drawn = [x["article_id"] for x in links]
         whole = len(drawn) == len(set(drawn)) == min(SAMPLE_SIZE, len(set(ids)))
         return whole and set(drawn) <= set(ids) and len(ids) == len(set(ids))
-    except (KeyError, TypeError, ValueError):
+    except (AttributeError, KeyError, TypeError, ValueError):
         return False
 
 
@@ -210,6 +217,6 @@ def with_counts(
     out = {**evidence, **{s: {"previous_listed": LOST, "sample": None} for s in unreadable}}
     for slug, meta in store_meta.items():
         if _count(meta.get("previous_listed")):
-            sample = (evidence.get(slug) or {}).get("sample")
-            out[slug] = {"previous_listed": meta["previous_listed"], "sample": sample}
+            entry = {"sample": None, **(evidence.get(slug) or {})}
+            out[slug] = {**entry, "previous_listed": meta["previous_listed"]}
     return out
