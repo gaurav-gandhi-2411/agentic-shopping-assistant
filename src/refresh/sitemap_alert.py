@@ -37,7 +37,8 @@ REASONS = {
     "no_sitemap": "no sitemap was read",
     "store_stopped": "the store stopped answering before its sitemap could be used",
     "shrink_guard": "fewer than half of the rows would remain (sold out or filtered), so none changed",
-    "not_corroborated": "many rows would drop and no sample has yet shown that they are dead",
+    "not_corroborated": "many rows would drop and the evidence does not yet allow all of them (evidence "
+    "`feed_not_read`: the feed is still being read; `mixed`: every row is checked on its own)",
 }
 
 

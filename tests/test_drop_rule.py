@@ -238,7 +238,10 @@ def _evidence(gone: range, dead_n: int = 40, **kw: Any) -> dict[str, Any]:
     s["candidates"] = [str(i) for i in gone]
     for link, i in zip(s["links"], gone, strict=False):
         link["article_id"] = str(i)
-    return {"previous_listed": None, "sample": s, **kw}
+    # Section 5.7: a block drop also needs the store's feed read to its end in the last 7 days.
+    now = datetime.now(timezone.utc).isoformat()
+    feed = {"next_page": 2, "started": now, "done": now, "seen": {}}
+    return {"previous_listed": None, "sample": s, "feed": feed, **kw}
 
 
 def test_an_untriggered_store_drops_on_absence_alone() -> None:

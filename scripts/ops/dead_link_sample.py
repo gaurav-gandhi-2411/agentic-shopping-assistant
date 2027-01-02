@@ -203,7 +203,8 @@ def check(
     ``left`` (see ``requests_left``) is a hard cap per store on everything sent here, robots.txt
     and redirect hops included; a store it does not name has ``UNFETCHED_CAP``. A link whose
     request does not fit is ``BUDGET_USED``: open, neither dead nor alive.
-    ``robots_txt``: rules this run has already read (``robots_of``), not asked for again."""
+    ``robots_txt``: rules this run has already read (``robots_of``), not asked for again; what is read here is
+    added to it, for the next call of the same run."""
     th = throttle or rf.DomainThrottle()
     headers = {"User-Agent": rf.USER_AGENT, "Accept": "text/html"}
     robots: dict[str, urllib.robotparser.RobotFileParser | None] = {}
@@ -215,7 +216,7 @@ def check(
     unreadable: set[str] = set()  # robots.txt answered 401/403/5xx or the network failed
     rows: list[dict[str, Any]] = []
     # of the current link, with any robots.txt it was the first to need
-    sent: dict[str, Any] = {"requests": 0, "final_url": "", "stock": ""}
+    sent: dict[str, Any] = {"requests": 0, "final_url": "", "stock": "", "product_id": ""}
     # by site: the bare host and its www alias are one store
     room = {
         rf.site_key(urlsplit(i["url"]).hostname or ""): (left or {}).get(i["store"], UNFETCHED_CAP)
@@ -257,6 +258,8 @@ def check(
             p = urllib.robotparser.RobotFileParser()
             p.parse(r.body.splitlines())
             robots[domain] = p
+            if robots_txt is not None:
+                robots_txt[domain] = r.body
         elif r is None or r.status >= 500 or r.status in (401, 403):
             # fail closed like the main fetcher: unknown rules are not permission
             unreadable.add(domain)
@@ -285,6 +288,7 @@ def check(
                     return f"{dead.REDIRECT_NON_PRODUCT}:{kind}"
                 if resp.status == 200:
                     sent["stock"] = dead.page_stock(resp.body, url)
+                    sent["product_id"] = dead.page_product_id(resp.body)
                 return str(resp.status)
             url, _why = rf.redirect_target(url, resp.headers.get("location"), site)
             if not url:
@@ -315,7 +319,7 @@ def check(
 
     for item in sample[:limit]:
         domain = item["url"].split("/")[2]
-        sent.update(requests=0, final_url="", stock="")
+        sent.update(requests=0, final_url="", stock="", product_id="")
         status = BUDGET_USED
         if domain in stopped or item["store"] in skip_stores:
             status = "skipped_after_429"

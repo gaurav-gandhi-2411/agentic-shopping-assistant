@@ -25,6 +25,7 @@ from src.config.store_registry import STORE_REGISTRY  # noqa: E402
 from src.refresh import drop_rule as rule  # noqa: E402
 from src.refresh import incremental as inc  # noqa: E402
 from src.refresh import state as st  # noqa: E402
+from src.refresh import unlisted as ul  # noqa: E402
 
 SLUG = "libas"
 DOM = STORE_REGISTRY[SLUG].domain
@@ -48,6 +49,11 @@ class Shop:
         return got
 
 
+def _split() -> Shop:
+    """Every second product of 41..100 is live and in stock, the others are gone: neither result is reachable."""
+    return Shop(GONE, **{f"h{i}": _page("InStock") for i in range(41, 101, 2)})
+
+
 def _listing(tmp: Path, listed: Iterable[int], products: list[dict] | None = None) -> None:
     body = {"handles": {f"h{i}": "t" for i in listed}, "read_at": NOW.isoformat()}
     (tmp / f"{SLUG}__sitemap.json.gz").write_bytes(gzip.compress(json.dumps(body).encode()))
@@ -58,8 +64,10 @@ def _listing(tmp: Path, listed: Iterable[int], products: list[dict] | None = Non
 
 
 def _fetch(budget: int = 70, requests: int = 10, reserved: int = 0, **kw: Any) -> dict[str, Any]:
+    # Section 5.7: a drop needs the store's feed read to its end; here the fetch did, from page 1 (one page).
     row = {
-        "slug": SLUG, "status": "partial", "meta": {"crawl": "partial", "next_page": 1, "handles": {}},
+        "slug": SLUG, "status": "partial", "meta": {"crawl": "complete", "next_page": 2, "handles": {}},
+        "mode": "sitemap+crawl", "pages": 1,
         "budget": budget, "requests": requests, "reserved": reserved, "sitemap_complete": True,
         "sitemap_children": CH_OK, "robots_txt": {DOM: ""}, **kw,
     }  # fmt: skip
@@ -100,7 +108,8 @@ def test_a_triggered_store_gets_forty_fixed_links(tmp_path: Path) -> None:
     assert sample["candidates"] == sorted(str(i) for i in range(41, 101))
     assert {x["article_id"] for x in sample["links"]} <= set(sample["candidates"])
     (line,) = report["stores"]
-    assert (line["verdict"], line["open"], line["statuses"]) == (rule.PASSED, 0, {"404": 40})
+    assert (line["verdict"], line["open"], line["statuses"]) == (rule.PASSED, 0, {"removable": 40})
+    assert sample["rule"] == "5.7" and sample["mixed"] == ""
 
 
 def test_the_sample_continues_in_the_next_run_with_the_same_links(tmp_path: Path) -> None:
@@ -129,29 +138,30 @@ def test_an_unverifiable_link_is_asked_once_more_in_a_later_run(tmp_path: Path) 
     first, report = _collect(tmp_path, broken, _fetch())
     assert len(broken.urls) == 40 and report["stores"][0]["open"] == 40  # no retry in the same run
     second, report = _collect(tmp_path, again := Shop(rf.NetworkError("down")), _fetch(), first)
-    assert len(again.urls) == 40 and report["stores"][0]["verdict"] == rule.FAILED
+    # The retry failed too: no result can be reached any more, so the other 20 candidates are asked on their own.
+    assert len(again.urls) == 60 and report["stores"][0]["verdict"] == ul.MIXED
     _, _ = _collect(tmp_path, third := Shop(), _fetch(), second)
-    assert third.urls == []  # the failed result stands
+    assert len(third.urls) == 20  # their retry; the 40 that stayed unverifiable after theirs are not asked again
 
 
 def test_a_429_stops_the_store_and_leaves_the_rest_open(tmp_path: Path) -> None:
     _listing(tmp_path, range(1, 41))
     out, _ = _collect(tmp_path, shop := Shop(rf.HttpResponse(429, {}, "")), _fetch())
     links = out[SLUG]["sample"]["links"]
-    assert len(shop.urls) == 1 and [x["tries"] for x in links] == [1] + [0] * 39
+    assert len(shop.urls) == 1 and [x["tries"] for x in links] == [1]  # the others were never sent
     _, _ = _collect(tmp_path, shop := Shop(), _fetch(http_429=1))
     assert shop.urls == []  # the fetch was told to stop
 
 
 def test_an_expired_sample_is_drawn_again_from_todays_candidates(tmp_path: Path) -> None:
     _listing(tmp_path, range(1, 41))
-    old, _ = _collect(tmp_path, Shop(LIVE), _fetch())
+    old, _ = _collect(tmp_path, Shop(), _fetch(budget=40, requests=10, reserved=6))  # 24 of its 40 links
     _listing(tmp_path, range(1, 31))
     in_time = NOW + timedelta(days=7)
-    kept, report = _collect(tmp_path, shop := Shop(), _fetch(), old, now=in_time)
-    assert shop.urls == [] and report["stores"][0]["verdict"] == rule.FAILED
-    new, _ = _collect(tmp_path, shop, _fetch(), old, now=in_time + timedelta(seconds=1))
-    assert len(shop.urls) == 40 and len(new[SLUG]["sample"]["candidates"]) == 70
+    kept, _ = _collect(tmp_path, soon := Shop(), _fetch(), old, now=in_time)
+    assert len(soon.urls) == 16 and kept[SLUG]["sample"]["candidates"] == old[SLUG]["sample"]["candidates"]
+    new, _ = _collect(tmp_path, later := Shop(), _fetch(), old, now=in_time + timedelta(seconds=1))
+    assert len(later.urls) == 40 and len(new[SLUG]["sample"]["candidates"]) == 70
 
 
 def test_a_renamed_product_is_no_candidate(tmp_path: Path) -> None:
@@ -194,21 +204,20 @@ def test_the_builder_drops_exactly_what_the_evidence_covers(tmp_path: Path) -> N
         assert res.state.store_meta[SLUG]["previous_listed"] == 40
 
 
-def test_a_sampled_row_that_was_listed_again_stays_not_dead(tmp_path: Path) -> None:
-    """A finished failed sample stands: rows that leave the sitemap once more do not make it pass."""
+def test_a_sampled_row_that_was_listed_again_counts_for_neither_result(tmp_path: Path) -> None:
+    """Section 5.7: the sample that passed is mixed now, and every row drops or stays on its own answer."""
     _listing(tmp_path, range(1, 41))
     first, _ = _collect(tmp_path, Shop(), _fetch())
     back = [int(x["article_id"]) for x in first[SLUG]["sample"]["links"][:10]]
     _listing(tmp_path, [*range(1, 41), *back])
-    second, report = _collect(tmp_path, Shop(), _fetch(), first, now=NOW + timedelta(days=2))
-    assert report["stores"][0]["verdict"] == rule.FAILED
-    _listing(tmp_path, range(1, 41))
-    third, report = _collect(tmp_path, shop := Shop(), _fetch(), second, now=NOW + timedelta(days=3))
-    assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
-    rule.write_evidence(third, tmp_path / "e.json")
+    second, report = _collect(tmp_path, asked := Shop(), _fetch(), first, now=NOW + timedelta(days=2))
+    assert report["stores"][0]["verdict"] == ul.MIXED and len(asked.urls) == 20  # the 20 never asked
+    left = [x for x in second[SLUG]["sample"]["links"] if x["outcome"] == ul.LEFT]
+    assert sorted(int(x["article_id"]) for x in left) == sorted(back)
+    rule.write_evidence(second, tmp_path / "e.json")
     feeds = ib.load_feeds(_fetch(), tmp_path, _stores(tmp_path / "e.json"))
     res = inc.build_incremental(feeds, _prev(SLUG, range(1, 101)), _prepare, FakeEmbedder(), now=NOW)
-    assert len(res.state.rows) == 100
+    assert len(res.state.rows) == 50  # the 50 rows still unlisted dropped, the 10 listed again and the 40 listed stay
 
 
 def test_the_evidence_ends_when_no_trigger_holds(tmp_path: Path) -> None:
@@ -225,13 +234,15 @@ def test_the_evidence_ends_when_no_trigger_holds(tmp_path: Path) -> None:
 def test_a_day_without_candidates_does_not_end_a_sample_while_a_trigger_holds(tmp_path: Path) -> None:
     """The listing is still far below the last count, though it covers every row held."""
     _listing(tmp_path, range(1, 41))
-    failed, _ = _collect(tmp_path, Shop(LIVE), _fetch(), {SLUG: {"previous_listed": 200, "sample": None}})
+    mixed, _ = _collect(tmp_path, _split(), _fetch(), {SLUG: {"previous_listed": 200, "sample": None}})
+    assert mixed[SLUG]["sample"]["mixed"]
     _listing(tmp_path, range(1, 101))
-    calm, report = _collect(tmp_path, Shop(), _fetch(), failed, now=NOW + timedelta(days=1))
+    calm, report = _collect(tmp_path, Shop(), _fetch(), mixed, now=NOW + timedelta(days=1))
     assert report["stores"] == [] and calm[SLUG]["sample"]
     _listing(tmp_path, range(1, 41))
     _, report = _collect(tmp_path, shop := Shop(), _fetch(), calm, now=NOW + timedelta(days=2))
-    assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
+    # a row that leaves the sitemap again is a candidate again and is not covered by what was said before
+    assert report["stores"][0]["verdict"] == ul.MIXED and len(shop.urls) == 60
 
 
 def test_rows_that_are_gone_do_not_start_a_new_sample(tmp_path: Path) -> None:
@@ -240,8 +251,8 @@ def test_rows_that_are_gone_do_not_start_a_new_sample(tmp_path: Path) -> None:
     passed, _ = _collect(tmp_path, Shop(), _fetch())
     _listing(tmp_path, range(1, 21))
     out, report = _collect(tmp_path, shop := Shop(), _fetch(), passed, held=40, now=NOW + timedelta(days=1))
-    assert shop.urls == [] and report["stores"][0]["verdict"] == rule.FAILED
-    assert {x["status"] for x in out[SLUG]["sample"]["links"]} == {rule.LEFT}
+    assert shop.urls == [] and report["stores"][0]["verdict"] == ul.MIXED
+    assert {x["outcome"] for x in out[SLUG]["sample"]["links"]} == {ul.LEFT}
 
 
 @pytest.mark.parametrize("robots", [rf.HttpResponse(500, {}, ""), rf.HttpResponse(200, {}, "User-agent: *\nDisallow: /")])  # fmt: skip
@@ -269,7 +280,7 @@ def test_a_store_that_told_the_fetch_to_stop_is_not_asked(tmp_path: Path) -> Non
 @pytest.mark.parametrize(
     "damage",
     [
-        lambda e: e["sample"]["links"].pop(),
+        lambda e: e["sample"]["links"].append(dict(e["sample"]["links"][0])),
         lambda e: e["sample"]["links"][0].update(article_id="999"),
         lambda e: e["sample"]["links"][0].update(article_id=e["sample"]["links"][1]["article_id"]),
         lambda e: e["sample"]["links"][0].update(at="2026-12-30T06:00:00"),
@@ -404,7 +415,8 @@ def test_sold_out_pages_are_not_dead_and_counted_on_their_own(tmp_path: Path) ->
     _listing(tmp_path, range(1, 41))
     out, report = _collect(tmp_path, Shop(_page("OutOfStock", "OutOfStock")), _fetch())
     (line,) = report["stores"]
-    assert (line["verdict"], line["sold_out"], line["statuses"]) == (rule.FAILED, 40, {"200": 40})
+    # section 5.7: the live page of the held product that is sold out is removable, and still counted on its own
+    assert (line["verdict"], line["sold_out"], line["statuses"]) == (rule.PASSED, 40, {"removable": 40})
     assert "sold out" in de.to_markdown(report).splitlines()[0]
     rule.write_evidence(out, tmp_path / "e.json")
     assert rule.read_evidence(tmp_path / "e.json") == (out, [])
