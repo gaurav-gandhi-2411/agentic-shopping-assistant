@@ -21,7 +21,8 @@ cloud.google.com/pubsub/pricing that day.
 
 ## What detaching billing does, and how to undo it
 
-- **Effect**: the project has no billing account, like after 2026-12-31. Cloud Run stops serving. `/ping` gave 500
+- **Effect**: the project has no billing account. Expected to look like 2026-12-31 to 2027-01-01 **(unconfirmed: then the
+  linked account was closed, not detached)**. Cloud Run stops serving. `/ping` gave 500
   "billing is disabled for this project" then. Secret Manager, Scheduler and Artifact Registry answer BILLING_DISABLED.
   The Vercel frontend stays up but cannot reach the API. The uptime alert (#211 style) opens an issue.
 - **Data**: nothing is deleted at once. After 2026-12-31 the service, 41 revisions, buckets, service accounts and WIF
@@ -32,8 +33,8 @@ cloud.google.com/pubsub/pricing that day.
   end above $5. The kill-switch bounds a runaway; it is not an exact cap.
 - **Restore**, in this order. Steps 1 and 2 matter: in the same month the next budget message would detach again at once.
   1. Disconnect the kill-switch from the budget: Console > Billing (new account) > Budgets & alerts > the budget > Edit >
-     untick "Connect a Pub/Sub topic to this budget" > Save. This is a setting of the billing account, so it works while the
-     project has no billing. Without a message the function does nothing.
+     untick "Connect a Pub/Sub topic to this budget" > Save. This is a setting of the billing account, so it should work while
+     the project has no billing **(unconfirmed)**. Without a message the function does nothing.
   2. Find and fix the cause of the cost (Billing > Reports, group by SKU). Raising LIMIT is GG's decision only.
   3. Relink: Console > Billing > Account management (of the project) > Change billing > choose the new account > Set account.
   4. Check `/ping` and `/readyz` (both 200). No redeploy should be needed **(unconfirmed)**. At once, before anything else,
@@ -71,7 +72,9 @@ warns: "if you exceed the Artifact Registry free tier, you will incur charges fo
 
 ## Setup (GG, after relinking; about 10 minutes; expected cost of the setup itself $0)
 
-Shell variables are NOT used here on purpose: paste the real values. `<NEW_ACCOUNT>` is the new billing account id
+Run every command in **Git Bash**, not PowerShell: PowerShell treats `\"` and unquoted comma lists differently, so the
+`--message` JSON and the `--set-env-vars` list would reach gcloud changed. Shell variables are NOT used here on purpose:
+paste the real values. `<NEW_ACCOUNT>` is the new billing account id
 (`XXXXXX-XXXXXX-XXXXXX`), `<CUR>` its currency (USD or INR, shown on the billing account's overview).
 
 1. Budget first (console steps: docs/ops/billing-killswitch.md, "Budget alerts" below). Its id is needed in step 5.
@@ -87,8 +90,14 @@ Shell variables are NOT used here on purpose: paste the real values. `<NEW_ACCOU
    If `<CUR>` is INR, LIMIT is in rupees (e.g. 430 for about $5): GG's number.
    The trigger identity then also needs `roles/run.invoker` on the function **(unconfirmed whether deploy adds it)**:
    `gcloud run services add-iam-policy-binding billing-killswitch --region=asia-south1 --member=serviceAccount:billing-killswitch@stylemaitri-prod-260813.iam.gserviceaccount.com --role=roles/run.invoker --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
-6. Keep only the newest function image (limits the storage above). Console > Artifact Registry > `gcf-artifacts` (asia-south1) >
-   Edit > Cleanup policies > Keep most recent versions: 1. Turn the cleanup policy's own dry run off only after checking its preview.
+6. Keep only the newest function image (limits the storage above). First, on its own, list what is in the repository;
+   STOP if it fails, prints nothing, or shows anything that is not the kill-switch:
+   `gcloud artifacts docker images list asia-south1-docker.pkg.dev/stylemaitri-prod-260813/gcf-artifacts --include-tags --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com`
+   Then Console > Artifact Registry > `gcf-artifacts` (asia-south1) > Edit > Cleanup policies, TWO policies: a **Delete**
+   policy (tag state: any; older than 1 day) and a **Keep** policy (keep most recent versions: 1). A keep policy alone
+   deletes nothing; it only protects **(unconfirmed from memory: check the cleanup-policy page)**. This is the same shape
+   as scripts/ops/ar_cleanup_policy.json for the service images. Turn the cleanup policy's own dry run off only after
+   checking its preview.
    **IRREVERSIBLE:** once the policy runs, every older image in `gcf-artifacts` is deleted for good, and a deleted
    image cannot be rolled back to. Only the kill-switch's images should live in this repository. Check in the
    preview that nothing else is listed before the dry run is turned off.
@@ -99,7 +108,8 @@ Shell variables are NOT used here on purpose: paste the real values. `<NEW_ACCOU
    Set it: `gcloud run services update billing-killswitch --region=asia-south1 --update-env-vars=BUDGET_ID=<ID> --account=gaurav.gandhi1129@gmail.com --project=stylemaitri-prod-260813`
 9. Safe test, still in dry run (below). Then the **mandatory permission test** (below): without it the first real
    detach could fail on permissions at the moment it is needed. Only after both pass, GG's decision:
-   `--update-env-vars=DRY_RUN=false`.
+   `gcloud run services update billing-killswitch --region=asia-south1 --update-env-vars=DRY_RUN=false --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com`
+   Read back: `gcloud run services describe billing-killswitch --region=asia-south1 --format="yaml(spec.template.spec.containers[0].env)" --project=stylemaitri-prod-260813 --account=gaurav.gandhi1129@gmail.com` must show `DRY_RUN` = `false`.
 
 ## Testing it safely
 
