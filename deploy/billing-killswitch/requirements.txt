@@ -1,0 +1,5 @@
+# Cloud Run function (2nd gen, python312) of docs/ops/billing-killswitch.md. Exact pins; checked against PyPI 2027-01-02.
+functions-framework==3.10.3
+google-auth==2.52.0
+requests==2.33.1
+tzdata==2026.1
