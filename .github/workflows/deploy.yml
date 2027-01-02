@@ -508,7 +508,7 @@ jobs:
       # failure here can never trigger a rollback of a healthy deploy. success() makes it skip on any
       # failed deploy (it must only pin images of a deploy that fully passed, incl. the minScale
       # assertion). If it fails, the job goes red loudly, traffic is untouched, and the pins are simply
-      # stale until the next deploy re-runs it; the cleanup policy is still dry-run only.
+      # stale until the next deploy re-runs it; the cleanup policy is live, so check both tags then.
       - name: Pin live and prev image tags (after a fully successful deploy)
         id: pin_images
         if: success() && steps.fresh.outputs.stale == 'false' && steps.minscale.outcome == 'success'

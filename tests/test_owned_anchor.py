@@ -460,6 +460,7 @@ def _blank_state_with_owned_anchor(query: str, session_items: list[dict], memory
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_style_this_follow_up_preserves_ownership(_unified_index) -> None:
     """"Style this Men White Semi- Formal Shirt" on a session whose anchor is
     owned (image-upload) must re-compose with the seed STILL marked owned —

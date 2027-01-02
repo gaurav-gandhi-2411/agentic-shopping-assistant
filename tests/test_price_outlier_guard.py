@@ -144,6 +144,7 @@ def _unified_index() -> tuple:
 
 @pytest.mark.requires_index
 class TestComposeOutfitPriceOutlierRealIndex:
+    @pytest.mark.requires_full_index
     def test_unbudgeted_eid_look_never_exceeds_price_cap(self, _unified_index) -> None:
         """The exact live-repro shape: no budget signal at all."""
         from src.agents.outfit.composer import compose_outfit
@@ -163,6 +164,7 @@ class TestComposeOutfitPriceOutlierRealIndex:
                 f"(anchor={anchor_price})"
             )
 
+    @pytest.mark.requires_full_index
     def test_budgeted_high_query_can_still_surface_expensive_items(self, _unified_index) -> None:
         """An explicit high budget is an intentional request for expensive
         items — the price-outlier guard must not silently override it."""

@@ -1,6 +1,6 @@
 """Index refresh orchestrator: gates and create-only publish (Wave 1b V3(c), catalogue refresh).
 
-    python scripts/ops/refresh_index.py --work-dir <dir> (--bucket <name> | --local-store <dir>)
+    python scripts/ops/refresh_index.py --work-dir <dir> (--bucket <name> | --hf | --local-store <dir>)
         --built-dir <dir> --fetch-summary fetch.json [--publish] [--summary-out refresh-summary.json]
 
 The fetch and build happen BEFORE this script, in the incremental builder (``delta_fetch.py`` ->
@@ -16,6 +16,9 @@ previous one) -> manifest (the existing ``make_build_manifest`` verifier, incl. 
 DRY RUN IS THE DEFAULT: without ``--publish`` the store is wrapped read-only, nothing is uploaded and
 nothing is rolled out. Any failure leaves the bucket untouched (publish is the last stage, manifest
 last within it), writes ``--summary-out`` with the failing stage and exits non-zero.
+
+``--hf`` compares with the previous build in the private Hugging Face copy and can only be a dry run. ``--bucket``
+never downloads: a previous build in the bucket stops it, until publishing also updates the copy.
 
 Exit codes: 0 ok | 2 usage/config | 3 fetch gate | 4 build | 5 validation | 6 publish | 7 internal.
 """
@@ -34,10 +37,11 @@ from pathlib import Path
 from typing import Any
 
 _HERE = Path(__file__).resolve().parent
-for _p in (str(_HERE), str(_HERE.parents[1]), str(_HERE.parent)):
+for _p in (str(_HERE), str(_HERE.parents[1]), str(_HERE.parent), str(_HERE.parent / "ci")):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+import eval_index  # noqa: E402
 import refresh_store as rs  # noqa: E402
 
 from src.config.store_registry import refreshable_stores  # noqa: E402
@@ -272,6 +276,7 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
     ap.add_argument("--work-dir", type=Path, required=True)
     where = ap.add_mutually_exclusive_group(required=True)
     where.add_argument("--bucket", help="GCS bucket name (production store)")
+    where.add_argument("--hf", action="store_true", help="private Hugging Face copy (dry run only)")
     where.add_argument("--local-store", type=Path, help="directory laid out like the bucket")
     ap.add_argument("--publish", action="store_true", help="really publish (default: dry run)")
     ap.add_argument("--built-dir", type=Path, required=True, help="index files of the build")
@@ -289,9 +294,20 @@ def main(argv: list[str] | None = None, environ: Mapping[str, str] | None = None
         print("REFUSED: no git sha (--git-sha or GITHUB_SHA)", file=sys.stderr)
         return EXIT_USAGE
 
-    store: rs.BuildStore = (
-        rs.GcsBuildStore(args.bucket) if args.bucket else rs.LocalBuildStore(args.local_store)
-    )
+    if args.publish and args.hf:
+        print("REFUSED: --publish needs a store that can be written", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        store: rs.BuildStore = (
+            rs.GcsBuildStore(args.bucket)
+            if args.bucket
+            else rs.HfBuildStore(eval_index.load_pin()["repo"])
+            if args.hf
+            else rs.LocalBuildStore(args.local_store)
+        )
+    except rs.StoreError as exc:
+        print(f"REFUSED: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     if not args.publish:
         store = rs.ReadOnlyStore(store)
     try:

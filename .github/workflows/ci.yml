@@ -1,37 +1,28 @@
 name: CI
 
-# WIF_PROVIDER / WIF_SERVICE_ACCOUNT corrected 2026-08-15 (Item 54): both
-# secrets were last set 2026-07-12, before iconic-reactor-496423-m4 (the old
-# GCP project) was deleted in the gandhi1129 sole-identity migration — the
-# WIF pool they referenced no longer exists, so the auth step here was
-# broken (confirmed via the identical failure on DealHunter's deploy
-# pipeline: "invalid_target ... pool or provider is disabled or deleted").
-# Repointed to a fresh github-pool/github-provider in stylemaitri-prod-260813
-# and a new dedicated stylemaitri-ci-index-reader SA, scoped to
-# roles/storage.objectViewer on gs://asa-demo-indices-stylemaitri-prod only
-# (matches this step's own "read-only, index bucket only" label) — not the
-# existing default compute SA, so this CI step can't touch anything beyond
-# what it actually needs.
+# COST: no job may download from Cloud Storage; every byte would be billed (docs/ops/ci-index-cost.md, guarded by
+# tests/test_no_bucket_downloads.py). `eval` takes the 570 MB search index, encrypted, from the Actions cache, and on a
+# miss from a private Hugging Face dataset, which is free. Both need the secret HF_TOKEN. No job here has a Google
+# identity. State the expected cost of any change here before proposing it.
 on:
   pull_request:
   push:
     branches:
       - master
+  workflow_dispatch:   # on master: fills its index cache again, if it is empty
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # The event is part of the name: a run started by hand must not cancel a push run, whose success starts the deploy.
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Least privilege by default; only the jobs that do WIF auth add id-token: write.
+# Least privilege by default.
 permissions:
   contents: read
 
 jobs:
   backend:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write   # required for WIF auth (google-github-actions/auth)
 
     steps:
       - uses: actions/checkout@v7
@@ -70,62 +61,6 @@ jobs:
       - name: Type-check (mypy ratchet)
         run: python scripts/mypy_ratchet.py
 
-      # Fail-closed WIF gate. Dependabot-triggered and fork PR runs receive no repo
-      # secrets and no id-token, so the GCP steps below cannot work there; those two
-      # contexts (and only those) may skip them. In every other context (push to
-      # master, PR from this repo's own branches, re-runs) a missing secret is a
-      # HARD FAILURE, so a misconfiguration can never silently drop the
-      # requires_index / eval coverage. Secrets can't be read in `if:`, so they are
-      # mapped to env. PR author / head repo are used rather than github.actor, which
-      # changes when a human re-runs a Dependabot run. Event values go via env, never
-      # interpolated into the script body.
-      - name: Check WIF availability (fail closed)
-        id: wif
-        env:
-          WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
-          WIF_SERVICE_ACCOUNT: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-          EVENT_NAME: ${{ github.event_name }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          THIS_REPO: ${{ github.repository }}
-        run: |
-          if [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SERVICE_ACCOUNT" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$EVENT_NAME" = "pull_request" ] && { [ "$PR_AUTHOR" = "dependabot[bot]" ] || [ "$PR_HEAD_REPO" != "$THIS_REPO" ]; }; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Index-dependent checks skipped::No WIF secrets (Dependabot/fork PR): requires_index tests were SKIPPED. This green run is NOT full coverage."
-            {
-              echo "### :warning: Reduced coverage (no secrets)"
-              echo "requires_index tests were skipped for lack of secrets (Dependabot/fork PR). A green check here is not full coverage."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "::error::WIF_PROVIDER / WIF_SERVICE_ACCOUNT missing in a context that must have them (event=$EVENT_NAME). Failing closed."
-          exit 1
-
-      - name: Authenticate to GCP (read-only, index bucket only)
-        uses: google-github-actions/auth@v3
-        if: steps.wif.outputs.available == 'true'
-        with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
-
-      - uses: google-github-actions/setup-gcloud@v3
-        if: steps.wif.outputs.available == 'true'
-
-      - name: Download unified index (for requires_index tests)
-        if: steps.wif.outputs.available == 'true'
-        run: |
-          mkdir -p data/processed/unified data/processed/clip/unified
-          gcloud storage cp -r 'gs://asa-demo-indices-stylemaitri-prod/unified/unified/*' data/processed/unified/
-          gcloud storage cp gs://asa-demo-indices-stylemaitri-prod/unified/clip/unified/clip_article_ids.npy data/processed/clip/unified/
-          # tests/test_retrieval.py, test_tools.py, and the conftest.py requires_index
-          # sentinel (data/processed/dense.faiss) read the flat data/processed/ path,
-          # not data/processed/unified/ — same index files, just also copied flat.
-          cp data/processed/unified/* data/processed/
-
       # The runtime has no torch: the encoders are ONNX files exported at build time (Dockerfile
       # `export` stage). CI exports them the same way so tests/gates run the real ONNX encoders.
       # torch/transformers here are build-time deps only (requirements-export.txt), installed
@@ -135,6 +70,11 @@ jobs:
           pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple -r requirements-export.txt
           python scripts/export_onnx.py --out-dir onnx_models
 
+      # The index tests that pass on a few hundred rows run here. Tests marked requires_full_index are skipped on
+      # the fixture; the eval job runs every index test on the real index.
+      - name: Build the fixture index (committed rows, no bucket)
+        run: python scripts/ci/fixture_index.py --out data/processed
+
       - name: Test
         env:
           REQUIRE_ONNX_MODELS: "1"  # a missing export must fail the parity test, not skip it
@@ -143,8 +83,8 @@ jobs:
       # Grounding smoke (#81): 10 prompts x REST+WS, mock LLM, stub agent over the committed
       # fixture catalogue. Offline: no index, no network, no LLM, no GCP. Exits 1 if any injected
       # ungrounded answer is missed or any grounded one is flagged. Lives in `backend` (not
-      # `eval`) because `eval` steps are WIF-gated and skip on Dependabot/fork PRs, while this
-      # needs no secrets and so is enforced on every run. The report goes to the runner temp
+      # `eval`) because `eval` needs the index and skips when its inputs did not change, while this
+      # needs neither and so is enforced on every run. The report goes to the runner temp
       # dir so the checkout stays clean.
       - name: Grounding smoke (mock LLM, offline)
         run: python -m evals.grounding.run --llm mock --agent stub --smoke --out-dir "${{ runner.temp }}/grounding-eval"
@@ -219,74 +159,151 @@ jobs:
   eval:
     runs-on: ubuntu-latest
     needs: backend
+    if: ${{ !cancelled() }}   # a skipped job counts as a passed required check: run, and fail below
     permissions:
       contents: read
-      id-token: write   # required for WIF auth (google-github-actions/auth)
+      actions: read     # the ledger of bucket downloads (artifact names), which must stay empty
 
     steps:
+      - name: The backend job must have passed
+        if: needs.backend.result != 'success'
+        run: |
+          echo "::error title=Eval did not run::the backend job did not pass"
+          exit 1
+
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2   # HEAD^1 of a pull request's merge commit is the base branch
 
       - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      # Fail-closed WIF gate. Dependabot-triggered and fork PR runs receive no repo
-      # secrets and no id-token, so the GCP steps below cannot work there; those two
-      # contexts (and only those) may skip them. In every other context (push to
-      # master, PR from this repo's own branches, re-runs) a missing secret is a
-      # HARD FAILURE, so a misconfiguration can never silently drop the
-      # requires_index / eval coverage. Secrets can't be read in `if:`, so they are
-      # mapped to env. PR author / head repo are used rather than github.actor, which
-      # changes when a human re-runs a Dependabot run. Event values go via env, never
-      # interpolated into the script body.
-      - name: Check WIF availability (fail closed)
-        id: wif
+      # Documentation, reports and the frontend cannot change an eval result, and neither can an "Update branch"
+      # that brings in only those. The steps below are skipped then (a skipped JOB would hide a failed decision).
+      - name: Digest of the eval inputs
+        id: inputs
         env:
-          WIF_PROVIDER: ${{ secrets.WIF_PROVIDER }}
-          WIF_SERVICE_ACCOUNT: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: python scripts/ci/eval_index.py inputs --base "$BASE"
+
+      - name: Look for an earlier green eval of the same inputs
+        id: seen
+        uses: actions/cache/restore@v6
+        with:
+          path: eval-ok
+          key: eval-ok-${{ steps.inputs.outputs.digest }}
+          lookup-only: true
+
+      - name: Were these eval inputs already checked?
+        id: go
+        env:
+          CHANGED: ${{ steps.inputs.outputs.changed }}
+          SEEN: ${{ steps.seen.outputs.cache-hit }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        # The mark does not count for a run started by hand (that run fills the cache), nor for Dependabot and fork
+        # pull requests (code of an earlier commit could have saved it).
+        run: |
+          case "$CHANGED" in true|false) ;; *) echo "::error::no decision about the eval inputs"; exit 1 ;; esac
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ "$PR_AUTHOR" = "dependabot[bot]" ]; then SEEN=ignored; fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_HEAD_REPO" != "$THIS_REPO" ]; then SEEN=ignored; fi
+          RUN=true
+          if [ "$CHANGED" = "false" ] || [ "$SEEN" = "true" ]; then RUN=false; fi
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          echo "Eval steps run: $RUN (inputs changed: $CHANGED, same inputs green before: ${SEEN:-false})" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: No bucket download this month
+        if: steps.go.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/ci/egress.py plan --need 0
+
+      # HF_TOKEN opens the index: it is in the cache only encrypted, because anyone who can open a pull request can
+      # read master's cache. A fork pull request gets no secrets, so it FAILS here: a required check that skipped its
+      # work must not be green. Secrets can't be read in `if:`, so they come through env, like the event values (never
+      # interpolated into the script). PR author and head repo are used, not github.actor, which changes on a re-run.
+      - name: HF_TOKEN is needed (fail closed)
+        if: steps.go.outputs.run == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           THIS_REPO: ${{ github.repository }}
         run: |
-          if [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SERVICE_ACCOUNT" ]; then
-            echo "available=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          if [ -n "$HF_TOKEN" ]; then exit 0; fi
+          WHY="the repository secret HF_TOKEN is missing (a Hugging Face token that can read the private index dataset)"
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_AUTHOR" = "dependabot[bot]" ]; then
+            WHY="the Dependabot secret HF_TOKEN is missing (Settings > Secrets and variables > Dependabot)"
           fi
-          if [ "$EVENT_NAME" = "pull_request" ] && { [ "$PR_AUTHOR" = "dependabot[bot]" ] || [ "$PR_HEAD_REPO" != "$THIS_REPO" ]; }; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Index-dependent checks skipped::No WIF secrets (Dependabot/fork PR): requires_index tests and the eval relevance gate were SKIPPED. This green run is NOT full coverage."
-            {
-              echo "### :warning: Reduced coverage (no secrets)"
-              echo "requires_index tests and the eval relevance gate were skipped for lack of secrets (Dependabot/fork PR). A green check here is not full coverage."
-            } >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_HEAD_REPO" != "$THIS_REPO" ]; then
+            WHY="a fork pull request cannot read the private index; a maintainer must take the change over into a branch of this repository"
           fi
-          echo "::error::WIF_PROVIDER / WIF_SERVICE_ACCOUNT missing in a context that must have them (event=$EVENT_NAME). Failing closed."
+          echo "::error title=Eval did not run::$WHY"
+          echo "### Eval did not run: $WHY" >> "$GITHUB_STEP_SUMMARY"
           exit 1
 
-      - name: Authenticate to GCP (read-only, index bucket only)
-        uses: google-github-actions/auth@v3
-        if: steps.wif.outputs.available == 'true'
+      # Every step that gets the token runs before requirements.txt is installed, so a dependency that a pull request
+      # brings in does not find it in its environment. Hence the two exact versions here. That is no full protection:
+      # code in a later step can become root on the runner. The token can only read this one dataset.
+      - name: Install what opens the index
+        if: steps.go.outputs.run == 'true'
+        run: pip install cryptography==48.0.0 huggingface_hub==1.11.0
+
+      - name: Name the pinned index
+        id: pin
+        if: steps.go.outputs.run == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py pin
+
+      - name: Restore the encrypted index from the Actions cache
+        if: steps.go.outputs.run == 'true'
+        uses: actions/cache/restore@v6
         with:
-          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
-          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          path: data/processed/index-cache
+          key: ${{ steps.pin.outputs.key }}
 
-      - uses: google-github-actions/setup-gcloud@v3
-        if: steps.wif.outputs.available == 'true'
+      - name: Decrypt the cached index
+        id: left
+        if: steps.go.outputs.run == 'true'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py decrypt
 
-      - name: Download unified index
-        if: steps.wif.outputs.available == 'true'
-        run: |
-          mkdir -p data/processed/unified
-          gcloud storage cp -r 'gs://asa-demo-indices-stylemaitri-prod/unified/unified/*' data/processed/unified/
+      - name: Download the pinned index from Hugging Face (cache miss only)
+        if: steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py download
+
+      - name: Check the index against its pin
+        if: steps.go.outputs.run == 'true'
+        run: python scripts/ci/eval_index.py check
+
+      - name: Encrypt the index for the cache
+        if: steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python scripts/ci/eval_index.py encrypt
+
+      - name: Save the encrypted index to the Actions cache
+        if: steps.go.outputs.run == 'true' && steps.left.outputs.need_bytes != '0'
+        uses: actions/cache/save@v6
+        with:
+          path: data/processed/index-cache
+          key: ${{ steps.pin.outputs.key }}
+
+      - name: Install dependencies
+        if: steps.go.outputs.run == 'true'
+        run: pip install -r requirements.txt
 
       # Same build-time export as the backend job (the runtime encoders are ONNX, not torch).
       - name: Export ONNX encoders (CPU torch, build-time only)
-        if: steps.wif.outputs.available == 'true'
+        if: steps.go.outputs.run == 'true'
         run: |
           pip install --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple -r requirements-export.txt
           python scripts/export_onnx.py --out-dir onnx_models
@@ -296,14 +313,12 @@ jobs:
       # No H&M images exist on the runner, so criterion C3 (image tower) is NOT RUN here and the
       # step passes only with --skip-images; the C3 result comes from the committed local report.
       - name: ONNX equivalence gate
-        if: steps.wif.outputs.available == 'true'
+        if: steps.go.outputs.run == 'true'
         run: |
-          mkdir -p data/processed/clip/unified
-          gcloud storage cp 'gs://asa-demo-indices-stylemaitri-prod/unified/clip/unified/*' data/processed/clip/unified/
           python scripts/onnx_equivalence_gate.py --index-dir data/processed/unified --clip-dir data/processed/clip/unified --queries evals/fixtures/onnx_equivalence/queries.json --skip-images --allow-incomplete --out-dir "${{ runner.temp }}/onnx-equivalence"
 
       - name: Relevance regression gate
-        if: steps.wif.outputs.available == 'true'
+        if: steps.go.outputs.run == 'true'
         run: python scripts/eval_gate.py --max-unlabeled 3 --list-unlabeled
         # Deterministic (zero LLM calls: intent/r1/gates) + hand-audited strict gold
         # eval — see scripts/eval_gate.py for thresholds. Replaces the old
@@ -319,13 +334,23 @@ jobs:
         # scripts/eval_gate.py --max-unlabeled stays 0 for local pre-deploy runs, where
         # unlabeled items DO mean "re-audit the gold set."
 
-      # Broad real-index statistical composition checks (marker eval_statistical). Excluded from
-      # the backend job above because they sample dozens of composer runs (the bridal-jewellery
-      # check alone is ~50-105 s) and carry statistical, not deterministic, assertions. The
-      # backend job keeps the hermetic and fixed-anchor variants. The conftest requires_index
-      # sentinel reads the flat data/processed/ path, so the index is also copied there.
-      - name: Real-index statistical composition checks
-        if: steps.wif.outputs.available == 'true'
+      # Every test that needs an index, on the real one: the backend job runs them on the fixture index and skips
+      # those marked requires_full_index. eval_statistical samples dozens of composer runs and runs only here.
+      # The conftest sentinel reads the flat data/processed/ path, so the index is also copied there.
+      - name: Index tests and statistical checks on the real index
+        if: steps.go.outputs.run == 'true'
         run: |
           cp data/processed/unified/* data/processed/
-          pytest -m eval_statistical -v
+          pytest -m "(requires_index or requires_full_index or eval_statistical) and not requires_ollama" -v
+
+      # Last on purpose: a run that failed above must not count as green on a re-run.
+      - name: Remember that these inputs are green
+        if: steps.go.outputs.run == 'true'
+        run: mkdir -p eval-ok && date -u > eval-ok/at
+
+      - name: Save the green mark
+        if: steps.go.outputs.run == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: eval-ok
+          key: eval-ok-${{ steps.inputs.outputs.digest }}

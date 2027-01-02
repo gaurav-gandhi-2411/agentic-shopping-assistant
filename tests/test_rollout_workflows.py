@@ -265,7 +265,8 @@ def test_preflight_gates_the_rollout_on_the_previous_builds_existence(
     job = refresh["jobs"]["preflight"]
     runs = " ".join(s.get("run", "") for s in job["steps"])
     assert "rollout_checks.py preflight" in runs and "rev-prev.json" in runs
-    # deployer first (Cloud Run read), publisher second (bucket read)
+    assert "huggingface_hub" in runs  # the manifest comes from the Hugging Face copy
+    # deployer first (Cloud Run read), publisher second (bucket listing)
     auths = [s["with"]["service_account"] for s in job["steps"] if "auth@" in s.get("uses", "")]
     assert auths == ["${{ env.DEPLOYER_SA }}", "${{ env.PUBLISHER_SA }}"]
 

@@ -315,3 +315,36 @@ def test_read_key_refuses_traversal_and_missing_keys(tmp_path: Path) -> None:
             store.read_key(bad, 10**9)
     with pytest.raises(rs.StoreError, match="not found"):
         store.read_key("unified/nothing.bin", 10**9)
+
+
+def test_hf_takes_the_legacy_files_only_when_they_match_the_pin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import hashlib
+    import json
+
+    root, data = tmp_path / "bucket", tmp_path / "data"
+    _legacy(root)
+    files = []
+    for name, key in PROD_OBJECTS.items():
+        raw = root.joinpath(*key.split("/")).read_bytes()
+        target = data / name
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes(raw)
+        files.append({"key": key, "path": name, "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
+    monkeypatch.setattr(sfb.eval_index, "DATA", data)
+    monkeypatch.setattr(sfb.eval_index, "load_pin", lambda: {"repo": "o/ds", "files": files})
+    made: list[str] = []
+
+    class Copy(rs.HfBuildStore):
+        def __init__(self, repo: str, legacy: dict[str, Path]) -> None:
+            made.append(repo)
+            super().__init__(repo, legacy, api=object())
+            self._sizes = {key: 1 for key in legacy}
+
+    monkeypatch.setattr(sfb.rs, "HfBuildStore", Copy)
+    out = tmp_path / "seed" / "index-state.npz"
+    args = ["--hf", "--work-dir", str(tmp_path / "dl"), "--out", str(out)]
+    assert sfb.main(args) == 0 and made == ["o/ds"]
+    assert json.loads((out.parent / "seed_source.json").read_text(encoding="utf-8"))["source"] == "legacy-served"
+    (data / "clip.faiss").write_bytes(b"other")
+    out.unlink()
+    assert sfb.main(args) == 2 and made == ["o/ds"] and not out.exists()
