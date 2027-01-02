@@ -66,6 +66,17 @@ _JSON_LD_RE = re.compile(
 )
 _AVAILABILITY_RE = re.compile(r"schema\.org\\?/(\w+)")
 _HANDLE_RE = re.compile(r"/products/([^/?#]+)")
+# Two places where a Shopify product page names its own product id: the analytics object and the page object.
+_PRODUCT_ID_RES = (
+    re.compile(r'\bmeta\s*=\s*\{"product":\{"id":(\d+)'),
+    re.compile(r'"rtyp":"product","rid":(\d+)'),
+)
+
+
+def page_product_id(body: str) -> str:
+    """The id of the product the page is about, "" when it names none or two different ones."""
+    ids = {i for pattern in _PRODUCT_ID_RES for i in pattern.findall(body)}
+    return ids.pop() if len(ids) == 1 else ""
 
 
 def _products(node: Any) -> list[dict[str, Any]]:

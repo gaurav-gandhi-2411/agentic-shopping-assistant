@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 
 from src.refresh import drop_rule
+from src.refresh import unlisted as ul
 from src.refresh.delta import canonical_handle
 from src.refresh.gender_hygiene import (
     AMBIGUOUS,
@@ -190,7 +191,8 @@ class SitemapPlan:
     listed: int = 0  # handles in the sitemap
     previous_known: int = 0  # the store's row count in the base (seeded served count on run one)
     ratio: float | None = None  # listed / previous_known
-    candidates: set[str] = field(default_factory=set)  # absent and not renamed
+    candidates: set[str] = field(default_factory=set)  # absent and not resolved (``unlisted.resolve``)
+    unlisted: ul.Unlisted = field(default_factory=ul.Unlisted)
     triggers: list[str] = field(default_factory=list)
     corroboration: str = ""  # the sample's verdict; "" when no trigger holds
 
@@ -214,19 +216,6 @@ def children_complete(children: list[dict[str, Any]] | None) -> bool:
     )
 
 
-def drop_candidates(
-    handles_by_id: dict[str, str], listed: frozenset[str], fetched: dict[str, str]
-) -> set[str]:
-    """Ids of the held rows the sitemap does not list and that were not renamed: no product with the
-    same id was fetched in this run under a handle the sitemap lists. All handles are canonical;
-    a held row without a handle cannot be checked and is no candidate."""
-    return {
-        aid
-        for aid, h in handles_by_id.items()
-        if h and h not in listed and fetched.get(aid, "") not in listed
-    }
-
-
 def row_handle(row: dict) -> str:
     """The canonical handle of a catalogue row, "" when it has none."""
     h = row.get("pdp_handle")
@@ -239,14 +228,14 @@ def plan_sitemap_drop(
     complete: bool,
     children: list[dict[str, Any]] | None = None,
     *,
-    fetched: dict[str, str] | None = None,
+    fetched: dict[str, tuple[str, bool | None]] | None = None,
     evidence: dict[str, Any] | None = None,
     listing_reused: bool = False,
     now: datetime | None = None,
 ) -> SitemapPlan:
     """Which base rows may drop for ``handles`` (the store's sitemap), or why not.
 
-    ``fetched``: article id -> canonical handle of this run's products. Notes, in the order checked:
+    ``fetched``: article id -> (canonical handle, in stock) of this run's products. Notes, in the order checked:
     ``no_sitemap``, ``sitemap_not_complete`` (flag false), ``sitemap_child_failed`` (a child not 200 /
     not parsed / not requested, or no per-child evidence), ``sitemap_empty``, ``not_corroborated``
     (a trigger holds and no sample has passed: see ``corroboration``) and ``applied``.
@@ -269,26 +258,39 @@ def plan_sitemap_drop(
     held = {aid: row_handle(r.row) for aid, r in prev_rows.items()}
     plan.matched = sum(1 for h in held.values() if h in listed)
     plan.absent = sum(1 for h in held.values() if h and h not in listed)
-    plan.candidates = drop_candidates(held, listed, fetched or {})
-    evidence = evidence or {}
+    evidence, now = evidence or {}, now or datetime.now(timezone.utc)
+    plan.unlisted = ul.resolve(held, listed, fetched or {}, evidence, now)
+    plan.candidates = plan.unlisted.candidates
     plan.triggers = drop_rule.triggers(
-        previous, len(listed), evidence.get("previous_listed"), len(plan.candidates)
+        previous,
+        len(listed),
+        evidence.get("previous_listed"),
+        len(plan.candidates | plan.unlisted.sold_out),
     )
     plan.note, plan.drop = APPLIED, set(plan.candidates)
     if not plan.triggers or not plan.candidates:
         return plan
-    sample = evidence.get("sample")
-    plan.corroboration = drop_rule.verdict(
-        sample, plan.candidates, now or datetime.now(timezone.utc)
-    )
-    if plan.corroboration == drop_rule.PASSED and listing_reused:
-        plan.corroboration = drop_rule.LISTING_REUSED
-    if plan.corroboration == drop_rule.PASSED:
-        assert sample is not None  # noqa: S101 - a passed verdict has a sample
-        plan.drop &= set(sample["candidates"])  # rows that left later have no evidence
-    else:
-        plan.drop, plan.note = set(), "not_corroborated"
+    plan.corroboration, proven = ul.may_drop(evidence, plan.unlisted, now)
+    if proven and listing_reused:
+        plan.corroboration, proven = drop_rule.LISTING_REUSED, set()
+    plan.drop = proven  # rows that left later have no evidence
+    if plan.corroboration != drop_rule.PASSED:
+        plan.note = "not_corroborated"
     return plan
+
+
+def frozen_count_moves(executes_drops: bool, plan: SitemapPlan) -> bool:
+    """True when this published build lets the store's frozen listed count follow the sitemap.
+
+    A passed sample moves it. A mixed store (section 5.7) moves it only once every candidate was
+    dropped on its own answer: while one is unresolved the fall must stay visible, or the next run
+    would see no trigger and drop the unresolved rows on absence alone.
+    """
+    if not executes_drops:
+        return False
+    if plan.corroboration == drop_rule.PASSED:
+        return True
+    return bool(plan.drop) and plan.candidates <= plan.drop
 
 
 def previous_known_source(prev_rows: dict[str, StateRow]) -> str:
@@ -343,12 +345,16 @@ def _empty_store_report(slug: str, status: str) -> dict[str, Any]:
         "base_matched": 0,
         "base_absent": 0,
         "sitemap_dropped": 0,
-        # base rows whose handle is absent from the sitemap but whose product was fetched this run under
-        # a handle it lists: renamed, so updated and never dropped
+        # base rows whose handle is absent from the sitemap but that are no drop candidates: renamed, sold out in
+        # the feed, or verified as live though unlisted (``unlisted.resolve``)
         "sitemap_absent_refetched": 0,
+        "feed_renamed": 0,  # of those, given the new address an earlier run read in the feed
+        "feed_sold_out": 0,  # of those, removed because an earlier run saw them sold out
+        "kept_unlisted": 0,  # of those, verified as live in the last 30 days
+        "unresolved": 0,  # drop candidates still waiting for evidence
         "triggers": [],  # why the store's drops need corroboration (drop_rule.triggers)
         "corroboration": "",  # verdict of its sample, "" when no trigger holds
-        "candidates": 0,  # base rows the drop rule is about: absent and not renamed
+        "candidates": 0,  # base rows the drop rule is about: absent and not resolved
         "candidates_carried": 0,  # of those, still in the index
         "feed_only_skipped": 0,  # new products the complete sitemap does not list: not added
         "sitemap_listed": 0,  # handles in the current sitemap
@@ -412,6 +418,8 @@ def build_incremental(
             for k in (
                 "retained",
                 "sitemap_dropped",
+                "feed_renamed",
+                "feed_sold_out",
                 "known_ids_would_drop",
                 "feed_absent_would_drop",
                 "feed_only_skipped",
@@ -458,7 +466,10 @@ def build_incremental(
                 feed.sitemap_handles,
                 feed.sitemap_complete,
                 feed.sitemap_children,
-                fetched={i: it["handle"] for i, it in items.items()},
+                fetched={
+                    i: (it["handle"], it["available"] if it["availability_known"] else None)
+                    for i, it in items.items()
+                },
                 evidence=feed.evidence,
                 listing_reused=feed.listing_reused,
                 now=now,
@@ -496,6 +507,7 @@ def build_incremental(
         prepared = {str(r["article_id"]): _clean_row(r) for r in prepare(slug, todo)}
         del todo
         retained: set[str] = set()
+        readdressed: dict[str, str] = {}
         sitemap_dropped: set[str] = set()
         if feed.incremental:
             note = plan.note
@@ -515,15 +527,16 @@ def build_incremental(
             )
             if note in (APPLIED, "not_corroborated"):
                 last = (feed.evidence or {}).get("previous_listed")
+                executed = frozen_count_moves(executes_drops, plan)
                 evidence[slug] = {
+                    **(feed.evidence or {}),
                     "previous_listed": drop_rule.next_previous(
-                        last,
-                        plan.listed,
-                        executed=executes_drops and plan.corroboration == drop_rule.PASSED,
-                        candidates=len(plan.candidates),
+                        last, plan.listed, executed=executed, candidates=len(plan.candidates)
                     ),
                     "sample": (feed.evidence or {}).get("sample") if plan.triggers else None,
                 }
+                if not plan.triggers:  # the store leaves the rule: what the feed showed is discarded
+                    evidence[slug].pop("feed", None)
             if plan.refused and prev_rows:
                 why = ", ".join([*plan.triggers, f"evidence {plan.corroboration}"])
                 msg = (
@@ -551,6 +564,17 @@ def build_incremental(
                 for i in prev_rows
                 if (i not in items or i in unknown) and i not in sitemap_dropped
             }
+            # Known from the feed as an earlier run read it (section 5.7): sold out rows go like any product the
+            # feed shows as sold out, renamed rows get their new address.
+            gone = plan.unlisted.sold_out & retained
+            retained -= gone
+            readdressed = {i: h for i, h in plan.unlisted.renamed.items() if i in retained}
+            rep.update(
+                feed_sold_out=len(gone),
+                feed_renamed=len(readdressed),
+                kept_unlisted=len(plan.unlisted.kept),
+                unresolved=len(plan.candidates - sitemap_dropped),
+            )
             if old_rule_applied and feed.known_ids is not None:
                 rep["known_ids_would_drop"] = sum(1 for i in retained if i not in feed.known_ids)
             rep["retained"] = len(retained)
@@ -635,7 +659,10 @@ def build_incremental(
         store_rows: dict[str, StateRow] = {}
         for aid in kept_ids:
             if aid in unchanged or aid in retained:
-                store_rows[aid] = prev_rows[aid]
+                old_row = prev_rows[aid]
+                if aid in readdressed:
+                    old_row = replace(old_row, row={**old_row.row, "pdp_handle": readdressed[aid]})
+                store_rows[aid] = old_row
                 continue
             old = prev_rows.get(aid)
             if aid in text_vecs:
@@ -718,6 +745,10 @@ def to_markdown(report: dict[str, Any]) -> str:
         "base_absent",
         "sitemap_dropped",
         "candidates_carried",
+        "feed_renamed",
+        "feed_sold_out",
+        "kept_unlisted",
+        "unresolved",
         "feed_only_skipped",
         "availability_unknown",
         "carried_over",

@@ -131,7 +131,10 @@ def test_mohanlalsons_shape_needs_a_sample_before_anything_drops() -> None:
         {"article_id": i, "handle": f"h{i}", "status": "404", "tries": 1, "at": at}
         for i in gone[:40]
     ]
-    feed.evidence = {"previous_listed": 2257, "sample": {"candidates": gone, "links": links}}
+    done = {"next_page": 2, "started": at, "done": at, "seen": {}}  # section 5.7: the feed was read to its end
+    feed.evidence = {
+        "previous_listed": 2257, "sample": {"candidates": gone, "links": links}, "feed": done,
+    }  # fmt: skip
     res = _build(feed, prev)
     r = store_rep(res, "s")
     assert (r["sitemap_dropped"], r["kept"], r["sitemap_note"]) == (1384, 349, "applied")
