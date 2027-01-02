@@ -70,6 +70,12 @@ def _rows(n: int) -> list[tuple[str, str, str, dict]]:
     return [(r.store, r.article_id, r.content_hash, r.row) for r in _prev(SLUG, range(1, n + 1)).rows]
 
 
+def _stores(path: Path) -> dict[str, dict[str, Any]]:
+    stores, damaged = rule.read_evidence(path)
+    assert damaged == []
+    return stores
+
+
 def _collect(
     tmp: Path, shop: Shop, fetch: dict, evidence: dict | None = None, held: int = 100,
     now: datetime = NOW,
@@ -179,7 +185,7 @@ def test_the_builder_drops_exactly_what_the_evidence_covers(tmp_path: Path) -> N
     fetch = _fetch()
     found, _ = _collect(tmp_path, Shop(), fetch)
     rule.write_evidence(found, tmp_path / "e.json")
-    for evidence, kept in ((rule.read_evidence(tmp_path / "e.json"), 40), ({}, 100)):
+    for evidence, kept in ((_stores(tmp_path / "e.json"), 40), ({}, 100)):
         feeds = ib.load_feeds(fetch, tmp_path, evidence)
         res = inc.build_incremental(
             feeds, _prev(SLUG, range(1, 101)), _prepare, FakeEmbedder(), now=NOW
@@ -200,7 +206,7 @@ def test_a_sampled_row_that_was_listed_again_stays_not_dead(tmp_path: Path) -> N
     third, report = _collect(tmp_path, shop := Shop(), _fetch(), second, now=NOW + timedelta(days=3))
     assert report["stores"][0]["verdict"] == rule.FAILED and shop.urls == []
     rule.write_evidence(third, tmp_path / "e.json")
-    feeds = ib.load_feeds(_fetch(), tmp_path, rule.read_evidence(tmp_path / "e.json"))
+    feeds = ib.load_feeds(_fetch(), tmp_path, _stores(tmp_path / "e.json"))
     res = inc.build_incremental(feeds, _prev(SLUG, range(1, 101)), _prepare, FakeEmbedder(), now=NOW)
     assert len(res.state.rows) == 100
 
@@ -270,28 +276,142 @@ def test_a_store_that_told_the_fetch_to_stop_is_not_asked(tmp_path: Path) -> Non
         lambda e: e["sample"]["links"][0].update(at=""),
         lambda e: e["sample"]["links"][0].update(tries=0),
         lambda e: e["sample"]["links"][0].pop("status"),
+        lambda e: e["sample"]["links"][0].pop("handle"),
+        *[lambda e, h=h: e["sample"]["links"][0].update(handle=h) for h in (None, "", 0, 10**30, True, [], ["x"], {}, "\ud800")],
         lambda e: e["sample"].pop("candidates"),
         lambda e: e.update(previous_listed=-1),
         lambda e: e.update(sample=[]),
         lambda e: e.pop("previous_listed"),
     ],
 )
-def test_a_damaged_evidence_file_is_refused(tmp_path: Path, damage: Any) -> None:
+def test_a_damaged_entry_restarts_only_its_store(tmp_path: Path, damage: Any) -> None:
     _listing(tmp_path, range(1, 41))
     found, _ = _collect(tmp_path, Shop(), _fetch())
     rule.write_evidence(found, tmp_path / "e.json")
-    assert rule.read_evidence(tmp_path / "e.json") == found
+    assert _stores(tmp_path / "e.json") == found
     damage(found[SLUG])
-    rule.write_evidence(found, tmp_path / "e.json")
-    with pytest.raises(ValueError, match="malformed"):
-        rule.read_evidence(tmp_path / "e.json")
+    healthy = {"previous_listed": 7, "sample": None}
+    rule.write_evidence({**found, "other": healthy}, tmp_path / "e.json")
+    # the affected store starts again, the others keep what they have
+    assert rule.read_evidence(tmp_path / "e.json") == ({"other": healthy}, [SLUG])
 
 
 @pytest.mark.parametrize("text", ["", "[]", '{"version": 2, "stores": {}}', '{"version": 1}'])
-def test_another_file_is_refused(tmp_path: Path, text: str) -> None:
+def test_an_unreadable_file_restarts_every_store(tmp_path: Path, text: str) -> None:
     (tmp_path / "e.json").write_text(text, encoding="utf-8")
-    with pytest.raises(ValueError):
-        rule.read_evidence(tmp_path / "e.json")
+    assert rule.read_evidence(tmp_path / "e.json") == ({}, [rule.EVERY_STORE])
+
+
+def test_a_file_that_is_not_text_or_not_there_restarts_every_store(tmp_path: Path) -> None:
+    (tmp_path / "e.json").write_bytes(b"\x80\xff\x00PK")
+    assert rule.read_evidence(tmp_path / "e.json") == ({}, [rule.EVERY_STORE])
+    assert rule.read_evidence(tmp_path / "gone.json") == ({}, [rule.EVERY_STORE])
+    (tmp_path / "deep.json").write_text("[" * 200_000, encoding="utf-8")  # RecursionError in the parser
+    assert rule.read_evidence(tmp_path / "deep.json") == ({}, [rule.EVERY_STORE])
+
+
+@pytest.mark.parametrize("text", ["", '{"version": 1, "stores": {"libas": {"sample": 3}}}'])
+def test_the_run_goes_on_with_new_evidence_and_says_so(
+    tmp_path: Path, text: str, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(de, "GAP_S", 1e-6)  # no real waiting between the pretend requests
+    st.write_state(_prev(SLUG, range(1, 101)), tmp_path / "base.npz")
+    _listing(tmp_path, range(1, 41))
+    (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
+    (tmp_path / "in.json").write_text(text, encoding="utf-8")
+    paths = {"--base-state": "base.npz", "--fetch-summary": "fetch.json", "--evidence-in": "in.json",
+             "--evidence-out": "out.json", "--out": "links.json"}  # fmt: skip
+    args = ["--raw-dir", str(tmp_path)] + [x for k, v in paths.items() for x in (k, str(tmp_path / v))]
+    shop = Shop()
+    assert de.main(args, get=shop) == 0
+    stores, damaged = rule.read_evidence(tmp_path / "out.json")
+    assert damaged == [] and len(stores[SLUG]["sample"]["links"]) == len(shop.urls) == 40
+    who = rule.EVERY_STORE if not text else SLUG
+    assert rule.restarted_in(tmp_path / "out.json") == [who]
+    assert f"::warning::drop evidence unreadable, collected again: {who}" in capsys.readouterr().out
+
+
+def _runs_both(tmp_path: Path, evidence: str, listed: int = 95) -> tuple[int, dict[str, Any]]:
+    """The evidence step and then the builder, as in the workflow: rows left, and the new evidence."""
+    pytest.importorskip("faiss")
+    base = _prev(SLUG, range(1, 101))
+    base.store_meta[SLUG] = {"crawl": "partial", "next_page": 1, "handles": {}}
+    st.write_state(base, tmp_path / "base.npz")
+    _listing(tmp_path, range(1, listed + 1))
+    (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
+    (tmp_path / "in.json").write_text(evidence, encoding="utf-8")
+    args = ["--raw-dir", str(tmp_path), "--fetch-summary", str(tmp_path / "fetch.json")]
+    ev = ["--base-state", str(tmp_path / "base.npz"), "--evidence-in", str(tmp_path / "in.json")]
+    ev += ["--evidence-out", str(tmp_path / "e.json"), "--out", str(tmp_path / "links.json")]
+    assert de.main([*args, *ev], get=Shop(LIVE)) == 0
+    build = ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
+    build += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
+    assert ib.main([*args, *build, "--evidence", str(tmp_path / "e.json")]) == 0
+    kept = st.read_state(tmp_path / "s.npz").store_meta[SLUG]
+    assert kept.get("previous_listed") != rule.LOST  # a published state only holds real counts
+    return len(st.read_rows_light(tmp_path / "s.npz")), _stores(tmp_path / "e.json")
+
+
+INTACT = {"version": 1, "stores": {SLUG: {"previous_listed": 200, "sample": None}}}
+
+
+@pytest.mark.parametrize("text", [json.dumps(INTACT), "", '{"version": 1, "stores": {"libas": {"sample": 3}}}'])
+def test_a_lost_count_drops_no_row_that_the_count_would_have_kept(
+    tmp_path: Path, text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Last count 200, now 95 of 100 held rows listed. Only that fall keeps the five rows."""
+    monkeypatch.setattr(de, "GAP_S", 1e-6)
+    rows, _ = _runs_both(tmp_path, text)
+    assert rows == 100
+
+
+def test_a_lost_count_stays_lost_until_nothing_is_missing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(de, "GAP_S", 1e-6)
+    _, stores = _runs_both(tmp_path, "")
+    assert stores[SLUG]["previous_listed"] == rule.LOST
+    assert stores["tjori"] == {"previous_listed": rule.LOST, "sample": None}  # a store that was not in this run
+    assert rule.read_evidence(tmp_path / "e.json")[1] == []
+    text = (tmp_path / "e.json").read_text(encoding="utf-8")
+    rows, stores = _runs_both(tmp_path, text)  # the next run knows it too
+    assert (rows, stores[SLUG]["previous_listed"]) == (100, rule.LOST)
+    rows, stores = _runs_both(tmp_path, text, listed=100)
+    assert (rows, stores[SLUG]["previous_listed"]) == (100, 100)
+
+
+def test_the_count_of_a_published_build_replaces_a_lost_one() -> None:
+    got = rule.with_counts({}, {"a": {"previous_listed": 40}, "b": {}}, ["a", "b"])
+    assert got == {"a": {"previous_listed": 40, "sample": None}, "b": {"previous_listed": rule.LOST, "sample": None}}
+    assert rule.next_previous(rule.LOST, 60, executed=True, candidates=5) == 60
+    assert rule.next_previous(rule.LOST, 60, executed=False, candidates=5) == rule.LOST
+    assert rule.triggers(100, 95, rule.LOST, 5) == ["last_count_lost"]
+    assert rule.triggers(100, 100, rule.LOST, 0) == []
+
+
+def test_the_next_run_does_not_report_the_old_restart_again(tmp_path: Path) -> None:
+    rule.write_evidence({"a": {"previous_listed": 1, "sample": None}}, tmp_path / "e.json", ["a"])
+    assert rule.read_evidence(tmp_path / "e.json") == ({"a": {"previous_listed": 1, "sample": None}}, [])
+    assert rule.restarted_in(tmp_path / "e.json") == ["a"]
+    assert rule.restarted_in(tmp_path / "gone.json") == []
+
+
+def _page(*stock: str) -> rf.HttpResponse:
+    offers = [{"@type": "Offer", "availability": f"http://schema.org/{s}"} for s in stock]
+    html = f'<script type="application/ld+json">{json.dumps({"offers": offers})}</script>'
+    return rf.HttpResponse(200, {}, html)
+
+
+def test_sold_out_pages_are_not_dead_and_counted_on_their_own(tmp_path: Path) -> None:
+    _listing(tmp_path, range(1, 41))
+    out, report = _collect(tmp_path, Shop(_page("OutOfStock", "OutOfStock")), _fetch())
+    (line,) = report["stores"]
+    assert (line["verdict"], line["sold_out"], line["statuses"]) == (rule.FAILED, 40, {"200": 40})
+    assert "sold out" in de.to_markdown(report).splitlines()[0]
+    rule.write_evidence(out, tmp_path / "e.json")
+    assert rule.read_evidence(tmp_path / "e.json") == (out, [])
+    _, report = _collect(tmp_path, Shop(), _fetch(), out)  # still known in the next run
+    assert report["stores"][0]["sold_out"] == 40
+    _, report = _collect(tmp_path, Shop(), _fetch())
+    assert report["stores"][0]["sold_out"] == 0
 
 
 def test_the_count_of_the_published_state_wins() -> None:
@@ -336,6 +456,41 @@ def test_the_command_reads_and_writes_the_files(tmp_path: Path) -> None:
     args += ["--fetch-summary", str(tmp_path / "fetch.json"), "--out", str(tmp_path / "r.json")]
     args += ["--evidence-out", str(tmp_path / "e.json")]
     assert de.main(args, get=Shop()) == 0
-    assert rule.read_evidence(tmp_path / "e.json")[SLUG]["previous_listed"] == 40
-    (tmp_path / "bad.json").write_text("{}", encoding="utf-8")
-    assert de.main([*args, "--evidence-in", str(tmp_path / "bad.json")], get=Shop()) == 2
+    assert _stores(tmp_path / "e.json")[SLUG]["previous_listed"] == 40
+    # a broken fetch summary still stops the step: only evidence starts again (section 5.6, answer 3)
+    (tmp_path / "fetch.json").write_text("{", encoding="utf-8")
+    assert de.main(args, get=Shop()) == 2
+
+
+@pytest.mark.parametrize("listed", [40, 95])  # with 95 only the lost count speaks against the drop
+@pytest.mark.parametrize("text", ["", "{", '{"version": 1, "stores": {"libas": {"sample": 3}}}'])
+def test_the_builder_keeps_the_rows_and_raises_the_alert_when_evidence_is_unreadable(
+    tmp_path: Path, text: str, listed: int
+) -> None:
+    pytest.importorskip("faiss")
+    _listing(tmp_path, range(1, listed + 1))
+    st.write_state(_prev(SLUG, range(1, 101)), tmp_path / "base.npz")
+    (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
+    (tmp_path / "e.json").write_text(text, encoding="utf-8")
+    args = ["--fetch-summary", str(tmp_path / "fetch.json"), "--raw-dir", str(tmp_path)]
+    args += ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
+    args += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
+    assert ib.main([*args, "--evidence", str(tmp_path / "e.json")]) == 0
+    assert len(st.read_rows_light(tmp_path / "s.npz")) == 100  # no evidence: none dropped
+    who = SLUG if "libas" in text else rule.EVERY_STORE
+    report = json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))
+    assert report["evidence_restarted"] == [who]
+    assert f"evidence unreadable, collected again: {who}" in (tmp_path / "r.md").read_text(encoding="utf-8")
+
+
+def test_the_builder_passes_on_what_the_evidence_step_restarted(tmp_path: Path) -> None:
+    pytest.importorskip("faiss")
+    _listing(tmp_path, range(1, 101))
+    st.write_state(_prev(SLUG, range(1, 101)), tmp_path / "base.npz")
+    (tmp_path / "fetch.json").write_text(json.dumps(_fetch()), encoding="utf-8")
+    rule.write_evidence({}, tmp_path / "e.json", [SLUG])
+    args = ["--fetch-summary", str(tmp_path / "fetch.json"), "--raw-dir", str(tmp_path)]
+    args += ["--state-in", str(tmp_path / "base.npz"), "--state-out", str(tmp_path / "s.npz")]
+    args += ["--report-json", str(tmp_path / "r.json"), "--report-md", str(tmp_path / "r.md")]
+    assert ib.main([*args, "--evidence", str(tmp_path / "e.json")]) == 0
+    assert json.loads((tmp_path / "r.json").read_text(encoding="utf-8"))["evidence_restarted"] == [SLUG]

@@ -278,7 +278,7 @@ def test_alert_covers_every_stage_and_only_alert_holds_issues_write(
         "seed", "build", "publish", "preflight", "rollout", "retain",
     }  # fmt: skip
     holders = [n for n, j in refresh["jobs"].items() if "issues" in (j.get("permissions") or {})]
-    assert holders == ["rollout", "alert"]  # rollout only forwards it to deploy.yml's count job
+    assert holders == ["rollout", "evidence-alert", "alert"]  # rollout only forwards it to deploy.yml's count job
     assert refresh["permissions"] == {}
 
 

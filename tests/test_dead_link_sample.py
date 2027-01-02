@@ -389,3 +389,86 @@ def test_the_workflow_tells_every_sample_what_the_run_already_heard() -> None:
     assert "--earlier dead_links.json" in carried and "dead_links_evidence.json" in carried
     assert len(steps) == 3
     assert all("set -o pipefail" in s for s in steps)  # a refused record must not look green
+
+
+@pytest.mark.parametrize(
+    ("body", "stock"),
+    [
+        ('{"availability": "https://schema.org/OutOfStock"}', "sold_out"),
+        ('{"availability":"http:\\/\\/schema.org\\/OutOfStock"}', "sold_out"),
+        ('<link itemprop="availability" href="https://schema.org/SoldOut">', "sold_out"),
+        ('"schema.org/OutOfStock", "schema.org/InStock"', "unknown"),  # whose stock is which?
+        ('"schema.org/OutOfStock" <!-- "schema.org/InStock" -->', "sold_out"),
+        ('"schema.org/Discontinued"', "sold_out"),
+        ('"schema.org/InStock"', "in_stock"),
+        ('"schema.org/LimitedAvailability"', "in_stock"),
+        ("<p>Sold out in other shops</p>", "unknown"),
+        ("", "unknown"),
+    ],
+)
+def test_stock_of_a_page(body: str, stock: str) -> None:
+    assert dead.page_stock(body) == stock
+
+
+def _ld(*nodes: dict) -> str:
+    return "".join(f'<script type="application/ld+json">{json.dumps(n)}</script>' for n in nodes)
+
+
+def _product(handle: str | None, *stock: str, **kw: object) -> dict:
+    offers = [{"@type": "Offer", "availability": s} for s in stock]
+    url = {"url": f"https://shop.test/products/{handle}?variant=1"} if handle else {}
+    return {"@type": "Product", "offers": offers, **url, **kw}
+
+
+OUT, IN = "https://schema.org/OutOfStock", "http://schema.org/InStock"
+
+
+@pytest.mark.parametrize(
+    ("body", "stock"),
+    [
+        (_ld(_product("a", OUT), _product("b", IN)), "sold_out"),  # a related product on the same page
+        (_ld(_product("a", OUT)) + f'<link itemprop="availability" href="{IN}">', "sold_out"),
+        (_ld(_product("a", OUT, isRelatedTo=[_product("b", IN)])), "sold_out"),
+        (_ld(_product("a", OUT, IN)), "in_stock"),  # one size is left
+        (_ld({"@graph": [{"@type": "WebPage"}, _product("a", "OutOfStock")]}), "sold_out"),
+        (_ld({"@type": "ProductGroup", "url": "/products/a", "hasVariant": [_product("a", OUT), _product("a", IN)]}), "in_stock"),
+        (_ld(_product(None, OUT)), "sold_out"),  # one product, no address: it is the page's own
+        (_ld(_product(None, OUT), _product("b", IN)), "sold_out"),
+        (_ld(_product(None, OUT), _product(None, IN)), "unknown"),
+        (_ld(_product("b", IN)), "unknown"),  # only another product
+        (_ld(_product("a")), "unknown"),
+        (_ld({"@type": ["Product", "Thing"], "url": "/products/A", "offers": {"availability": OUT}}), "sold_out"),
+        ('<script type="application/ld+json">{broken "schema.org/OutOfStock"</script>', "sold_out"),
+    ],
+)
+def test_only_the_pages_own_product_counts(body: str, stock: str) -> None:
+    assert dead.page_stock(body, "https://shop.test/products/a") == stock
+
+
+@pytest.mark.parametrize(
+    "word", ["InStock", "InStoreOnly", "LimitedAvailability", "OnlineOnly", "PreOrder", "PreSale", "BackOrder"]
+)
+def test_every_word_for_sale(word: str) -> None:
+    body = _ld(_product("a", OUT, f"https://schema.org/{word}"))
+    assert dead.page_stock(body, "https://shop.test/products/a") == "in_stock"
+
+
+def test_the_sample_counts_sold_out_pages_apart_and_never_as_dead() -> None:
+    answers = {
+        "a": rf.HttpResponse(200, {}, _ld(_product("a", OUT), _product("b", IN))),
+        "b": rf.HttpResponse(200, {}, '"schema.org/InStock"'),
+        "c": rf.HttpResponse(404, {}, '"schema.org/OutOfStock"'),
+        "d": rf.HttpResponse(200, {}, "no word about stock"),
+    }
+
+    def get(url: str, headers: dict, timeout: float) -> rf.HttpResponse:
+        return answers.get(url.rsplit("/", 1)[1], rf.HttpResponse(404, {}, ""))
+
+    sample = [{"store": "libas", "article_id": x, "url": f"https://www.libas.in/products/{x}"} for x in answers]
+    th = rf.DomainThrottle(clock=lambda: 0.0, sleep=lambda s: None)
+    got = dl.check(sample, get, th)
+    assert got["sold_out"] == 1 and got["stock_unknown"] == 1
+    assert got["sold_out_per_store"] == {"libas": 1}
+    assert got["status_counts"] == {"200": 3, "404": 1}
+    assert [r["article_id"] for r in got["dead"]] == ["c"]
+    assert [r["stock"] for r in got["rows"]] == ["sold_out", "in_stock", "", "unknown"]

@@ -6,6 +6,7 @@ n=200 gate (PR #184), moved here so that both use the same one.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from urllib.parse import unquote
@@ -52,6 +53,75 @@ def outcome(status: str) -> str:
     if status in GONE or status.startswith(f"{REDIRECT_NON_PRODUCT}:"):
         return DEAD
     return LIVE if status == "200" else UNVERIFIABLE
+
+
+IN_STOCK, SOLD_OUT, STOCK_UNKNOWN = "in_stock", "sold_out", "unknown"
+_FOR_SALE = frozenset(
+    {"instock", "instoreonly", "limitedavailability", "onlineonly", "preorder", "presale", "backorder"}
+)
+_NOT_FOR_SALE = frozenset({"outofstock", "soldout", "discontinued"})
+_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_JSON_LD_RE = re.compile(
+    r"<script[^>]*application/ld\+json[^>]*>(.*?)</script>", re.DOTALL | re.IGNORECASE
+)
+_AVAILABILITY_RE = re.compile(r"schema\.org\\?/(\w+)")
+_HANDLE_RE = re.compile(r"/products/([^/?#]+)")
+
+
+def _products(node: Any) -> list[dict[str, Any]]:
+    """The products a JSON-LD block describes itself, not the ones they only refer to."""
+    if isinstance(node, list):
+        return [p for n in node for p in _products(n)]
+    if not isinstance(node, dict):
+        return []
+    kinds = node.get("@type")
+    if {"Product", "ProductGroup"} & {str(k) for k in (kinds if isinstance(kinds, list) else [kinds])}:
+        return [node]
+    return _products(node.get("@graph")) + _products(node.get("mainEntity"))
+
+
+def _values(node: Any, key: str) -> list[str]:
+    """``key`` of a product, of its offers and of its variants."""
+    if isinstance(node, list):
+        return [v for n in node for v in _values(n, key)]
+    if not isinstance(node, dict):
+        return []
+    own = [node[key]] if isinstance(node.get(key), str) else []
+    return own + _values(node.get("offers"), key) + _values(node.get("hasVariant"), key)
+
+
+def _handles(text: str) -> set[str]:
+    return {unquote(h).casefold() for h in _HANDLE_RE.findall(text)}
+
+
+def page_stock(body: str, url: str = "") -> str:
+    """What the product page ``url`` says about its stock in its structured data (schema.org ``availability``).
+    In stock when any variant is for sale. Pages also describe related products: only the page's own product
+    counts, and when it cannot be told apart the answer is unknown. Reported only: a sold-out page is a live
+    page, never a dead link."""
+    body = _COMMENT_RE.sub("", body)
+    products = []
+    for block in _JSON_LD_RE.findall(body):
+        try:
+            products += _products(json.loads(block, strict=False))
+        except (ValueError, RecursionError):
+            continue
+    if products:
+        named = [(p, _handles(" ".join(_values(p, "url") + _values(p, "@id")))) for p in products]
+        own = [p for p, handles in named if handles & _handles(url)]
+        nameless = [p for p, handles in named if not handles]
+        own = own or (nameless if len(nameless) == 1 else [])
+        said = {v.rsplit("/", 1)[-1].lower() for v in _values(own, "availability")}
+        if said & _FOR_SALE:
+            return IN_STOCK
+        return SOLD_OUT if said & _NOT_FOR_SALE else STOCK_UNKNOWN
+    # No product in JSON-LD: other markup does not say whose stock it is, so all of it has to agree.
+    said = {v.lower() for v in _AVAILABILITY_RE.findall(body)}
+    if said & _FOR_SALE and said & _NOT_FOR_SALE:
+        return STOCK_UNKNOWN
+    if said & _FOR_SALE:
+        return IN_STOCK
+    return SOLD_OUT if said & _NOT_FOR_SALE else STOCK_UNKNOWN
 
 
 def dead_rates(rows: list[dict[str, Any]]) -> dict[str, float | None]:

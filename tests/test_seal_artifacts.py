@@ -26,7 +26,9 @@ TOKEN = {"HF_TOKEN": "${{ secrets.HF_TOKEN }}"}
 _UPLOADS = {
     "catalogue-refresh-seed": {"seed/sealed", "seed/seed_source.json"},
     "catalogue-refresh-fetch": {"fetch.json", "fetch-state.json.gz", "raw"},
-    "catalogue-refresh-evidence": {"sealed/evidence", "raw/*__sitemap.json.gz"},
+    # evidence-issue.json: an issue title and a body naming stores and the run link (src/refresh/sitemap_alert.py); no
+    # article id or product link. The same text becomes a public issue, like issue.json of the state artifact.
+    "catalogue-refresh-evidence": {"sealed/evidence", "evidence-issue.json", "raw/*__sitemap.json.gz"},
     "catalogue-refresh-state": {
         "sealed/state", "out/report.json", "out/report.md", "out/time.txt", "out/drop_reconcile.json",
         "out/drop_reconcile.md", "dead_link_sample.json", "dead_links.json", "dead_link_sample_carried.json",
@@ -249,7 +251,8 @@ def test_a_missing_evidence_file_stops_the_encryption(tmp_path: Path) -> None:
     ("files", "code", "says"),
     [
         ({"drop-evidence.json": b"{}", "raw/a__sitemap.json.gz": b"gz"}, 0, "before the evidence was encrypted"),
-        ({"raw/a__sitemap.json.gz": b"gz"}, 1, "has no drop evidence"),
+        # no evidence at all is lost evidence, not a wrong key: it starts again for every store (#207), see below
+        ({"raw/a__sitemap.json.gz": b"gz"}, 0, "has no drop evidence: collected again for every store"),
         ({"a/drop-evidence.json.enc": b"x", "b/drop-evidence.json.enc": b"x"}, 1, "more than one drop evidence"),
     ],
 )
@@ -261,6 +264,14 @@ def test_an_unencrypted_older_artifact_is_read_and_a_broken_one_stops(
         (tmp_path / "prev_evidence" / name).write_bytes(body)
     done = _sh(_bash_step("Evidence of the earlier runs", start="sealed=$(find"), tmp_path, "right")
     assert done.returncode == code and says in done.stdout, done.stdout + done.stderr
+
+
+def test_an_artifact_without_evidence_restarts_every_store_with_an_empty_file(tmp_path: Path) -> None:
+    (tmp_path / "prev_evidence/raw").mkdir(parents=True)
+    (tmp_path / "prev_evidence/raw/a__sitemap.json.gz").write_bytes(b"gz")
+    done = _sh(_bash_step("Evidence of the earlier runs", start="sealed=$(find"), tmp_path, "right")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (tmp_path / "prev_evidence/drop-evidence.json").read_bytes() == b""  # drop_evidence.py: restart all
 
 
 def test_the_evidence_is_opened_with_the_token_before_any_store_is_contacted() -> None:

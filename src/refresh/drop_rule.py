@@ -5,7 +5,7 @@ the complete sitemap alone, unless one of three triggers holds. Then a fixed-see
 candidates must first show that they are really dead. The evidence of a store may be collected over
 several runs::
 
-    {"previous_listed": int | None,        # the last listed count, frozen while a fall is unexplained
+    {"previous_listed": int | None,        # the last listed count, frozen while a fall is unexplained; LOST: unreadable
      "sample": None | {"candidates": [article_id, ...],     # every candidate when it was drawn
                        "links": [{"article_id", "handle", "status", "tries", "at"}, ...]}}
 
@@ -15,6 +15,7 @@ several runs::
 from __future__ import annotations
 
 import json
+from collections.abc import Iterable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -31,15 +32,19 @@ MAX_TRIES = 2  # an unverifiable link gets one retry, in a later run
 
 NONE, OPEN, PASSED, FAILED, EXPIRED = "none", "open", "passed", "failed", "expired"
 LEFT = "no_candidate_any_more"  # link status: judged, not dead, and never asked again
+LOST = "lost"  # there was a last listed count, but it could not be read: a fall can no longer be ruled out
 LISTING_REUSED = "listing_reused"  # a triggered store drops only from a sitemap read in the same run
 
 
-def triggers(held: int, listed: int, previous: int | None, candidates: int) -> list[str]:
-    """Which of the three triggers hold (strict comparisons, in integers)."""
+def triggers(held: int, listed: int, previous: int | str | None, candidates: int) -> list[str]:
+    """Which of the three triggers hold (strict comparisons, in integers). With a lost last count the second
+    one is taken to hold as long as rows would drop."""
     out = []
     if listed * 100 < held * LISTED_FLOOR_PERCENT:
         out.append("listed_below_held")
-    if previous is not None and _fell(listed, previous):
+    if previous == LOST:
+        out += ["last_count_lost"] if candidates else []
+    elif isinstance(previous, int) and _fell(listed, previous):
         out.append("listed_below_previous")
     if candidates * 100 > held * CANDIDATE_LIMIT_PERCENT:
         out.append("many_candidates")
@@ -50,10 +55,13 @@ def _fell(listed: int, previous: int) -> bool:
     return listed * 100 < previous * LISTED_FLOOR_PERCENT
 
 
-def next_previous(previous: int | None, listed: int, *, executed: bool) -> int:
+def next_previous(previous: int | str | None, listed: int, *, executed: bool, candidates: int = 0) -> int | str:
     """The count the next run compares with. A fall does not move it until the store's drops were
-    executed (or the store recovered); otherwise the fallen count would be compared with itself."""
-    if previous is not None and _fell(listed, previous) and not executed:
+    executed (or the store recovered); otherwise the fallen count would be compared with itself. A lost
+    count stays lost until then, or until no row is a candidate."""
+    if previous == LOST:
+        return LOST if candidates and not executed else listed
+    if isinstance(previous, int) and _fell(listed, previous) and not executed:
         return previous
     return listed
 
@@ -122,6 +130,7 @@ def carry_sample(
 # --- the evidence file, kept between runs as an artifact ----------------------------------------------
 
 EVIDENCE_VERSION = 1
+EVERY_STORE = "every store"  # stands for all of them when the whole file is unreadable
 
 
 def _count(value: object) -> bool:
@@ -131,7 +140,7 @@ def _count(value: object) -> bool:
 def _valid(entry: object) -> bool:
     if not isinstance(entry, dict) or set(entry) != {"previous_listed", "sample"}:
         return False
-    if entry["previous_listed"] is not None and not _count(entry["previous_listed"]):
+    if entry["previous_listed"] not in (None, LOST) and not _count(entry["previous_listed"]):
         return False
     sample = entry["sample"]
     if sample is None:
@@ -139,6 +148,8 @@ def _valid(entry: object) -> bool:
     try:
         ids, links = sample["candidates"], sample["links"]
         for x in links:
+            if not isinstance(x["handle"], str) or not x["handle"].encode():  # a lone surrogate raises ValueError
+                return False
             if x["at"] and datetime.fromisoformat(x["at"]).tzinfo is None:
                 return False
             if not isinstance(x["status"], str) or bool(x["status"]) != bool(x["at"]):
@@ -152,33 +163,51 @@ def _valid(entry: object) -> bool:
         return False
 
 
-def write_evidence(stores: dict[str, dict[str, Any]], path: Path) -> None:
-    """Write the evidence of every store."""
-    body = {"version": EVIDENCE_VERSION, "stores": stores}
+def write_evidence(
+    stores: dict[str, dict[str, Any]], path: Path, restarted: list[str] | None = None
+) -> None:
+    """Write the evidence of every store. ``restarted``: whose evidence this run could not read."""
+    body = {"version": EVIDENCE_VERSION, "stores": stores, "restarted": restarted or []}
     path.write_text(json.dumps(body, sort_keys=True), encoding="utf-8")
 
 
-def read_evidence(path: Path) -> dict[str, dict[str, Any]]:
-    """The evidence an earlier run wrote. ``ValueError`` for anything else: evidence decides what is
-    deleted, so a damaged file stops the run and is never read in part."""
-    body = json.loads(path.read_text(encoding="utf-8"))
+def _body(path: Path) -> dict[str, Any] | None:
+    """The file's content when it is an evidence file of this version, else None."""
+    try:
+        body = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
     if not isinstance(body, dict) or body.get("version") != EVIDENCE_VERSION:
-        raise ValueError("not an evidence file of this version")
-    stores = body.get("stores")
-    if not isinstance(stores, dict):
-        raise ValueError("no stores in the evidence file")
-    bad = sorted(s for s, e in stores.items() if not _valid(e))
-    if bad:
-        raise ValueError(f"malformed evidence for {bad}")
-    return stores
+        return None
+    return body if isinstance(body.get("stores"), dict) else None
+
+
+def read_evidence(path: Path) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """The evidence an earlier step or run wrote, and the stores whose entry is unreadable
+    (``[EVERY_STORE]`` for the whole file). It never raises (section 5.6, answer 3): what is unreadable is
+    left out as a whole, never read in part, and a triggered store without evidence keeps every row."""
+    body = _body(path)
+    if body is None:
+        return {}, [EVERY_STORE]
+    bad = sorted(s for s, e in body["stores"].items() if not _valid(e))
+    return {s: e for s, e in body["stores"].items() if s not in bad}, bad
+
+
+def restarted_in(path: Path) -> list[str]:
+    """Whose evidence the run that wrote this file had to start again."""
+    found = (_body(path) or {}).get("restarted")
+    return [str(s) for s in found] if isinstance(found, list) else []
 
 
 def with_counts(
-    evidence: dict[str, dict[str, Any]], store_meta: dict[str, dict[str, Any]]
+    evidence: dict[str, dict[str, Any]],
+    store_meta: dict[str, dict[str, Any]],
+    unreadable: Iterable[str] = (),
 ) -> dict[str, dict[str, Any]]:
     """``evidence`` with the listed counts saved in the base state, which win: only a published build
-    moves them, while an evidence file may be older than the last published build."""
-    out = dict(evidence)
+    moves them, while an evidence file may be older than the last published build. ``unreadable``: the stores
+    whose saved entry could not be read; without a count in the base state theirs is LOST."""
+    out = {**evidence, **{s: {"previous_listed": LOST, "sample": None} for s in unreadable}}
     for slug, meta in store_meta.items():
         if _count(meta.get("previous_listed")):
             sample = (evidence.get(slug) or {}).get("sample")

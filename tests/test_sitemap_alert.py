@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts" / "ops"))
 import incremental_build as ib  # noqa: E402
 
+from src.refresh import drop_rule  # noqa: E402
 from src.refresh import sitemap_alert as sa  # noqa: E402
 
 KIDS = [
@@ -109,3 +110,18 @@ def test_load_feeds_hands_the_child_evidence_to_the_builder(tmp_path: Path) -> N
     feeds = {f.slug: f for f in ib.load_feeds(summary, tmp_path)}
     assert feeds["a"].sitemap_children == KIDS and feeds["b"].sitemap_children == KIDS
     assert feeds["c"].sitemap_children is None  # an old summary: no evidence, so no drop
+
+
+def test_restarted_evidence_is_an_alert_of_its_own(tmp_path: Path) -> None:
+    ev, out = tmp_path / "drop-evidence.json", tmp_path / "issue.json"
+    drop_rule.write_evidence({}, ev, ["libas", "tjori"])
+    assert sa.main(["--evidence", str(ev), "--out", str(out), "--run-url", "https://run"]) == 0
+    issue = json.loads(out.read_text(encoding="utf-8"))
+    assert issue["title"] == sa.RESTART_TITLE != sa.TITLE
+    assert all(x in issue["body"] for x in ("could not be read", "libas, tjori", "https://run"))
+
+
+def test_healthy_evidence_opens_no_issue(tmp_path: Path) -> None:
+    drop_rule.write_evidence({}, tmp_path / "e.json")
+    assert sa.main(["--evidence", str(tmp_path / "e.json"), "--out", str(tmp_path / "issue.json")]) == 0
+    assert not (tmp_path / "issue.json").exists()

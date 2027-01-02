@@ -293,7 +293,16 @@ Any change to them needs a dated amendment here, before the run it would affect.
     runs as its links need, valid for 7 days from its oldest link. A sampled row that is listed again counts as not
     dead for good. The sample travels in the artifact `catalogue-refresh-evidence`, encrypted with a key from HF_TOKEN
     (`scripts/ci/seal.py`); every run continues the newest
-    one of a master run (`scripts/ops/evidence_source.py`), nobody chooses it. The last listed count is saved with the crawl
+    one of a master run (`scripts/ops/evidence_source.py`), nobody chooses it. Evidence that cannot be read never stops
+    a run: it starts again for the store, or for every store when the whole file is unreadable, and an issue of its
+    own names them, on every master run. One exception: a sealed evidence file that does not open with HF_TOKEN, or an
+    artifact holding two, stops the run, because a wrong key must never look like damaged evidence. A last listed count that was only in the lost evidence counts as a trigger
+    (`last_count_lost`) as long as the store has drop candidates: they stay until a sample shows that they are dead.
+    That can last: with fewer than ten candidates every sampled link has to be dead, so one page that still answers keeps
+    all of them until it is gone or listed again.
+    Every sample reports the sold-out pages it met as a count of
+    their own, from the schema.org `availability` of the page's own product (unknown when it cannot be told
+    from related products); they are not dead. The last listed count is saved with the crawl
     positions (`previous_listed`) and moves after a fall only when a published build dropped the rows.
   - The comparisons are integer and strict, so exactly 0.8 x and exactly 20% do not trigger.
 - **Handle comparison (2026-12-27).** Both sides are compared as decoded text in Unicode NFC

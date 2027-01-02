@@ -200,7 +200,7 @@ def test_workflow_has_no_default_permissions_and_least_privilege_per_job(wf: dic
     assert jobs["seed"]["permissions"] == {"contents": "read"}  # no cloud identity: it reads the Hugging Face copy
     assert jobs["alert"]["permissions"] == {"contents": "read", "issues": "write"}
     holders = [n for n, j in jobs.items() if "issues" in (j.get("permissions") or {})]
-    assert holders == ["rollout", "alert"]  # rollout only forwards it to the revision-count job
+    assert holders == ["rollout", "evidence-alert", "alert"]  # rollout only forwards it to the revision-count job
 
 
 def test_workflow_never_cancels_a_running_refresh_and_has_no_schedule(wf: dict[str, Any]) -> None:
@@ -324,3 +324,29 @@ def test_a_refused_fetch_fails_its_own_step(wf: dict[str, Any]) -> None:
     step = next(s for s in wf["jobs"]["build"]["steps"] if str(s.get("name")).startswith("Fetch "))
     run = step["run"]
     assert "| tee fetch.md" in run and run.index("set -o pipefail") < run.index("delta_fetch.py")
+
+
+def test_the_restarted_evidence_issue_keeps_its_own_title(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setattr(ra, "apply", lambda *a, **kw: calls.append(kw) or ra.canary.IssueAction("create"))
+    f = tmp_path / "issue.json"
+    f.write_text('{"title": "%s", "body": "libas"}' % ra.sitemap_alert.RESTART_TITLE, encoding="utf-8")
+    argv = ["--repo", "o/r", "--run-url", RUN, "--issue-json", str(f), "--outcome", "failure"]
+    assert ra.main(argv) == 0
+    assert (calls[0]["title"], calls[0]["body"]) == (ra.sitemap_alert.RESTART_TITLE, "libas")
+
+
+def test_a_restart_opens_its_issue_in_every_master_run(wf: dict[str, Any]) -> None:
+    """Also without a publish or a build: most runs that read evidence publish nothing."""
+    build, job = wf["jobs"]["build"], wf["jobs"]["evidence-alert"]
+    step = next(s for s in build["steps"] if str(s.get("name", "")).startswith("Evidence for large drops"))
+    assert "--evidence drop-evidence.json --out evidence-issue.json" in step["run"]
+    assert 'if [ -f evidence-issue.json ]; then echo "restarted=true" >> "$GITHUB_OUTPUT"; fi' in step["run"]
+    assert build["outputs"]["evidence_restarted"] == "${{ steps.%s.outputs.restarted }}" % step["id"]
+    upload = next(s for s in build["steps"] if (s.get("with") or {}).get("name") == "catalogue-refresh-evidence")
+    assert "evidence-issue.json" in upload["with"]["path"]
+    cond = " ".join(job["if"].split())
+    assert "github.ref == 'refs/heads/master'" in cond and "needs.build.outputs.evidence_restarted == 'true'" in cond
+    assert "publish" not in cond and "result" not in cond  # a later failure of the build must not hide it
+    assert job["permissions"] == {"contents": "read", "issues": "write"}
+    assert "--issue-json evidence_dl/evidence-issue.json" in job["steps"][-1]["run"]
