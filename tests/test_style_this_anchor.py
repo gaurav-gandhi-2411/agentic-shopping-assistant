@@ -157,6 +157,7 @@ def _blank_state_with_session(query: str, session_items: list[dict], memory) -> 
 
 
 @pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_style_this_named_item_composes_look(
     _unified_index: tuple[HybridRetriever, pd.DataFrame],
 ) -> None:

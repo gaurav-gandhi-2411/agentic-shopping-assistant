@@ -43,6 +43,8 @@ def test_other_footwear_outcomes_are_unchanged() -> None:
 _INDEX_DIR = Path(os.environ.get("OUTFIT_SNAPSHOT_INDEX_DIR", "data/processed/unified"))
 
 
+@pytest.mark.requires_index
+@pytest.mark.requires_full_index
 def test_real_rows_blast_radius_is_exactly_the_garment_typed_footwear_rows() -> None:
     if not (_INDEX_DIR / "catalogue.parquet").exists():
         pytest.skip(f"no built unified index at {_INDEX_DIR}")

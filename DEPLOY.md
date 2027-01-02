@@ -1017,7 +1017,7 @@ a revision: it removes only the `c-<sha7>` traffic TAG (`gcloud run services upd
 --remove-tags`, `deploy.yml:243-250` after a pre-shift failure and `286-293` after success), and
 `scripts/ops/` has no revision command (grep for `revisions delete` and `revisions list`: none).
 The only cleanup is for IMAGES: the Artifact Registry policy `scripts/ops/ar_cleanup_policy.json`
-(keep newest 2, keep tags `live` and `prev`, delete the rest older than 1 day; currently dry-run),
+(keep newest 2, keep tags `live` and `prev`, delete the rest after 1 hour; see `docs/ops/storage-hygiene.md`),
 pinned by `deploy.yml:333-338`. A keep-5 step would: `gcloud run revisions list --service
 asa-stylist-api --region asia-south1 --project stylemaitri-prod-260813 --format=json` (needs
 `run.revisions.list`), exclude every revision in `status.traffic` (serving, tagged) and the
@@ -1055,13 +1055,13 @@ pinned builds, create-only publish, rollout through the existing deploy machiner
 
 ```
 catalogue-refresh.yml (workflow_dispatch only; the daily schedule is a later PR)
-  seed       master only: previous state from the newest published build (read-only)     publisher SA (read)
+  seed       master only: previous state from the private Hugging Face copy (HF_TOKEN)   NO cloud identity
   build      fetch (delta_fetch, paced) -> build (incremental_build) -> export the        NO cloud identity
              served layout (state_to_build_dir); refused sitemap drops rendered to issue.json
   publish    orchestrator gates (fetch gate, manifest, +-30 % total, per-store drop) ->   publisher SA
-             create-only upload of builds/<id>/ ONLY when publish=true (master)
+             create-only upload of builds/<id>/ ONLY when publish=true (master; switched off for now)
   preflight  previous revision's pinned build still in the bucket (else refuse + alert)  deployer SA (Cloud Run read)
-                                                                                         + publisher SA (bucket read)
+                                                                                         + publisher SA (bucket listing)
   rollout    deploy.yml, index_build_id=<id>: same image, new revision pinned to <id>,   deployer SA (unchanged rights)
              no-traffic tag -> smoke on the tag URL (/readyz: source=build,
              loaded_build_id==<id>, age_hours<36) -> shift 100% -> post-shift check
@@ -1102,9 +1102,9 @@ nothing falls back to another identity. No repo variables are needed (the old `R
 
 **Run it by hand.** `gh workflow run catalogue-refresh.yml` is a DRY RUN (`publish=false`, the
 default): fetch, build, export, validate, artifacts only; no cloud write, no rollout, no alert. On a
-branch it also has no cloud read (the publisher's WIF provider allows only master), so the gates run
-against an empty store (count gates skipped: plumbing only). On master it reads the bucket (seed and
-previous manifest). `-f publish=true` (master only, embedder=real, every store) publishes and rolls out.
+branch the gates run against an empty store (count gates skipped: plumbing only). On master it reads the
+private Hugging Face copy (seed and previous manifest; secret `HF_TOKEN`), never the bucket:
+`docs/ops/ci-index-cost.md`. `-f publish=true` is refused until a published build also reaches that copy.
 Resume a partial crawl with `-f prev_run_id=<run id>`.
 
 **What a failed refresh looks like.** A red run; the step summary shows the JSON summary
@@ -1196,7 +1196,8 @@ refuses a decrease), so a half-rescued build cannot crash retention. (e) Exit co
 `deploy.yml`'s `revision-count` job (after a successful deploy or rollout) runs a read-only `gcloud run revisions list`
 and opens/updates one `prod-alert` issue above 500 revisions (Cloud Run's cap is 1000; logic in `scripts/ops/revision_alert.py`);
 it needs `run.revisions.list` on the deployer (role `run.developer` on the service: UNVERIFIED) and fails visibly, never as
-"0 revisions", if it is missing. The image policy (`ar_cleanup_policy.json`: newest 2 + tags `live`/`prev`) is
+"0 revisions", if it is missing. `scripts/ops/prune_revisions.py` prints the delete commands (`docs/ops/storage-hygiene.md`). The image policy
+(`ar_cleanup_policy.json`: newest 2 + tags `live`/`prev`) is
 independent: a kept revision can point at an image the registry already deleted (it could not start new instances).
 Rollouts reuse the serving image, so after a rollout `prev` points at the same image as `live` and the image before
 that loses its tag; only `live` and the immediate rollback revision are guaranteed.
@@ -1540,7 +1541,7 @@ bash scripts/ops/setup_deploy_iam.sh             # creates SA, bindings, pool+pr
 
 The script is idempotent. It activates nothing destructive: the Artifact Registry cleanup policy
 (`scripts/ops/ar_cleanup_policy.json`: keep newest 2, ALSO keep images tagged `live` or `prev`,
-delete the rest older than 1 day) is applied with `--dry-run`; the command to switch it on is
+delete the rest after 1 hour) is applied with `--dry-run`; the command to switch it on is
 printed at the end.
 
 **Step 7 never downgrades a live policy.** `set-cleanup-policies --dry-run` replaces the repo's mode,

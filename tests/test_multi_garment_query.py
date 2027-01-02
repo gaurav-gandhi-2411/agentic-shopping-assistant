@@ -127,23 +127,28 @@ class TestMultiGarmentSearchRealIndex:
         )
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_sports_bra_and_leggings_both_surface(self) -> None:
         """The exact live-reproduced query."""
         self._assert_both_types_present("sports bra and leggings", "sports_bra", "leggings")
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_joggers_and_tshirt_both_surface(self) -> None:
         self._assert_both_types_present("joggers and t-shirt", "joggers", "top")
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_kurta_and_palazzo_both_surface(self) -> None:
         self._assert_both_types_present("kurta and palazzo", "kurta", "palazzo")
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_saree_and_blouse_both_surface(self) -> None:
         self._assert_both_types_present("saree and blouse", "saree", "blouse")
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_sherwani_and_churidar_both_surface(self) -> None:
         """churidar resolves to the catalogue's existing "salwar" facet (thin,
         14-row inventory) — a near-synonym merge, not an unbacked new value
@@ -159,6 +164,7 @@ class TestMultiGarmentSearchRealIndex:
             ("black dress for women", "dress"),
         ],
     )
+    @pytest.mark.requires_full_index
     def test_single_garment_queries_unaffected(self, query: str, expected_type: str) -> None:
         """No regression: ordinary single-garment queries must return ONLY
         that one type — the multi-garment merge must be a strict no-op."""

@@ -74,6 +74,7 @@ def test_unified_catalogue_has_store_column(unified_df: pd.DataFrame) -> None:
     assert unified_df["store"].notna().all(), "Some rows have null store"
 
 
+@pytest.mark.requires_full_index
 def test_unified_catalogue_spans_all_live_stores(unified_df: pd.DataFrame) -> None:
     """All live stores must be present in the on-disk index; H&M/berrylush must be absent.
 
@@ -145,6 +146,7 @@ def test_unified_bm25_ids_aligned(unified_df: pd.DataFrame) -> None:
     )
 
 
+@pytest.mark.requires_full_index
 def test_unified_clip_ids_aligned(unified_df: pd.DataFrame) -> None:
     """clip_article_ids.npy must be aligned with the unified catalogue.
 

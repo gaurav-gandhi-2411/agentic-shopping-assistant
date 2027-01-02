@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 _INDEX_SENTINEL = Path("data/processed/dense.faiss")
+_FIXTURE_MARKER = Path("data/processed/FIXTURE_INDEX")  # written by scripts/ci/fixture_index.py
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -19,6 +20,8 @@ def pytest_runtest_setup(item: pytest.Item) -> None:
             "requires pre-built retrieval index — "
             "run `python scripts/01_build_retrieval.py` first"
         )
+    if item.get_closest_marker("requires_full_index") and _FIXTURE_MARKER.exists():
+        pytest.skip("needs the real index (CI: the eval job); this is the small fixture index")
 
 
 @pytest.fixture

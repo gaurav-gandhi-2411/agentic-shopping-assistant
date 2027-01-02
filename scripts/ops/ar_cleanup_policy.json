@@ -2,7 +2,7 @@
   {
     "name": "delete-old-versions",
     "action": {"type": "Delete"},
-    "condition": {"tagState": "any", "olderThan": "1d"}
+    "condition": {"tagState": "any", "olderThan": "1h"}
   },
   {
     "name": "keep-newest-2",

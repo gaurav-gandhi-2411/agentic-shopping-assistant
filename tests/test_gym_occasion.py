@@ -544,6 +544,7 @@ class TestGymFootwearHonestSuppressionRealIndex:
         )
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_unbudgeted_womens_gym_look_footwear_honest(self, _unified_index) -> None:
         from src.agents.outfit.composer import compose_outfit
 
@@ -556,6 +557,7 @@ class TestGymFootwearHonestSuppressionRealIndex:
         self._assert_honest_footwear(look)
 
     @pytest.mark.requires_index
+    @pytest.mark.requires_full_index
     def test_tightly_budgeted_womens_gym_look_footwear_honest(self, _unified_index) -> None:
         """A tight budget (₹800) is far more likely to genuinely exhaust the
         already-thin women's athletic-footwear inventory — exercises the
