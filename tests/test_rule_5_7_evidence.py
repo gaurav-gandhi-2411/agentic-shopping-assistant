@@ -278,3 +278,33 @@ def test_a_feed_is_read_by_the_fetch_only_when_it_went_from_the_first_page_to_th
     assert not fp.read_by_the_fetch({**whole, "meta": {"crawl": "partial", "next_page": 4}})
     assert not fp.read_by_the_fetch({**whole, "mode": "delta"})
     assert not fp.read_by_the_fetch({**whole, "pages": 0, "meta": {"crawl": "complete", "next_page": 1}})
+
+
+def _mixed_plan(dropped: set[str], candidates: set[str]) -> inc.SitemapPlan:
+    return inc.SitemapPlan(dropped, inc.APPLIED, listed=790, candidates=candidates,
+                           triggers=["listed_below_previous"], corroboration=ul.MIXED)  # fmt: skip
+
+
+def test_a_mixed_store_keeps_its_frozen_count_while_a_candidate_is_unresolved() -> None:
+    # Held 850, listed 790, previous 1000: only trigger (a) holds. 60 candidates, 10 proven. If the count
+    # moved to 790, the next run would find no trigger and drop the other 50 on absence alone.
+    cands = {f"a{i}" for i in range(60)}
+    proven = {f"a{i}" for i in range(10)}
+    assert not inc.frozen_count_moves(True, _mixed_plan(proven, cands))
+    assert rule.next_previous(1000, 790, executed=False, candidates=60) == 1000
+    assert rule.triggers(840, 790, 1000, 50) == ["listed_below_previous"]  # so the next run stays triggered
+
+
+def test_the_count_moves_once_every_candidate_of_a_mixed_store_was_dropped() -> None:
+    cands = {f"a{i}" for i in range(12)}
+    assert inc.frozen_count_moves(True, _mixed_plan(set(cands), cands))
+    assert not inc.frozen_count_moves(False, _mixed_plan(set(cands), cands))  # not published: never
+
+
+def test_a_passed_store_moves_the_count_and_a_kept_one_does_not() -> None:
+    cands = {"a", "b"}
+    passed = inc.SitemapPlan(set(cands), inc.APPLIED, candidates=cands, corroboration=rule.PASSED)
+    kept = inc.SitemapPlan(set(), "not_corroborated", candidates=cands, corroboration=ul.KEPT)
+    assert inc.frozen_count_moves(True, passed)
+    assert not inc.frozen_count_moves(False, passed)
+    assert not inc.frozen_count_moves(True, kept)

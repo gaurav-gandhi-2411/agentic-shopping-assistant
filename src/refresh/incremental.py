@@ -279,6 +279,20 @@ def plan_sitemap_drop(
     return plan
 
 
+def frozen_count_moves(executes_drops: bool, plan: SitemapPlan) -> bool:
+    """True when this published build lets the store's frozen listed count follow the sitemap.
+
+    A passed sample moves it. A mixed store (section 5.7) moves it only once every candidate was
+    dropped on its own answer: while one is unresolved the fall must stay visible, or the next run
+    would see no trigger and drop the unresolved rows on absence alone.
+    """
+    if not executes_drops:
+        return False
+    if plan.corroboration == drop_rule.PASSED:
+        return True
+    return bool(plan.drop) and plan.candidates <= plan.drop
+
+
 def previous_known_source(prev_rows: dict[str, StateRow]) -> str:
     """``seeded_served`` when every base row is a served-seed row, else ``state``."""
     if prev_rows and all(r.content_hash == SEED_CONTENT_HASH for r in prev_rows.values()):
@@ -513,8 +527,7 @@ def build_incremental(
             )
             if note in (APPLIED, "not_corroborated"):
                 last = (feed.evidence or {}).get("previous_listed")
-                # A mixed store (section 5.7) executes corroborated drops row by row: that moves the count too.
-                executed = executes_drops and (plan.corroboration == drop_rule.PASSED or bool(plan.drop))
+                executed = frozen_count_moves(executes_drops, plan)
                 evidence[slug] = {
                     **(feed.evidence or {}),
                     "previous_listed": drop_rule.next_previous(
