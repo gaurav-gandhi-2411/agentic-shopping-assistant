@@ -124,6 +124,50 @@ _KIDS_DESC_PHRASE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# 2026-12-31: Sukkhi titles its adult jewellery "... for Women & Girls" / "... for Men & Boys". The
+# marker above read all 648 as kids' items (read in full: 636 name women, 12 only men). Jewellery whose title
+# names the adults it is for is adult, unless the title also has another child word or a garment, or the
+# description names children (1 of the 648, a pretend-play earring set, stays hidden for that).
+_ADULT_JEWELLERY_RE = re.compile(
+    r"\b(?:earrings?|necklaces?|bracelets?|bangles?|pendants?|rings?|kadas?|chains?|maang?\s?tikkas?|"
+    r"jewell?ery|jhumkas?|anklets?)\b",
+    re.IGNORECASE,
+)
+_FOR_ADULTS_TOO_RE = re.compile(
+    r"\b(?:wom[ae]n|men)\s*(?:&|and\b|/)?\s*(?:girls?|boys?)\b|\bfor\s+(?:women|men)\b", re.IGNORECASE
+)
+_CHILD_WORD_RE = re.compile(r"\b(?:juniors?|kids?|child|children)\b", re.IGNORECASE)
+_GARMENT_IN_TITLE_RE = re.compile(
+    r"\b(?:lehengas?|cholis?|kurtas?|kurtis?|dress(?:es)?|frocks?|gowns?|sarees?|suits?|(?<!studs )tops?|shirts?|"
+    r"skirts?|sherwanis?|pyjamas?|pajamas?|shoes?|sandals?)\b",
+    re.IGNORECASE,
+)
+
+
+# 2027-01-02: a title like "... for Women & Girls Age 3-8 Years" is a child's item even though it names women.
+# An age is "age(s)" with a number, a year/month range, "N years old", or a child stage. A single "6 Months
+# Warranty", "Baby Shower", "Baby Pink" and "all ages" / "age groups" are not ages: 147 of the 650 rows this
+# rule shows say "6 Months Warranty" (served index, read in full).
+_AGE_RE = re.compile(
+    r"\bages?\s*\d|\b\d+\s*(?:-|–|to)\s*\d+\s*(?:years?|yrs?|months?|mths?)\b|\b\d+\s*\+?\s*(?:years?|yrs?)\s+old\b|"
+    r"\b\d+\s*\+\s*(?:years?|yrs?)\b|\b\d+\s*y?\s*(?:-|–|to)\s*\d+\s*y\b|"
+    r"\b(?:toddlers?|infants?|newborns?|little\s+ones?|tweens?|pre-?teens?|kidswear)\b|"
+    r"\b(?:baby|little|young|school)\s+(?:girls?|boys?)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_adult_jewellery(prod_name: str, detail_desc: str | None) -> bool:
+    return bool(
+        _ADULT_JEWELLERY_RE.search(prod_name)
+        and _FOR_ADULTS_TOO_RE.search(prod_name)
+        and not _CHILD_WORD_RE.search(prod_name)
+        and not _AGE_RE.search(prod_name)
+        and not _GARMENT_IN_TITLE_RE.search(prod_name.split("|")[0])
+        and not _CHILD_WORD_RE.search(detail_desc or "")
+        and not _AGE_RE.search(detail_desc or "")
+    )
+
 
 def is_kids_item(prod_name: str | None, detail_desc: str | None = None) -> bool:
     """Return True if `prod_name` carries a juniors/girls/boys/kids marker, or
@@ -137,7 +181,7 @@ def is_kids_item(prod_name: str | None, detail_desc: str | None = None) -> bool:
     optional and backward-compatible — omitting it preserves the original
     prod_name-only behavior exactly.
     """
-    if _KIDS_MARKER_RE.search(prod_name or ""):
+    if _KIDS_MARKER_RE.search(prod_name or "") and not _is_adult_jewellery(prod_name or "", detail_desc):
         return True
     return bool(detail_desc and _KIDS_DESC_PHRASE_RE.search(detail_desc))
 

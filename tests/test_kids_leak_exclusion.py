@@ -447,3 +447,112 @@ class _RealIndexMockLLM:
 
     def chat_stream(self, messages: list[dict], **kwargs):
         yield self._next()
+
+
+# ---------------------------------------------------------------------------
+# G. Jewellery sold to adults and young people alike (2026-12-31). Sukkhi titles its adult range
+#    "... for Women & Girls" / "... for Men & Boys"; the bare girls/boys marker hid 648 such rows.
+# ---------------------------------------------------------------------------
+
+
+class TestAdultJewelleryIsNotKids:
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Pissara by Sukkhi Fabulous 925 Sterling Silver Hoop Earrings For Women & Girls|with Certificate",
+            "Pissara by Sukkhi 925 Sterling Silver Pendant Set For Women And Girls|with Certificate",
+            "Scintillare By Sukkhi 18k Gold Plated Hoop Jewellery for Women&Girls|Anti Tarnish",
+            "Scintillare By Sukkhi Teardrop Earring for Women Girls|Pair of 2",
+            "Scintillare By Sukkhi Natural Stones Couple Love Bracelet for Women/Girls/Men/Boys|Pack of 2",
+            "Scintillare By Sukkhi Genuine Leather Black Bracelet for Men & Boys|Pack of 5",
+            "Scintillare by Sukkhi Gold Plated Necklace for Women|Birthday Gift for Girls And Women",
+            "Sukkhi Jewellery Set for Haldi with Maangtikka for Women & Girls|Bridal/Baby Shower",
+            # "suits" as a verb after the title proper, "tops" as an earring type
+            "Sukkhi Choker Jewellery Set For Women & Girls|Best Suits for All Festive Occasions",
+            "Scintillare By Sukkhi Black & White Studs Tops Combo Earring for Women & Girls|Pair of 2",
+        ],
+    )
+    def test_adult_jewellery_is_shown(self, name: str) -> None:
+        assert is_kids_item(name) is False
+        assert is_kids_item(name, "A gift for every occasion.") is False
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Silver Earrings for Girls",  # no adult named
+            "Boys Kada Bracelet",
+            "Kids Bracelet for Women & Girls",  # a child word that is not girls/boys
+            "Children Necklace for Women & Girls",
+            "Junior Pendant for Women & Girls",
+            "Girls Lehenga Choli with Necklace for Women & Girls",  # a garment
+            "Girls Kurta Set with Earrings for Women and Girls",
+            "Black Printed Stole For Girl & Women",  # no jewellery
+            "Cap For Boys/Girls/Mens/Women",
+            "Matching Dress for Women & Girls",
+            "Girls Top with Necklace for Women & Girls",
+            "Girls Suit with Earrings for Women & Girls",
+            "Girls Bangle, a gift from women artisans",  # women are not who it is for
+            "Bitiya by Bhama Girls Green Net Embellished Lehenga Choli",
+        ],
+    )
+    def test_everything_else_stays_hidden(self, name: str) -> None:
+        assert is_kids_item(name) is True
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "Earrings for Women & Girls Age 3-8 Years",
+            "Necklace Set for Women & Girls|Age 3 to 8 Yrs",
+            "Bracelet for Women & Girls (Ages 5+)",
+            "Hair Clip Jewellery for Women & Girls|2-4 Years",
+            "Anklet for Women & Girls|6-12 Months",
+            "Pendant for Women & Girls|For 8 Years Old",
+            "Toddler Bangles for Women & Girls",
+            "Infant Kada for Women & Girls",
+            "Newborn Anklets for Women & Girls",
+            "Baby Girl Earrings for Women & Girls",
+            "Earrings for Women & Girls|5+ Years",
+            "Earrings for Women & Girls|1-3Y",
+            "Earrings for Women & Girls|3Y-8Y",
+            "Hair Clip Jewellery for Women & Girls|Little Girls",
+            "Bracelet for Women & Girls|Young Girls",
+            "Earrings for Women & Girls|School Girls",
+            "Earrings for Women & Girls|Tweens",
+            "Earrings for Women & Girls|Pre-Teen",
+            "Earrings for Women & Girls|Kidswear",
+        ],
+    )
+    def test_a_title_that_names_an_age_keeps_it_hidden(self, name: str) -> None:
+        assert is_kids_item(name) is True
+
+    @pytest.mark.parametrize(
+        "desc",
+        ["Suitable for age 3-8 years.", "Made for ages 4 to 10.", "Fits toddlers and little ones."],
+    )
+    def test_a_description_that_names_an_age_keeps_it_hidden(self, desc: str) -> None:
+        assert is_kids_item("Silver Earrings for Women & Girls", desc) is True
+
+    @pytest.mark.parametrize(
+        ("name", "desc"),
+        [
+            ("Pissara by Sukkhi Stud Earrings For Women & Girls|925 Stamp & 6 Months Warranty", None),
+            ("Sukkhi Jewellery Set for Haldi for Women & Girls|Mehandi/Wedding/Baby Shower", None),
+            ("Sukkhi Hoop Earrings for Women & Girls", "They suit women and girls of all ages."),
+            ("Sukkhi Pendant for Women & Girls", "It suits various age groups and occasions."),
+            ("Sukkhi Teardrop Earrings for Women & Girls", "For girls, teens, and women."),
+            ("Sukkhi Ring for Women & Girls|1 Year Warranty", "Warranty of 12 months from purchase."),
+            ("Sukkhi Earrings Baby Pink for Women & Girls", None),
+            # an adult necklace length and an adult relative, not ages
+            ("Studio Sukkhi Gold Plated Princess Necklace Set For Women & Girls", None),
+            ("Sukkhi Kada Bangle Set for Women & Girls", "Perfect for moms, sisters, daughters, or friends."),
+            ("Sukkhi Earrings for Women & Girls", "A look that sits between casual and formal."),
+        ],
+    )
+    def test_warranties_showers_and_all_ages_are_not_ages(self, name: str, desc: str | None) -> None:
+        assert is_kids_item(name, desc) is False
+
+    def test_a_description_that_names_children_keeps_it_hidden(self) -> None:
+        name = "Crown Style Necklace for Women & Girls"
+        assert is_kids_item(name, "Pretend Play: a fun accessory for kids and teens.") is True
+        assert is_kids_item(name, "Made for a child's birthday.") is True
+        assert is_kids_item(name, "Kids dress jewellery set") is True

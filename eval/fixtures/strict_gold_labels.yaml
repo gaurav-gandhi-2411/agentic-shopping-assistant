@@ -2783,3 +2783,28 @@ labels:
   - {article_id: "9107324305635", relevant: true, note: "'Bridal Jada Billa With Maatal' (theamethyststore, Rs44091): bridal hair-and-forehead jewellery combo; borderline on 'set' (not a necklace set), no budget in the query"}
   - {article_id: "8757904376030", relevant: true, note: "'Bridal Lakshmi Strawberry Green Beads Long Haram with Earrings' (daivik, Rs7999): bridal necklace-and-earring set"}
   - {article_id: "8455162724548", relevant: true, note: "'Temple Jewellery Pendant Set with Laxmi Design | Gold Plated Bridal Style J-1370' (southtemplejewellery, Rs7999): a bridal-style jewellery set"}
+
+# --- Batch 13 (2027-01-02): adult jewellery shown (PR #210) ---
+# Showing 650 adult jewellery rows (647 Sukkhi, 3 priyaasi) puts them high in the raw top-50 of three
+# outfit queries; the outfit gates then remove them, so 5 apparel items newly reach the --mode
+# pipeline top-5. Same rubric as strict_gold_queries.yaml.
+# labeled_by: blind three-family panel on local Ollama (llama3.1:8b, qwen2.5:7b, gemma2:9b;
+# temperature 0, seed 42), each model shown only the rubric, the query and the product; majority of
+# three. Agreement: unanimous 2/5, majority 5/5. LLM-consensus labels from small models, NOT human;
+# labelled after the items surfaced (fix-confirmation labelling). GG may overturn any label.
+# ONE OVERRIDE: 8899644489986 under occ_festive_001 is labelled a miss although the panel said
+# relevant 3/3, because it contradicts two existing labels: the same item is a miss under
+# occ_nikah_001 (plain, Republic Day copy), and the plain cotton kurta 8404036616414 is a miss for this
+# same query. The override lowers the score. retrieval_snapshot: branch fix/jewellery-not-kids,
+# eval_strict.py --mode pipeline on the local copy of data/processed/unified (equal to index_pin.json).
+- query_id: occ_festive_001
+  items:
+  - {article_id: "8899644489986", relevant: false, reason: occasion-register, note: "'Women's White Only Kurta' (vastramay, Rs959): plain white kurta sold as a Republic Day outfit, 'simplicity'; no festive embellishment. Panel 3/3 relevant, overridden for consistency with 8404036616414 here and this item's occ_nikah_001 label. Borderline"}
+  - {article_id: "8574023827606", relevant: false, reason: type-confusion, note: "'Beige Woven Design Wool Women's Shawl' (libas, Rs1669): copy frames it as a wrap to pair with an ethnic look or saree, an accessory, same as 8574022811798. Panel 2/3 miss"}
+- query_id: occ_nikah_001
+  items:
+  - {article_id: "5742573256861", relevant: false, reason: occasion-register, note: "'Women Khaki Collared Jacket' (globalrepublic, outerwear): a casual western jacket, not nikah wear. Panel 3/3 miss"}
+- query_id: occ_anniversary_001
+  items:
+  - {article_id: "7785145893086", relevant: true, note: "'White Floral Ruched Bodycon Dress' (globalrepublic, Rs1889): a dress, copy names parties; same precedent as 8369865261278. Generic copy, borderline. Panel 2/3 relevant"}
+  - {article_id: "9001985769694", relevant: false, reason: occasion-register, note: "'Abstract Print Loose-Fit Co-ord Set' (globalrepublic, Rs4409): polyester co-ord sold for 'relaxed' styling, no party signal, unlike the 'Party Co-ord' 9001983607006. Panel 2/3 miss"}
